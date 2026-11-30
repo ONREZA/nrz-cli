@@ -6,6 +6,17 @@ required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior
 and must receive exact `from`/`to` versions before release.
 
+## 0.54.2 — Local native toolchains
+
+The built-in Go, Dart, Flutter, and Hugo recipes for local `nrz deploy`
+now require Go 1.27.4, Dart 3.14.1, Flutter 3.50.1, and Hugo 0.170.1,
+respectively. Select the required compiler on `PATH` when using a
+built-in install or build step.
+
+Flutter 3.50.1 bundles Dart 3.14.0. If your Dart or Flutter project pins an
+SDK range that excludes its selected version, update the range in
+`pubspec.yaml` and regenerate `pubspec.lock` with that SDK before deploying.
+
 ## 0.52.0 — Service environment variables
 
 Scripts upgrading from 0.51.2 or earlier must select a Service when a Product
