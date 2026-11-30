@@ -386,6 +386,36 @@ async fn frozen_integrity_failure_and_malformed_request_are_terminal() {
 }
 
 #[tokio::test]
+async fn exhausted_connections_report_the_exact_operation_as_unopened() {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (provider, hash, _) = fixture().await;
+    let target = TransferTarget {
+        endpoint_id: iroh::SecretKey::generate().public().to_string(),
+        direct_addresses: vec![socket.local_addr().unwrap()],
+        operation_id: Uuid::from_u128(1),
+        session_id: Uuid::from_u128(2),
+        manifest_blake3: hash.to_string(),
+    };
+    let operation_id = target.operation_id;
+    let now = Instant::now();
+    let error = provider
+        .publish_resume_with_reconciliation(
+            target,
+            "original-grant".into(),
+            now + Duration::from_millis(200),
+            now + Duration::from_secs(4),
+            || async { panic!("an unopened operation cannot require reconciliation") },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<OpenNotSent>().unwrap().operation_id(),
+        operation_id
+    );
+    assert!(error.is::<tokio::time::error::Elapsed>());
+}
+
+#[tokio::test]
 async fn a_lost_accepted_reply_uses_resume_and_connection_failures_are_bounded() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let receiver = receiver(wire::RESUME_ALPN).await;

@@ -220,6 +220,90 @@ fn reconciliation_accepts_only_closed_published_without_replacing_input() {
 }
 
 #[tokio::test]
+async fn only_an_unopened_transfer_for_the_same_operation_releases_pre_source_custody() {
+    let operation_id = Uuid::from_u128(1);
+    let provider = TransferProvider::bind([]).await.unwrap();
+    let endpoint_id = provider.endpoint_id();
+    let now = tokio::time::Instant::now();
+    let result = provider
+        .publish_resume_with_deadlines(
+            TransferTarget {
+                endpoint_id,
+                direct_addresses: vec!["127.0.0.1:1".parse().unwrap()],
+                operation_id,
+                session_id: Uuid::from_u128(2),
+                manifest_blake3: "ab".repeat(32),
+            },
+            "original-grant".into(),
+            now,
+            now + Duration::from_secs(5),
+        )
+        .await;
+    let mut protected = true;
+    let error = complete_transfer(result, Uuid::from_u128(3), &mut protected).unwrap_err();
+    assert!(protected);
+    complete_transfer(Err(error), operation_id, &mut protected).unwrap_err();
+    assert!(!protected);
+}
+
+#[test]
+fn an_expired_validated_active_admission_releases_pre_source_custody() {
+    let request = admission_body();
+    let scope = Uuid::from_u128(5).to_string();
+    let mut input = serde_json::to_value(&request).unwrap();
+    let fields = input.as_object_mut().unwrap();
+    fields.remove("operationId");
+    fields.remove("cliIdempotencyKey");
+    for key in ["workspaceId", "projectId", "environmentId"] {
+        input[key] = serde_json::json!(scope);
+    }
+    input["deploymentAttempt"] = serde_json::json!(1);
+
+    let now = chrono::Utc::now();
+    let admitted = nrz_api::Admit200Response {
+        operation_id: request.operation_id,
+        cli_idempotency_key: request.cli_idempotency_key,
+        input: serde_json::from_value(input).unwrap(),
+        receiver_session_id: Uuid::from_u128(6),
+        receiver_instance_id: Uuid::from_u128(7),
+        receiver_endpoint_id: "ab".repeat(32),
+        state: nrz_api::Admit200ResponseState::Active,
+        transfer_grant: Some("original-grant".into()),
+        receiver_direct_addresses: Some(vec!["127.0.0.1:1".into()]),
+        expires_at: now + chrono::TimeDelta::minutes(5),
+        observation_valid_until: now - chrono::TimeDelta::seconds(1),
+        ..Default::default()
+    };
+    validate_admission(&admitted, &request, &scope, &scope, &scope, 0).unwrap();
+    let mut protected = true;
+    let error = prepare_admitted_transfer(&admitted, &mut protected)
+        .err()
+        .expect("expired observation must prevent sending Open");
+    assert!(!protected);
+    assert_eq!(
+        error.to_string(),
+        "receiver admission expired before transfer"
+    );
+}
+
+#[test]
+fn a_lost_open_reply_keeps_pre_source_custody_protected() {
+    let mut protected = true;
+    let error = complete_transfer(
+        Ok(PublicationOutcome::Reconcile),
+        Uuid::from_u128(1),
+        &mut protected,
+    )
+    .unwrap_err();
+    assert!(protected);
+    assert!(
+        error
+            .to_string()
+            .contains("original operation may remain pending")
+    );
+}
+
+#[tokio::test]
 async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
     use axum::{Json, Router, http::StatusCode, routing::post};
     use std::sync::{Arc, Mutex};

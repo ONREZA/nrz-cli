@@ -4,9 +4,10 @@ use anyhow::ensure;
 use nrz_contract::application_package_v1::APPLICATION_EROFS_PROFILE_V1;
 use nrz_contract::source_bundle_v2::FileEntry;
 use nrz_source_publisher::ingress_v2::{
-    FrozenTreeBlob, PublicationOutcome, TransferProvider, TransferTarget,
+    FrozenTreeBlob, OpenNotSent, PublicationOutcome, TransferProvider, TransferTarget,
 };
 use std::io::Write as _;
+use std::net::SocketAddr;
 
 pub(super) fn validate_configuration() -> anyhow::Result<()> {
     let transfer = std::env::var_os("NRZ_SOURCE_TRANSFER");
@@ -145,39 +146,17 @@ pub(super) async fn publish(
         }
         return Ok(());
     }
-    let grant = admitted
-        .transfer_grant
-        .as_ref()
-        .context("receiver transfer grant unavailable")?;
-    ensure!(
-        !grant.is_empty() && grant.len() <= 8192,
-        "invalid bounded transfer grant"
-    );
-    let addresses = admitted
-        .receiver_direct_addresses
-        .as_ref()
-        .context("observed direct receiver unavailable")?
-        .iter()
-        .map(|address| address.parse())
-        .collect::<Result<Vec<_>, _>>()?;
-    let now = chrono::Utc::now();
-    let remaining = (admitted.expires_at.min(admitted.observation_valid_until) - now)
-        .to_std()
-        .context("receiver admission expired before transfer")?;
-    ensure!(
-        !remaining.is_zero(),
-        "receiver admission expired before transfer"
-    );
-    let continuation = (admitted.expires_at - now)
-        .to_std()
-        .context("source operation expired before transfer")?;
-    let instant = tokio::time::Instant::now();
-    let deadline = instant + continuation;
+    let PreparedTransfer {
+        grant,
+        addresses,
+        opening_deadline,
+        deadline,
+    } = prepare_admitted_transfer(&admitted, source_admitted_or_unknown)?;
     let client = client.clone();
     let receiver = admitted.clone();
     // The pull protocol has no all-bytes-sent boundary before exact publication.
     timed_stage("transfer_and_publication", json, build_logs, async {
-        let outcome = provider
+        let result = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
                     endpoint_id: admitted.receiver_endpoint_id.clone(),
@@ -186,22 +165,91 @@ pub(super) async fn publish(
                     session_id: admitted.receiver_session_id,
                     manifest_blake3: verified.manifest_blake3().into(),
                 },
-                grant.clone(),
-                instant + remaining,
+                grant.to_owned(),
+                opening_deadline,
                 deadline,
                 move || {
                     let (client, body, receiver) = (client.clone(), body.clone(), receiver.clone());
                     async move { reconcile_before(&client, &body, &receiver, deadline).await }
                 },
             )
-            .await?;
-        ensure!(
-            outcome == PublicationOutcome::Published,
-            "Source V2 publication deadline; original operation may remain pending"
-        );
-        Ok(())
+            .await;
+        complete_transfer(result, operation_id, source_admitted_or_unknown)
     })
     .await
+}
+
+struct PreparedTransfer<'a> {
+    grant: &'a str,
+    addresses: Vec<SocketAddr>,
+    opening_deadline: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+}
+
+/// Prepare the opening parameters of an exact, validated ACTIVE admission.
+fn prepare_admitted_transfer<'a>(
+    admitted: &'a nrz_api::Admit200Response,
+    source_admitted_or_unknown: &mut bool,
+) -> anyhow::Result<PreparedTransfer<'a>> {
+    (|| {
+        let grant = admitted
+            .transfer_grant
+            .as_deref()
+            .context("receiver transfer grant unavailable")?;
+        ensure!(
+            !grant.is_empty() && grant.len() <= 8192,
+            "invalid bounded transfer grant"
+        );
+        let addresses = admitted
+            .receiver_direct_addresses
+            .as_ref()
+            .context("observed direct receiver unavailable")?
+            .iter()
+            .map(|address| address.parse())
+            .collect::<Result<Vec<_>, _>>()?;
+        let now = chrono::Utc::now();
+        let remaining = (admitted.expires_at.min(admitted.observation_valid_until) - now)
+            .to_std()
+            .context("receiver admission expired before transfer")?;
+        ensure!(
+            !remaining.is_zero(),
+            "receiver admission expired before transfer"
+        );
+        let continuation = (admitted.expires_at - now)
+            .to_std()
+            .context("source operation expired before transfer")?;
+        let instant = tokio::time::Instant::now();
+        Ok(PreparedTransfer {
+            grant,
+            addresses,
+            opening_deadline: instant + remaining,
+            deadline: instant + continuation,
+        })
+    })()
+    .inspect_err(|_| {
+        // The provider has not been started for this grant.
+        *source_admitted_or_unknown = false;
+    })
+}
+
+fn complete_transfer(
+    result: anyhow::Result<PublicationOutcome>,
+    operation_id: Uuid,
+    source_admitted_or_unknown: &mut bool,
+) -> anyhow::Result<()> {
+    if let Err(error) = &result
+        && error
+            .downcast_ref::<OpenNotSent>()
+            .is_some_and(|proof| proof.operation_id() == operation_id)
+    {
+        // The owner acknowledged this grant, but our retired endpoint never presented it.
+        *source_admitted_or_unknown = false;
+    }
+    ensure!(
+        result? == PublicationOutcome::Published,
+        "Source V2 publication deadline; original operation may remain pending"
+    );
+    Ok(())
 }
 
 async fn timed_stage<T>(

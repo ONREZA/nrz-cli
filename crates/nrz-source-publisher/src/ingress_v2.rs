@@ -79,6 +79,20 @@ pub enum PublicationOutcome {
     /// The exact authenticated admit body must be reconciled; never start a new operation.
     Reconcile,
 }
+
+/// This operation's provider retired before attempting to write its initial Open.
+#[derive(Debug, thiserror::Error)]
+#[error("Source V2 transfer failed before sending Open")]
+pub struct OpenNotSent {
+    operation_id: Uuid,
+}
+
+impl OpenNotSent {
+    pub fn operation_id(&self) -> Uuid {
+        self.operation_id
+    }
+}
+
 type Reconciliation = Box<
     dyn FnMut() -> Pin<Box<dyn Future<Output = anyhow::Result<PublicationOutcome>> + Send>> + Send,
 >;
@@ -246,6 +260,7 @@ impl TransferProvider {
                 producer.gate = self.encoder_gate.lock().unwrap().take();
             }
             let mut attempted = false;
+            let operation_id = target.operation_id;
             let result = tokio::time::timeout_at(
                 deadline,
                 self.publish_inner(
@@ -263,8 +278,9 @@ impl TransferProvider {
             let result = match result {
                 Ok(result) => result,
                 Err(_) if resume && attempted => Ok(PublicationOutcome::Reconcile),
-                Err(error) => Err(anyhow::Error::new(error)
+                Err(error) if attempted => Err(anyhow::Error::new(error)
                     .context("Source V2 transfer deadline; original operation may remain pending")),
+                Err(error) => Err(error.into()),
             };
             let retired = producer.retire().await;
             self.endpoint.close().await;
@@ -273,7 +289,11 @@ impl TransferProvider {
             {
                 return Err(error);
             }
-            result
+            if attempted {
+                result
+            } else {
+                result.context(OpenNotSent { operation_id })
+            }
         })
         .await?
     }
@@ -375,7 +395,6 @@ impl TransferProvider {
                             "admission target peer changed"
                         );
                         let (mut send, mut receive) = connection.open_bi().await?;
-                        *attempted = true;
                         if attaching {
                             write_frame(
                                 &mut send,
@@ -387,6 +406,8 @@ impl TransferProvider {
                             )
                             .await?;
                         } else {
+                            // A failed or cancelled write can still reach the receiver.
+                            *attempted = true;
                             write_frame(&mut send, &open, wire::MAX_OPEN_BYTES).await?;
                         }
                         send.finish()?;
