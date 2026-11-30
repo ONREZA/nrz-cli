@@ -33783,6 +33783,262 @@
         "operationId": "patchV1KaikiDatabasesByIdAttachmentsByProjectId"
       }
     },
+    "/v1/kaiki/databases/{id}/operations/{operationId}": {
+      "get": {
+        "tags": [
+          "Managed Databases"
+        ],
+        "summary": "Read a durable native lifecycle operation",
+        "description": "V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.",
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1KaikiDatabasesByIdOperationsByOperationId"
+      }
+    },
     "/v1/user": {
       "get": {
         "summary": "Get current user",
@@ -42107,262 +42363,6 @@
         },
         "operationId": "deleteV1ProjectsByIdServicesByServiceIdConfigByKey"
       }
-    },
-    "/v1/kaiki/databases/{id}/operations/{operationId}": {
-      "get": {
-        "tags": [
-          "Managed Databases"
-        ],
-        "summary": "Read a durable native lifecycle operation",
-        "description": "V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.",
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "operationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "operationId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "operationType": {
-                      "enum": [
-                        "database.create",
-                        "database.delete",
-                        "branch.create",
-                        "branch.restore",
-                        "branch.delete",
-                        "endpoint.start",
-                        "endpoint.stop",
-                        "endpoint.resize"
-                      ],
-                      "type": "string"
-                    },
-                    "status": {
-                      "enum": [
-                        "pending",
-                        "running",
-                        "succeeded",
-                        "failed",
-                        "cancelled"
-                      ],
-                      "type": "string"
-                    },
-                    "result": {
-                      "type": "object",
-                      "properties": {
-                        "databaseId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "branchId": {
-                          "type": "string"
-                        },
-                        "endpointId": {
-                          "type": "string"
-                        },
-                        "resolvedLsn": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "databaseId"
-                      ]
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    },
-                    "pendingReason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "operationId",
-                    "operationType",
-                    "status",
-                    "result"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "getV1KaikiDatabasesByIdOperationsByOperationId"
-      }
     }
   },
   "components": {
@@ -42934,9 +42934,6 @@
             "$ref": "#/components/schemas/ApiErrorTwoFactorSetupRequired"
           },
           {
-            "$ref": "#/components/schemas/ApiErrorAuthMigrationRequired"
-          },
-          {
             "$ref": "#/components/schemas/ApiErrorEnvMaterializationForbidden"
           },
           {
@@ -42962,7 +42959,6 @@
             "FORBIDDEN": "#/components/schemas/ApiErrorForbidden",
             "OPERATION_NOT_ALLOWED": "#/components/schemas/ApiErrorOperationNotAllowed",
             "TWO_FACTOR_SETUP_REQUIRED": "#/components/schemas/ApiErrorTwoFactorSetupRequired",
-            "AUTH_MIGRATION_REQUIRED": "#/components/schemas/ApiErrorAuthMigrationRequired",
             "ENV_MATERIALIZATION_FORBIDDEN": "#/components/schemas/ApiErrorEnvMaterializationForbidden",
             "ENV_MATERIALIZATION_BLOCKED": "#/components/schemas/ApiErrorEnvMaterializationBlocked",
             "PLAN_CU_SIZE_EXCEEDED": "#/components/schemas/ApiErrorPlanCuSizeExceeded",
@@ -43242,60 +43238,6 @@
         },
         "required": [],
         "description": "Workspace 2FA setup requirement details.",
-        "$schema": "https://json-schema.org/draft/2020-12/schema"
-      },
-      "ApiErrorAuthMigrationRequired": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "code",
-          "message"
-        ],
-        "properties": {
-          "code": {
-            "const": "AUTH_MIGRATION_REQUIRED",
-            "description": "Stable machine-readable ONREZA API error code."
-          },
-          "message": {
-            "type": "string",
-            "description": "Human-readable localized error message."
-          },
-          "details": {
-            "$ref": "#/components/schemas/ApiErrorAuthMigrationDetails"
-          }
-        },
-        "description": "Standard ONREZA API error response for AUTH_MIGRATION_REQUIRED."
-      },
-      "ApiErrorAuthMigrationDetails": {
-        "type": "object",
-        "properties": {
-          "deadlineLabel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "emailVerified": {
-            "type": "boolean"
-          },
-          "emailIsSynthetic": {
-            "type": "boolean"
-          },
-          "hasYandexId": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "deadlineLabel",
-          "emailVerified",
-          "emailIsSynthetic",
-          "hasYandexId"
-        ],
-        "description": "Account authentication migration requirement details.",
         "$schema": "https://json-schema.org/draft/2020-12/schema"
       },
       "ApiErrorEnvMaterializationForbidden": {

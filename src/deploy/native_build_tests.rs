@@ -804,7 +804,7 @@ fn version_probes_observe_exact_toolchain_versions() {
     assert_eq!(
         compiler_version(
             NativeRecipe::DartServer,
-            "Dart SDK version: 3.13.7 (stable) on linux_x64"
+            "Dart SDK version: 3.14.1 (stable) on linux_x64"
         )
         .unwrap(),
         serde_json::from_str::<serde_json::Value>(include_str!(
@@ -815,24 +815,24 @@ fn version_probes_observe_exact_toolchain_versions() {
             .unwrap()
     );
     assert_eq!(
-        compiler_version(NativeRecipe::GoServer, "go version go1.27.3 linux/amd64").unwrap(),
-        "1.27.3"
+        compiler_version(NativeRecipe::GoServer, "go version go1.27.4 linux/amd64").unwrap(),
+        "1.27.4"
     );
     assert_eq!(
         compiler_version(
             NativeRecipe::HugoStatic,
-            "hugo v0.168.0-abcdef linux/amd64 BuildDate=2026-09-28"
+            "hugo v0.170.1-c8b03de linux/amd64 BuildDate=2026-11-17T16:38:13Z"
         )
         .unwrap(),
-        "0.168.0"
+        "0.170.1"
     );
     assert_eq!(
         compiler_version(
             NativeRecipe::FlutterWeb,
-            r#"{"frameworkVersion":"3.47.8","channel":"stable"}"#
+            r#"{"frameworkVersion":"3.50.1","channel":"stable"}"#
         )
         .unwrap(),
-        "3.47.8"
+        "3.50.1"
     );
     assert!(compiler_version(NativeRecipe::GoServer, "not go").is_err());
 }
