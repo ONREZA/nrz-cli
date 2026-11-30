@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.54.2] - 2026-11-30
+
+### 🔧 Changed
+
+- Merge pull request #35 from ONREZA/fix/iroh-keyed-endpoint-map ([363dece](https://github.com/ONREZA/nrz-cli/commit/363decea78e95d40c1b908f2e26e499039f43aa7))
+- Merge pull request #34 from ONREZA/chore/refresh-cli-api ([d66ce38](https://github.com/ONREZA/nrz-cli/commit/d66ce384e57fdca05dffe034a013298f3e8cd5da))
+- **deps:** refresh cli dependencies and api ([13491ee](https://github.com/ONREZA/nrz-cli/commit/13491ee81f155101938f1a1480a67d56de36377f))
+- Merge pull request #28 from ONREZA/fix/dry-deploy-target ([4e3e447](https://github.com/ONREZA/nrz-cli/commit/4e3e447e9dc5598a1b4b527f5d154a3de9cbab69))
+- Merge pull request #33 from ONREZA/fix/deploy-target-flags ([8288698](https://github.com/ONREZA/nrz-cli/commit/8288698f72a5f9f1d51c411628bb28881e843149))
+- Merge pull request #30 from ONREZA/fix/db-wait-receipt ([7f6f79e](https://github.com/ONREZA/nrz-cli/commit/7f6f79eb4395315f6b5a984587f6877ca21b558f))
+- Merge pull request #29 from ONREZA/docs/read-only-agent-preflight ([4731558](https://github.com/ONREZA/nrz-cli/commit/4731558ebb8181c28255f4125d1da1efc3e9cd54))
+- Merge pull request #27 from ONREZA/fix/skip-prebuilt-adapter ([0669ed3](https://github.com/ONREZA/nrz-cli/commit/0669ed3a01699c60f87c6a18a0beccd751c15e57))
+
+### 📚 Documentation
+
+- **cli:** document native toolchain upgrade ([b6e290e](https://github.com/ONREZA/nrz-cli/commit/b6e290ef8c14847d9734c39027633568541d9b64))
+- **cli:** use read-only agent preflight ([dde9b4f](https://github.com/ONREZA/nrz-cli/commit/dde9b4f9f3ce02b8ae83ee28b7c02041d42281ab))
+
+### 🐛 Bug Fixes
+
+- **deps:** pin iroh endpoint map backport ([7806b15](https://github.com/ONREZA/nrz-cli/commit/7806b15be0709a76d0d9aa8060568d042e6e8074))
+- **deploy:** preserve target and live receipt ([a67a148](https://github.com/ONREZA/nrz-cli/commit/a67a148cdb80350a1f647c2a870e1bfcd5643b4c))
+- **deploy:** reject conflicting target flags ([bd3d9fe](https://github.com/ONREZA/nrz-cli/commit/bd3d9fef38121ba752b519234d7f4bd568354660))
+- **db:** report accepted receipt before wait ([f5414bc](https://github.com/ONREZA/nrz-cli/commit/f5414bc71f47c1eb2d601cfdc41781095fb2feb2))
+- **deploy:** report resolved dry-run target ([9aefe4f](https://github.com/ONREZA/nrz-cli/commit/9aefe4f3eff36ca075d0e6de5acfb5e89ec7df8b))
+- **deploy:** skip prebuilt adapter preparation ([e729fca](https://github.com/ONREZA/nrz-cli/commit/e729fca650ef335586f0fdfa57c1f744fa001a5b))
+
+### ✅ Testing
+
+- **build:** qualify pinned compilers ([099e9ad](https://github.com/ONREZA/nrz-cli/commit/099e9ad83ab2002f6de1fbe9959c6b1852f7b8ad))
+- **db:** parse framed receipt output ([62b1880](https://github.com/ONREZA/nrz-cli/commit/62b188003fabd46d9c368149a8d5d0cca1501a05))
+
 ## [0.54.1] - 2026-11-30
 
 ### 🐛 Bug Fixes
