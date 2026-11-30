@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.54.1] - 2026-11-30
+
+### 🐛 Bug Fixes
+
+- **deploy:** close unopened source uploads ([d605346](https://github.com/ONREZA/nrz-cli/commit/d6053460637545c1505248a46458b5636e5c35d5))
+
+### 🔧 Changed
+
+- **ci:** harden workflows and add security scans ([9883667](https://github.com/ONREZA/nrz-cli/commit/9883667bb76eb52ee83a58932b86807c42e1bf36))
+
+### ✨ Features
+
+- **db:** support durable Kaiki database operations ([740f979](https://github.com/ONREZA/nrz-cli/commit/740f9798bc4a7753a82e1fadc8e9f5996f32ea87))
+
 ## [0.54.0] - 2026-11-21
 
 ### ✨ Features
