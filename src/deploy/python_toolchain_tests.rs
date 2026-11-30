@@ -455,8 +455,13 @@ async fn python_uv_real_lock_src_package_and_stale_lock_qualification() {
             ),
         );
         std::fs::write(project.path().join("pyproject.toml"), &manifest).unwrap();
-        let mut lock_arguments = vec![OsString::from("lock")];
-        lock_arguments.extend(super::python_toolchain::python_arguments(mode, minor));
+        let python = qualification_interpreter(&uv, minor);
+        let lock_arguments = [
+            OsString::from("lock"),
+            OsString::from("--python"),
+            python.as_os_str().to_owned(),
+            OsString::from("--no-python-downloads"),
+        ];
         run(&uv, &lock_arguments, project.path());
         let lock = std::fs::read(project.path().join("uv.lock")).unwrap();
         std::fs::write(
@@ -467,6 +472,7 @@ async fn python_uv_real_lock_src_package_and_stale_lock_qualification() {
         run_plan_with_environment(
             &uv,
             project.path(),
+            &python,
             &[
                 (
                     "UV_OVERRIDE".into(),
@@ -481,17 +487,7 @@ async fn python_uv_real_lock_src_package_and_stale_lock_qualification() {
             ],
             minor,
         );
-        let python = qualification_interpreter(&uv, minor);
-        let output = std::process::Command::new(&python).args(["-S", "-c", "import demo, packaging, importlib.util; print(demo.VALUE); print(packaging.__version__); assert importlib.util.find_spec('six') is None"]).env("PYTHONPATH", project.path().join(minor.site_packages_root())).current_dir(project.path()).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap(),
-            "installed-project\n26.3\n"
-        );
+        assert_locked_package_runs(&python, project.path(), minor, "installed-project");
         assert_eq!(std::fs::read(project.path().join("uv.lock")).unwrap(), lock);
         qualification_artifact(project.path(), minor, "uv-package", "", &[], None).await;
         std::fs::write(
@@ -505,7 +501,7 @@ async fn python_uv_real_lock_src_package_and_stale_lock_qualification() {
             "linux",
             "x86_64",
             minor,
-            Some(&qualification_interpreter(&uv, minor)),
+            Some(&python),
         )
         .unwrap();
         let export = commands
@@ -554,7 +550,7 @@ async fn python_uv_real_lock_src_package_and_stale_lock_qualification() {
             "linux",
             "x86_64",
             minor,
-            Some(&qualification_interpreter(&uv, minor)),
+            Some(&python),
         )
         .unwrap();
         let validation = commands
@@ -582,6 +578,7 @@ async fn python_poetry_real_old_and_pep621_project_and_stale_lock_qualification(
     let mode = qualification_mode();
     let uv = super::python_toolchain::resolve_for(mode).await.unwrap();
     for minor in nrz_source_bundle::PythonMinor::ALL {
+        let python = qualification_interpreter(&uv, minor);
         for metadata in [
             "[tool.poetry]\nname='demo'\nversion='1.0'\ndescription='qualification'\nauthors=['Test <test@example.com>']\n[tool.poetry.dependencies]\npython='>=3.14,<3.15'\npackaging='26.3'\n",
             "[project]\nname='demo'\nversion='1.0'\nrequires-python='>=3.14,<3.15'\ndependencies=['packaging==26.3']\n",
@@ -617,7 +614,11 @@ async fn python_poetry_real_old_and_pep621_project_and_stale_lock_qualification(
             let mut lock_arguments = ["tool", "run", "--isolated", "--no-env-file"]
                 .map(OsString::from)
                 .to_vec();
-            lock_arguments.extend(super::python_toolchain::python_arguments(mode, minor));
+            lock_arguments.extend([
+                OsString::from("--python"),
+                python.as_os_str().to_owned(),
+                OsString::from("--no-python-downloads"),
+            ]);
             lock_arguments.extend(
                 [
                     "--from",
@@ -640,23 +641,14 @@ async fn python_poetry_real_old_and_pep621_project_and_stale_lock_qualification(
             run_plan_with_environment(
                 &uv,
                 project.path(),
+                &python,
                 &[(
                     "PYTHONPATH".into(),
                     ambient.path().to_string_lossy().into_owned(),
                 )],
                 minor,
             );
-            let python = qualification_interpreter(&uv, minor);
-            let output = std::process::Command::new(&python).args(["-S", "-c", "import demo, packaging, importlib.util; print(demo.VALUE); print(packaging.__version__); assert importlib.util.find_spec('six') is None"]).env("PYTHONPATH", project.path().join(minor.site_packages_root())).current_dir(project.path()).output().unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            assert_eq!(
-                String::from_utf8(output.stdout).unwrap(),
-                "poetry-installed-project\n26.3\n"
-            );
+            assert_locked_package_runs(&python, project.path(), minor, "poetry-installed-project");
             assert_eq!(
                 std::fs::read(project.path().join("poetry.lock")).unwrap(),
                 lock
@@ -685,7 +677,7 @@ async fn python_poetry_real_old_and_pep621_project_and_stale_lock_qualification(
                 "linux",
                 "x86_64",
                 minor,
-                Some(&qualification_interpreter(&uv, minor)),
+                Some(&python),
             )
             .unwrap();
             let check = commands
@@ -797,20 +789,47 @@ async fn python_local_rejects_native_payload_in_mislabeled_none_any_wheel() {
     );
 }
 
+fn assert_locked_package_runs(
+    interpreter: &std::path::Path,
+    project: &std::path::Path,
+    minor: nrz_source_bundle::PythonMinor,
+    expected_value: &str,
+) {
+    let output = std::process::Command::new(interpreter)
+        .args([
+            "-S",
+            "-c",
+            "import demo, packaging, importlib.util; print(demo.VALUE); print(packaging.__version__); assert importlib.util.find_spec('six') is None",
+        ])
+        .env("PYTHONPATH", project.join(minor.site_packages_root()))
+        .current_dir(project)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{expected_value}\n26.3\n")
+    );
+}
+
 fn run_plan_with_environment(
     uv: &std::path::Path,
     project: &std::path::Path,
+    interpreter: &std::path::Path,
     environment: &[(String, String)],
     minor: nrz_source_bundle::PythonMinor,
 ) {
-    let interpreter = qualification_interpreter(uv, minor);
     for command in install_commands(
         project,
         qualification_mode(),
         "linux",
         "x86_64",
         minor,
-        Some(&interpreter),
+        Some(interpreter),
     )
     .unwrap()
     {
@@ -909,6 +928,7 @@ async fn python_locked_install_ignores_ambient_project_selection() {
     run_plan_with_environment(
         &uv,
         project.path(),
+        &qualification_interpreter(&uv, nrz_source_bundle::PythonMinor::default()),
         &environment,
         nrz_source_bundle::PythonMinor::default(),
     );
