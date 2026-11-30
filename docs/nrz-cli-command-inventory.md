@@ -132,6 +132,9 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 повторный запуск заново разрешает context.
 После admission server-origin build settings обновляются из frozen runner snapshot.
 Явные CLI/onreza.toml overrides и локальный выбор DIR/`--app` сохраняют приоритет.
+В связанном проекте `deploy --dry` читает текущие настройки Service, выбранного
+через `--service-id` или сохранённый context. Admission и frozen runner snapshot
+используются при обычном деплое.
 
 ## Верхнеуровневые команды
 

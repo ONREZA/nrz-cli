@@ -1,10 +1,10 @@
 {
   "schema": "onreza.native-toolchains.v1",
-  "go": "1.27.3",
-  "dart": "3.13.7",
-  "flutter": "3.47.8",
-  "hugo": "0.168.0",
-  "flutterCommit": "737ba8f885dc774b53b442759999a312c9461e4e",
-  "flutterEngine": "cf636b1dfb818dd6a3ff16e390e93b1a036969c8",
-  "flutterDart": "3.13.7"
+  "go": "1.27.4",
+  "dart": "3.14.1",
+  "flutter": "3.50.1",
+  "hugo": "0.170.1",
+  "flutterCommit": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+  "flutterEngine": "4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+  "flutterDart": "3.14.0"
 }

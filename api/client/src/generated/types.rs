@@ -665,7 +665,6 @@ pub enum ApiError403 {
     Forbidden(ApiErrorForbidden),
     OperationNotAllowed(ApiErrorOperationNotAllowed),
     TwoFactorSetupRequired(ApiErrorTwoFactorSetupRequired),
-    AuthMigrationRequired(ApiErrorAuthMigrationRequired),
     EnvMaterializationForbidden(ApiErrorEnvMaterializationForbidden),
     EnvMaterializationBlocked(ApiErrorEnvMaterializationBlocked),
     PlanCuSizeExceeded(ApiErrorPlanCuSizeExceeded),
@@ -691,7 +690,6 @@ impl serde::Serialize for ApiError403 {
             Self::Forbidden(v) => v.serialize(serializer),
             Self::OperationNotAllowed(v) => v.serialize(serializer),
             Self::TwoFactorSetupRequired(v) => v.serialize(serializer),
-            Self::AuthMigrationRequired(v) => v.serialize(serializer),
             Self::EnvMaterializationForbidden(v) => v.serialize(serializer),
             Self::EnvMaterializationBlocked(v) => v.serialize(serializer),
             Self::PlanCuSizeExceeded(v) => v.serialize(serializer),
@@ -722,9 +720,6 @@ impl<'de> serde::Deserialize<'de> for ApiError403 {
                 .map_err(serde::de::Error::custom),
             Some("TWO_FACTOR_SETUP_REQUIRED") => serde_json::from_value(value)
                 .map(Self::TwoFactorSetupRequired)
-                .map_err(serde::de::Error::custom),
-            Some("AUTH_MIGRATION_REQUIRED") => serde_json::from_value(value)
-                .map(Self::AuthMigrationRequired)
                 .map_err(serde::de::Error::custom),
             Some("ENV_MATERIALIZATION_FORBIDDEN") => serde_json::from_value(value)
                 .map(Self::EnvMaterializationForbidden)
@@ -777,13 +772,6 @@ impl ApiError403 {
     /// Standard ONREZA API error response for TWO_FACTOR_SETUP_REQUIRED.
     pub fn two_factor_setup_required(message: String) -> Self {
         Self::TwoFactorSetupRequired(ApiErrorTwoFactorSetupRequired {
-            message,
-            ..Default::default()
-        })
-    }
-    /// Standard ONREZA API error response for AUTH_MIGRATION_REQUIRED.
-    pub fn auth_migration_required(message: String) -> Self {
-        Self::AuthMigrationRequired(ApiErrorAuthMigrationRequired {
             message,
             ..Default::default()
         })
@@ -958,38 +946,6 @@ pub struct ApiErrorTwoFactorSetupRequired {
 pub struct ApiErrorTwoFactorSetupDetails {
     #[serde(rename = "workspaceSlug")]
     pub workspace_slug: Option<String>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-/// Standard ONREZA API error response for AUTH_MIGRATION_REQUIRED.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(deny_unknown_fields)]
-pub struct ApiErrorAuthMigrationRequired {
-    #[doc(hidden)]
-    #[serde(default, skip_deserializing)]
-    #[default(Some("AUTH_MIGRATION_REQUIRED"))]
-    pub code: Option<&'static str>,
-    /// Human-readable localized error message.
-    pub message: String,
-    /// Account authentication migration requirement details.
-    pub details: Option<ApiErrorAuthMigrationDetails>,
-}
-/// Account authentication migration requirement details.
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct ApiErrorAuthMigrationDetails {
-    #[serde(deserialize_with = "Option::deserialize", rename = "deadlineLabel")]
-    #[serialize_always]
-    pub deadline_label: Option<String>,
-    #[serde(rename = "emailVerified")]
-    pub email_verified: bool,
-    #[serde(rename = "emailIsSynthetic")]
-    pub email_is_synthetic: bool,
-    #[serde(rename = "hasYandexId")]
-    pub has_yandex_id: bool,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -15938,6 +15894,157 @@ pub enum PatchV1kaikiDatabasesByIdAttachmentsByProjectIdResponse {
     ///default: Unknown response
     Unknown,
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdOperationsByOperationIdRequestPath {
+    pub id: uuid::Uuid,
+    pub operation_id: uuid::Uuid,
+}
+/// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
+    pub path: GetV1kaikiDatabasesByIdOperationsByOperationIdRequestPath,
+}
+impl GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kaikiDatabasesByIdOperationsByOperationIdResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data = oas3_gen_support::Diagnostics::<
+                Database200Response2ObjectOperation,
+            >::json_with_diagnostics(req)
+                .await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Ok(
+                data,
+            ));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::PaymentRequired(data),
+            );
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::RequestTimeout(data),
+            );
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::ContentTooLarge(data),
+            );
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::UnprocessableEntity(data),
+            );
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::UpgradeRequired(data),
+            );
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::TooManyRequests(data),
+            );
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::InternalServerError(data),
+            );
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(
+                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::ServiceUnavailable(data),
+            );
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Unknown);
+    }
+}
+/// Response types for getV1KaikiDatabasesByIdOperationsByOperationId
+#[derive(Debug, Clone)]
+pub enum GetV1kaikiDatabasesByIdOperationsByOperationIdResponse {
+    ///200: Response for status 200
+    Ok(Database200Response2ObjectOperation),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 /// Returns the authenticated user identity used by CLI clients.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1userRequest {}
@@ -19047,157 +19154,6 @@ impl DeleteV1projectsByIdServicesByServiceIdConfigByKeyRequest {
         let _ = req.bytes().await?;
         return Ok(PutV1projectsByIdServicesByServiceIdConfigResponse::Unknown);
     }
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct GetV1kaikiDatabasesByIdOperationsByOperationIdRequestPath {
-    pub id: uuid::Uuid,
-    pub operation_id: uuid::Uuid,
-}
-/// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
-    pub path: GetV1kaikiDatabasesByIdOperationsByOperationIdRequestPath,
-}
-impl GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<GetV1kaikiDatabasesByIdOperationsByOperationIdResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Ok(
-                data,
-            ));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Unauthorized(data));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::PaymentRequired(data),
-            );
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::RequestTimeout(data),
-            );
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::ContentTooLarge(data),
-            );
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::UnprocessableEntity(data),
-            );
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::UpgradeRequired(data),
-            );
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::TooManyRequests(data),
-            );
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::InternalServerError(data),
-            );
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(
-                GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::ServiceUnavailable(data),
-            );
-        }
-        let _ = req.bytes().await?;
-        return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Unknown);
-    }
-}
-/// Response types for getV1KaikiDatabasesByIdOperationsByOperationId
-#[derive(Debug, Clone)]
-pub enum GetV1kaikiDatabasesByIdOperationsByOperationIdResponse {
-    ///200: Response for status 200
-    Ok(Database200Response2ObjectOperation),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]

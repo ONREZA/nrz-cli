@@ -1753,6 +1753,28 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// Read a durable native lifecycle operation
+    ///
+    /// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/operations/{operationId}`
+    pub async fn get_v1kaiki_databases_by_id_operations_by_operation_id(
+        &self,
+        request: GetV1kaikiDatabasesByIdOperationsByOperationIdRequest,
+    ) -> anyhow::Result<GetV1kaikiDatabasesByIdOperationsByOperationIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("operations")
+            .push(&request.path.operation_id.to_string());
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdRequest::parse_response(response).await?)
+    }
     /// Get current user
     ///
     /// Returns the authenticated user identity used by CLI clients.
@@ -2143,28 +2165,6 @@ impl PlatformClient {
             DeleteV1projectsByIdServicesByServiceIdConfigByKeyRequest::parse_response(response)
                 .await?,
         )
-    }
-    /// Read a durable native lifecycle operation
-    ///
-    /// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
-    ///
-    /// * Path: `GET /v1/kaiki/databases/{id}/operations/{operationId}`
-    pub async fn get_v1kaiki_databases_by_id_operations_by_operation_id(
-        &self,
-        request: GetV1kaikiDatabasesByIdOperationsByOperationIdRequest,
-    ) -> anyhow::Result<GetV1kaikiDatabasesByIdOperationsByOperationIdResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kaiki")
-            .push("databases")
-            .push(&request.path.id.to_string())
-            .push("operations")
-            .push(&request.path.operation_id.to_string());
-        let response = self.client.get(url).send().await?;
-        Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdRequest::parse_response(response).await?)
     }
 }
 /// Typed operation transport without consuming response status, headers, or body.
@@ -3769,6 +3769,28 @@ impl PlatformClientRaw {
         let response = self.client.patch(url).json(&request.body).send().await?;
         Ok(response)
     }
+    /// Read a durable native lifecycle operation
+    ///
+    /// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/operations/{operationId}`
+    pub async fn get_v1kaiki_databases_by_id_operations_by_operation_id(
+        &self,
+        request: GetV1kaikiDatabasesByIdOperationsByOperationIdRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("operations")
+            .push(&request.path.operation_id.to_string());
+        let response = self.client.get(url).send().await?;
+        Ok(response)
+    }
     /// Get current user
     ///
     /// Returns the authenticated user identity used by CLI clients.
@@ -4146,28 +4168,6 @@ impl PlatformClientRaw {
             .push("config")
             .push(&request.path.key.to_string());
         let response = self.client.delete(url).json(&request.body).send().await?;
-        Ok(response)
-    }
-    /// Read a durable native lifecycle operation
-    ///
-    /// V2 operation receipts remain observable after database or branch deletion, subject to current command authority. Results never contain credentials.
-    ///
-    /// * Path: `GET /v1/kaiki/databases/{id}/operations/{operationId}`
-    pub async fn get_v1kaiki_databases_by_id_operations_by_operation_id(
-        &self,
-        request: GetV1kaikiDatabasesByIdOperationsByOperationIdRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kaiki")
-            .push("databases")
-            .push(&request.path.id.to_string())
-            .push("operations")
-            .push(&request.path.operation_id.to_string());
-        let response = self.client.get(url).send().await?;
         Ok(response)
     }
 }

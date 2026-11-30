@@ -1,6 +1,6 @@
 {
   "schema": "onreza.runtime-toolchains.v1",
-  "bun": "1.4.4",
+  "bun": "1.4.5",
   "node": {
     "supported": [22, 24, 26]
   },
@@ -14,9 +14,9 @@
     }
   },
   "installers": {
-    "uv": "0.13.7",
-    "poetry": "2.5.1",
-    "poetryExport": "1.10.1",
-    "packaging": "26.3"
+    "uv": "0.13.10",
+    "poetry": "2.5.2",
+    "poetryExport": "1.10.2",
+    "packaging": "26.4"
   }
 }

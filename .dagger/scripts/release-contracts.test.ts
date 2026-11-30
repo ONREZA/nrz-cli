@@ -15,7 +15,12 @@ test("release provenance binds the exact selected contract inputs", () => {
     }
     const original = releaseContracts(root);
     expect(releaseContracts(root)).toEqual(original);
-    for (const path of ["api/openapi.json", "crates/nrz-contract/schemas/manifest-v2.schema.json"] as const) {
+    for (const path of [
+      "api/openapi.json",
+      "crates/nrz-contract/schemas/manifest-v2.schema.json",
+      "crates/nrz-contract/schemas/runtime-artifact-graph-v3.schema.json",
+      "crates/nrz-source-bundle/assets/runtime-toolchains.json",
+    ] as const) {
       const changed = "{\"contract\":\"changed fixture\"}\n";
       writeFileSync(join(root, path), changed);
       const next = releaseContracts(root);
