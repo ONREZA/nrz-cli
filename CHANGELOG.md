@@ -2,12 +2,6 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.54.3] - 2026-12-01
-
-### 🐛 Bug Fixes
-
-- **deploy:** preserve set admission denials ([3257023](https://github.com/ONREZA/nrz-cli/commit/3257023b48c2e0e6df870ab5d267c145292734c9))
-
 ## [0.54.2] - 2026-11-30
 
 ### 🔧 Changed
