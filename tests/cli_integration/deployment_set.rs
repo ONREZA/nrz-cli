@@ -12,8 +12,8 @@ use std::sync::{
 use uuid::Uuid;
 
 #[test]
-fn admitted_sets_report_one_json_error_with_recovery_details() {
-    for local in [false, true] {
+fn deployment_sets_report_one_json_error_with_recovery_details() {
+    for (local, denied) in [(false, true), (true, true), (false, false), (true, false)] {
         let root = tempfile::tempdir().unwrap();
         let project = Uuid::now_v7();
         let environment = Uuid::now_v7();
@@ -47,10 +47,16 @@ fn admitted_sets_report_one_json_error_with_recovery_details() {
         let calls = observed.clone();
         let admission = json!({"operationId": operation, "generation": "8", "status": "PENDING", "replayed": true,
             "deployments": [{"id": deployment, "serviceId": service, "status": "BUILDING"}]});
+        let restriction = json!({"source": "HOBBY_LIMIT", "action": "upgrade_plan"});
+        let denial = json!({"code": "OPERATION_NOT_ALLOWED", "message": "HOBBY limit reached",
+            "details": {"restriction": restriction}});
         let app = Router::new()
             .route(if local { "/v1/projects/{id}/deployments/admit-set" } else { "/v1/deployments/set" }, post(move || {
                 let admission = admission.clone();
-                async move { Json(admission) }
+                let denial = denial.clone();
+                async move {
+                    if denied { (StatusCode::FORBIDDEN, Json(denial)) } else { (StatusCode::OK, Json(admission)) }
+                }
             }))
             .route("/v1/deployments/{id}/runner-context", get(move || {
                 calls.fetch_add(1, Ordering::SeqCst);
@@ -93,23 +99,32 @@ fn admitted_sets_report_one_json_error_with_recovery_details() {
         let terminal = stdout_json(&output);
         assert_eq!(
             terminal["code"],
-            if local {
+            if denied {
+                "OPERATION_NOT_ALLOWED"
+            } else if local {
                 "FORBIDDEN"
             } else {
                 "DEPLOY_WAIT_TIMEOUT"
             }
         );
-        assert_eq!(terminal["details"]["operationId"], operation.to_string());
         assert_eq!(terminal["details"]["idempotencyKey"], key.to_string());
         assert_eq!(
             terminal["details"]["receipt"],
             receipt.to_string_lossy().as_ref()
         );
-        if local {
-            assert_eq!(observed.load(Ordering::SeqCst), 1);
-            assert_eq!(terminal["details"]["permission"], "deployments.read");
+        if denied {
+            assert_eq!(terminal["details"]["restriction"], restriction);
+            assert!(terminal["details"].get("operationId").is_none());
+            assert!(!terminal["error"].as_str().unwrap().contains("was admitted"));
+            assert_eq!(observed.load(Ordering::SeqCst), 0);
         } else {
-            assert_eq!(terminal["details"]["deploymentId"], deployment.to_string());
+            assert_eq!(terminal["details"]["operationId"], operation.to_string());
+            if local {
+                assert_eq!(observed.load(Ordering::SeqCst), 1);
+                assert_eq!(terminal["details"]["permission"], "deployments.read");
+            } else {
+                assert_eq!(terminal["details"]["deploymentId"], deployment.to_string());
+            }
         }
         assert!(receipt.exists());
     }

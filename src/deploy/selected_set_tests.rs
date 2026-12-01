@@ -83,7 +83,7 @@ async fn set_observation_errors_preserve_recovery_in_terminal_json() {
         .await
         .unwrap_err();
         let original = serde_json::to_value(find_cli_error(&error).unwrap().json()).unwrap();
-        let error = with_set_recovery(error, &operation_id, key, receipt);
+        let error = with_set_recovery(error, operation_id.as_str(), key, receipt);
         let terminal = serde_json::to_value(find_cli_error(&error).unwrap().json()).unwrap();
         assert_eq!(terminal["code"], original["code"]);
         assert_eq!(terminal["phase"], original["phase"]);
@@ -141,7 +141,7 @@ fn publication_errors_preserve_codes_details_and_sources_for_recovery() {
         ),
     ] {
         let message = format!("{error:#}");
-        let error = with_set_recovery(error, &operation, key, receipt);
+        let error = with_set_recovery(error, operation.as_str(), key, receipt);
         let diagnostic = crate::errors::find_cli_error(&error).unwrap();
         let terminal = serde_json::to_value(diagnostic.json()).unwrap();
         assert_eq!(terminal["code"], code);
@@ -184,7 +184,7 @@ fn selected_local_publication_defers_limit_errors_until_recovery_is_attached() {
                 .downcast_ref::<output::AlreadyReportedError>()
                 .is_none()
         );
-        let error = with_set_recovery(error, &operation, key, Path::new("receipt.json"));
+        let error = with_set_recovery(error, operation.as_str(), key, Path::new("receipt.json"));
         let diagnostic = crate::errors::find_cli_error(&error).unwrap();
         let terminal = serde_json::to_value(diagnostic.json()).unwrap();
         assert_eq!(terminal["code"], code);

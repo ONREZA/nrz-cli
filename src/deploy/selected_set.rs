@@ -50,26 +50,13 @@ pub(crate) async fn run(
         output::Phase::Deploy,
     );
     let admitted = if pending.local.is_empty() {
-        client
-            .create_deployment_set(pending.request.clone())
-            .await
-            .with_context(|| {
-                format!(
-                    "retry --idempotency-key {key}; command receipt {} is preserved",
-                    receipt.display()
-                )
-            })?
+        client.create_deployment_set(pending.request.clone()).await
     } else {
         client
             .admit_deployment_set(args.project_id, pending.request.clone())
             .await
-            .with_context(|| {
-                format!(
-                    "retry --idempotency-key {key}; command receipt {} is preserved",
-                    receipt.display()
-                )
-            })?
-    };
+    }
+    .map_err(|error| with_set_recovery(error, None, key, &receipt))?;
     let result = async {
         let jobs = admitted["deployments"]
             .as_array()
@@ -160,12 +147,13 @@ pub(crate) async fn run(
         Ok(())
     }
     .await;
-    result.map_err(|error| with_set_recovery(error, &admitted["operationId"], key, &receipt))
+    result
+        .map_err(|error| with_set_recovery(error, admitted["operationId"].as_str(), key, &receipt))
 }
 
 fn with_set_recovery(
     mut error: anyhow::Error,
-    operation_id: &Value,
+    operation_id: Option<&str>,
     key: Uuid,
     receipt: &Path,
 ) -> anyhow::Error {
@@ -188,10 +176,14 @@ fn with_set_recovery(
         diagnostic.details = details;
         error = diagnostic.with_source(error).into_anyhow();
     }
-    let context = format!(
-        "Service set {operation_id} was admitted; retry --idempotency-key {key}; command receipt {} is preserved",
+    let recovery = format!(
+        "retry --idempotency-key {key}; command receipt {} is preserved",
         receipt.display()
     );
+    let context = match operation_id {
+        Some(id) => format!("Service set {id} was admitted; {recovery}"),
+        None => recovery,
+    };
     if let Some(diagnostic) = error.downcast_mut::<crate::errors::CliError>() {
         diagnostic.message = format!("{context}: {}", diagnostic.message);
         let details = diagnostic.details.get_or_insert_with(|| json!({}));
@@ -199,7 +191,9 @@ fn with_set_recovery(
             *details = json!({"originalDetails": details.take()});
         }
         if let Some(details) = details.as_object_mut() {
-            details.insert("operationId".into(), operation_id.clone());
+            if let Some(id) = operation_id {
+                details.insert("operationId".into(), json!(id));
+            }
             details.insert("idempotencyKey".into(), json!(key));
             details.insert("receipt".into(), json!(receipt));
         }
