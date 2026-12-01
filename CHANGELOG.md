@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.55.0] - 2026-12-01
+
+### ✨ Features
+
+- **db:** add postgres version to create ([01a536b](https://github.com/ONREZA/nrz-cli/commit/01a536bec1a278e066d83dcc6da19dbb876858e8))
+
 ## [0.54.3] - 2026-12-01
 
 ### 🐛 Bug Fixes
