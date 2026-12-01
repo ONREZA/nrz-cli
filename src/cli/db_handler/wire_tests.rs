@@ -113,6 +113,7 @@ async fn create_database_keeps_standalone_ownership_without_implicit_attachment(
         true,
         Some("primary".into()),
         Some(0.5),
+        None,
         false,
         None,
     )

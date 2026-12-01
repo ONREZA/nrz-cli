@@ -180,7 +180,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | Команда | Назначение | Опции |
 | --- | --- | --- |
 | `nrz db list` | Список managed databases workspace; выбранный Product сужает список. | `--project-id`. |
-| `nrz db create` | Создает самостоятельную managed DB без неявного app binding. | `--name`, `--cu-size`, `--wait`, `--idempotency-key <UUIDv7>`; приложение подключается отдельным `db config`. |
+| `nrz db create` | Создает самостоятельную managed DB без неявного app binding. | `--name`, `--cu-size`, `--pg-version <major>`, `--wait`, `--idempotency-key <UUIDv7>`. Приложение подключается отдельным `db config`. |
 | `nrz db info [DATABASE]` | Детали DB. | DB можно указать ID/name; иначе auto-resolve. |
 | `nrz db delete <DATABASE>` | Удаляет DB. | `--force` для non-interactive/JSON. |
 | `nrz db start [DATABASE]` | Запускает stopped DB. | DB optional, auto-resolve требует единственного подходящего ресурса в выбранном scope. |

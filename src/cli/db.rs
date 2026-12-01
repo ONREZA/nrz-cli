@@ -26,6 +26,10 @@ pub enum DbCommand {
         #[arg(long)]
         cu_size: Option<f64>,
 
+        /// PostgreSQL major version (defaults to the workspace's selected version)
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        pg_version: Option<i64>,
+
         /// Wait for database to become active before returning
         #[arg(long)]
         wait: bool,

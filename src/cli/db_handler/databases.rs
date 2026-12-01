@@ -60,12 +60,13 @@ pub(super) async fn cmd_create(
     json: bool,
     name: Option<String>,
     cu_size: Option<f64>,
+    pg_version: Option<i64>,
     wait: bool,
     idempotency_key: Option<uuid::Uuid>,
 ) -> anyhow::Result<()> {
     output::status(json, "~", "Creating database...", output::Phase::Db);
 
-    let body = wire::create_body(name, cu_size)?;
+    let body = wire::create_body(name, cu_size, pg_version)?;
     let key = idempotency_key.unwrap_or_else(uuid::Uuid::now_v7);
     output::status(
         json,

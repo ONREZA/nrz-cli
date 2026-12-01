@@ -3,9 +3,11 @@ use super::*;
 pub(super) fn create_body(
     name: Option<String>,
     cu_size: Option<f64>,
+    pg_version: Option<i64>,
 ) -> anyhow::Result<nrz_api::DatabaseRequestBody> {
     Ok(nrz_api::DatabaseRequestBody {
         db_name: name,
+        pg_version,
         cu_size: cu_size
             .map(|value| {
                 serde_json::from_value(serde_json::json!(value))

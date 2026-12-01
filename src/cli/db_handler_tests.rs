@@ -61,13 +61,13 @@ fn explicit_database_id_must_be_attached_to_project() {
 
 #[test]
 fn create_body_serializes_server_contract_and_validates_size() {
-    let body = wire::create_body(Some("primary".into()), Some(0.5)).unwrap();
+    let body = wire::create_body(Some("primary".into()), Some(0.5), Some(17)).unwrap();
     assert_eq!(
         serde_json::to_value(body).unwrap(),
-        serde_json::json!({"dbName":"primary","cuSize":0.5})
+        serde_json::json!({"dbName":"primary","cuSize":0.5,"pgVersion":17})
     );
-    assert!(wire::create_body(None, Some(0.75)).is_err());
-    assert!(wire::create_body(None, Some(f64::NAN)).is_err());
+    assert!(wire::create_body(None, Some(0.75), None).is_err());
+    assert!(wire::create_body(None, Some(f64::NAN), None).is_err());
 }
 
 #[test]

@@ -86,6 +86,41 @@ fn run(api: &str, args: &[&str], mode: &str) -> std::process::Output {
 }
 
 #[test]
+fn create_sends_the_selected_postgres_major_and_keeps_the_retry_key() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let captured = seen.clone();
+    let app = Router::new().fallback(move |headers: HeaderMap, body: Bytes| {
+        let captured = captured.clone();
+        async move {
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            captured.lock().unwrap().push((
+                headers["idempotency-key"].to_str().unwrap().to_owned(),
+                request.get("pgVersion").cloned(),
+            ));
+            (
+                StatusCode::ACCEPTED,
+                Json(receipt("database.create", "pending")),
+            )
+        }
+    });
+    let api = support::api_mock::spawn(app);
+    for version in [None, Some("17"), Some("18")] {
+        let mut args = vec!["create", "--name", "primary", "--idempotency-key", KEY];
+        if let Some(version) = version {
+            args.extend(["--pg-version", version]);
+        }
+        let output = run(&api, &args, "--json");
+        assert!(output.status.success(), "{:?}", output.stderr);
+    }
+    let invalid = run(&api, &["create", "--pg-version", "0"], "--json");
+    assert!(!invalid.status.success());
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [None, Some(json!(17)), Some(json!(18))].map(|major| (KEY.to_owned(), major))
+    );
+}
+
+#[test]
 fn native_db_commands_emit_safe_receipts_in_both_modes_for_accepted_and_terminal_responses() {
     for (http, status) in [(202, "pending"), (200, "succeeded")] {
         for mode in ["--json", "--human"] {

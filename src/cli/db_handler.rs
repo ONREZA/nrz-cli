@@ -58,9 +58,21 @@ async fn execute(
         DbCommand::Create {
             name,
             cu_size,
+            pg_version,
             wait,
             idempotency_key,
-        } => cmd_create(client, json, name, cu_size, wait, idempotency_key).await,
+        } => {
+            cmd_create(
+                client,
+                json,
+                name,
+                cu_size,
+                pg_version,
+                wait,
+                idempotency_key,
+            )
+            .await
+        }
         DbCommand::Operation {
             operation_id,
             database,
