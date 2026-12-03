@@ -47,6 +47,7 @@
   "getV1Workspace",
   "getV1WorkspaceDomainsDomains",
   "getV1WorkspaceDomainsDomainsByZoneId",
+  "getV1Workspaces",
   "patchV1KaikiDatabasesById",
   "patchV1KaikiDatabasesByIdAttachmentsByProjectId",
   "patchV1KvV2StoresByStoreIdBranchesByBranchIdBatchWindow",

@@ -2,6 +2,8 @@ use anyhow::bail;
 
 use super::config;
 
+pub(crate) const NO_SAVED_WORKSPACES: &str = "not logged in to a workspace. Run `nrz login` to connect one. If you have no workspace, create one or accept an invitation in the dashboard first.";
+
 #[derive(Clone)]
 pub struct WorkspaceContext {
     pub token: String,
@@ -55,21 +57,17 @@ pub(crate) fn resolve_workspace_context_with_config(
         return resolve_from_config(cfg, slug);
     }
 
-    // Default workspace
-    if let Some(slug) = &cfg.default_workspace {
+    if let Some(slug) = cfg.effective_default_workspace() {
         return resolve_from_config(cfg, slug);
     }
 
-    // Only one workspace
-    if cfg.workspaces.len() == 1 {
-        let (slug, info) = cfg.workspaces.iter().next().unwrap();
-        return Ok(WorkspaceContext {
-            token: info.token.clone(),
-            workspace_slug: slug.clone(),
-        });
+    if cfg.workspaces.is_empty() {
+        bail!(NO_SAVED_WORKSPACES);
     }
 
-    bail!("not logged in. Run `nrz login` first.")
+    bail!(
+        "no workspace selected. Use `--workspace <slug>` or `nrz workspace switch <slug>`. Run `nrz workspace list` to see saved workspaces."
+    )
 }
 
 fn resolve_from_config(

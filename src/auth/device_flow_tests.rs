@@ -79,3 +79,29 @@ async fn token_poll_preserves_http_failures_and_rejects_incomplete_success() {
         task.abort();
     }
 }
+
+#[tokio::test]
+async fn expired_device_authorization_explains_how_to_get_a_workspace() {
+    let app = Router::new().route(
+        "/v1/device/token",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "expired_token"})),
+            )
+        }),
+    );
+    let (client, task) = server(app).await;
+    for expires_in in [1, 4] {
+        let error = poll_for_token(&client, &"a".repeat(40), 1, expires_in)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("create one or accept an invitation"),
+            "{error}"
+        );
+        assert!(error.contains("nrz login"), "{error}");
+    }
+    task.abort();
+}

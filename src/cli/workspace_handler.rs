@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::auth::config;
+use crate::auth::workspace::NO_SAVED_WORKSPACES;
 use crate::output;
 
 use super::workspace::{WorkspaceArgs, WorkspaceCommand};
@@ -21,6 +22,7 @@ pub async fn run(args: WorkspaceArgs, json: bool) -> anyhow::Result<()> {
 
 fn list(json: bool) -> anyhow::Result<()> {
     let cfg = config::load();
+    let default = cfg.effective_default_workspace();
 
     if json {
         let entries: Vec<WorkspaceListEntry> = cfg
@@ -29,19 +31,19 @@ fn list(json: bool) -> anyhow::Result<()> {
             .map(|(slug, info)| WorkspaceListEntry {
                 slug: slug.clone(),
                 name: info.name.clone(),
-                default: cfg.default_workspace.as_deref() == Some(slug.as_str()),
+                default: default == Some(slug.as_str()),
             })
             .collect();
         output::json_output(&entries);
     } else {
         if cfg.workspaces.is_empty() {
-            eprintln!("  No workspaces found. Run `nrz login` first.");
+            eprintln!("  {NO_SAVED_WORKSPACES}");
             return Ok(());
         }
 
         eprintln!();
         for (slug, info) in &cfg.workspaces {
-            let is_default = cfg.default_workspace.as_deref() == Some(slug.as_str());
+            let is_default = default == Some(slug.as_str());
             let marker = if is_default { " (default)" } else { "" };
             eprintln!(
                 "  {} {}{}",

@@ -109,18 +109,52 @@ pub fn harden_platform_runner_process() -> anyhow::Result<()> {
     bail!("platform runner credential isolation requires Linux")
 }
 
+fn save_workspace_credential(
+    slug: &str,
+    token: String,
+    name: &str,
+    json: bool,
+) -> anyhow::Result<()> {
+    let mut cfg = config::load();
+    let personal = config::LEGACY_PERSONAL_CONTEXT;
+    let legacy = cfg
+        .workspaces
+        .get(personal)
+        .filter(|saved| !saved.verified_personal_slug);
+    let matching_credential = legacy.is_some_and(|saved| saved.token == token);
+    let legacy_default = legacy.is_some() && cfg.effective_default_workspace() == Some(personal);
+    if slug == personal && legacy.is_some() && !matching_credential {
+        bail!(
+            "workspace '{slug}' conflicts with a saved context of unknown scope. Use `--token` on individual commands to keep that context, or run `nrz logout --workspace {slug}` before importing a replacement."
+        );
+    }
+    cfg.add_workspace(slug, token, name.to_string());
+    if legacy_default {
+        cfg.default_workspace = Some(if matching_credential { slug } else { personal }.to_owned());
+    }
+    config::save(&cfg)?;
+    if legacy_default && !matching_credential {
+        output::warn(
+            json,
+            format!(
+                "The legacy '{personal}' context is still the default. Run `nrz workspace switch {slug}` to use the workspace you just connected by default."
+            ),
+            output::Phase::Auth,
+        );
+    }
+    Ok(())
+}
+
 pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
-    // If token already provided via --token/NRZ_TOKEN, save it directly
     if let Some(tok) = token {
         let client = ApiClient::authenticated(tok)?;
         let user = client
             .user()
             .await
             .context("invalid token — failed to fetch user info")?;
+        let (workspace_slug, workspace_name) = client.workspace_for_token().await?;
 
-        let mut cfg = config::load();
-        cfg.add_workspace("personal", tok.to_string(), user.name.clone());
-        config::save(&cfg)?;
+        save_workspace_credential(&workspace_slug, tok.to_string(), &workspace_name, json)?;
 
         if json {
             output::json_output(&serde_json::json!({
@@ -130,7 +164,10 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
         } else {
             output::success(
                 false,
-                format!("Token saved. Logged in as {}", user.email),
+                format!(
+                    "Token saved. Logged in as {} to {workspace_name} ({workspace_slug})",
+                    user.email
+                ),
                 output::Phase::Auth,
             );
         }
@@ -201,9 +238,7 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
         workspace_name,
         ..
     } = token_resp?;
-    let mut cfg = config::load();
-    cfg.add_workspace(&workspace_slug, access_token, workspace_name.clone());
-    config::save(&cfg)?;
+    save_workspace_credential(&workspace_slug, access_token, &workspace_name, json)?;
     if json {
         output::json_output(&LoginOutput {
             workspace_slug,
@@ -273,11 +308,10 @@ pub async fn logout(json: bool, ws: Option<&str>, all: bool) -> anyhow::Result<(
         cfg.default_workspace = None;
     } else if let Some(slug) = ws {
         cfg.remove_workspace(slug);
-    } else if let Some(slug) = cfg.default_workspace.clone() {
+    } else if let Some(slug) = cfg.effective_default_workspace().map(str::to_owned) {
         cfg.remove_workspace(&slug);
-    } else if cfg.workspaces.len() == 1 {
-        cfg.workspaces.clear();
-        cfg.default_workspace = None;
+    } else if cfg.workspaces.is_empty() {
+        bail!(workspace::NO_SAVED_WORKSPACES);
     } else {
         anyhow::bail!("multiple workspaces found. Use --workspace <slug> or --all.");
     }

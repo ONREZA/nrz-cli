@@ -8,6 +8,8 @@ use nrz_api::{
 
 use crate::api::{ApiClient, client::ensure_success};
 
+const AUTHORIZATION_EXPIRED: &str = "device authorization expired. If you have no workspace, create one or accept an invitation in the dashboard before running `nrz login` again.";
+
 pub async fn request_device_code(client: &ApiClient) -> anyhow::Result<Device200Response> {
     let response = client
         .platform()?
@@ -52,7 +54,7 @@ pub async fn poll_for_token(
             .context("poll interval exceeds the supported range")?;
         tokio::time::sleep_until(next_poll.min(deadline)).await;
         if tokio::time::Instant::now() >= deadline {
-            bail!("device authorization timed out");
+            bail!(AUTHORIZATION_EXPIRED);
         }
         let request = PostV1deviceTokenRequest {
             body: TokenRequestBody {
@@ -77,7 +79,7 @@ pub async fn poll_for_token(
         };
         let response = tokio::time::timeout_at(deadline, poll)
             .await
-            .context("device authorization timed out")??;
+            .context(AUTHORIZATION_EXPIRED)??;
         match response {
             PostV1deviceTokenResponse::Ok(token) => {
                 if token.access_token.is_empty() || token.workspace_slug.is_empty() {
@@ -93,7 +95,7 @@ pub async fn poll_for_token(
                         .checked_add(Duration::from_secs(5))
                         .context("poll interval exceeds the supported range")?;
                 }
-                ErrorResponseError::ExpiredToken => bail!("device code expired. Please try again."),
+                ErrorResponseError::ExpiredToken => bail!(AUTHORIZATION_EXPIRED),
                 ErrorResponseError::InvalidGrant => bail!("authorization failed: invalid_grant"),
             },
             _ => bail!("unexpected response from the device token API"),

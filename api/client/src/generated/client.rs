@@ -2166,6 +2166,25 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// List workspaces
+    ///
+    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+    ///
+    /// * Path: `GET /v1/workspaces/`
+    pub async fn get_v1workspaces(
+        &self,
+        request: GetV1workspacesRequest,
+    ) -> anyhow::Result<GetV1workspacesResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push("");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1workspacesRequest::parse_response(response).await?)
+    }
 }
 /// Typed operation transport without consuming response status, headers, or body.
 #[derive(Debug, Clone)]
@@ -4168,6 +4187,25 @@ impl PlatformClientRaw {
             .push("config")
             .push(&request.path.key.to_string());
         let response = self.client.delete(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// List workspaces
+    ///
+    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+    ///
+    /// * Path: `GET /v1/workspaces/`
+    pub async fn get_v1workspaces(
+        &self,
+        request: GetV1workspacesRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push("");
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
 }

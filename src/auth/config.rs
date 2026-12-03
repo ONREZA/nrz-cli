@@ -4,10 +4,14 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
+pub(crate) const LEGACY_PERSONAL_CONTEXT: &str = "personal";
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WorkspaceInfo {
     pub token: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) verified_personal_slug: bool,
 }
 
 impl std::fmt::Debug for WorkspaceInfo {
@@ -35,21 +39,47 @@ impl WorkspaceConfig {
     }
 
     pub fn add_workspace(&mut self, slug: &str, token: String, name: String) {
-        let key = if slug.is_empty() {
-            "personal".to_string()
-        } else {
-            slug.to_string()
-        };
-        self.workspaces
-            .insert(key.clone(), WorkspaceInfo { token, name });
+        self.insert_workspace(
+            slug,
+            WorkspaceInfo {
+                token,
+                name,
+                verified_personal_slug: slug == LEGACY_PERSONAL_CONTEXT,
+            },
+        );
+    }
+
+    fn insert_workspace(&mut self, slug: &str, info: WorkspaceInfo) {
+        self.workspaces.insert(slug.to_string(), info);
         if self.workspaces.len() == 1 {
-            self.default_workspace = Some(key);
+            self.default_workspace = Some(slug.to_string());
         }
     }
 
+    pub(crate) fn effective_default_workspace(&self) -> Option<&str> {
+        self.default_workspace
+            .as_deref()
+            .filter(|slug| self.workspaces.contains_key(*slug))
+            .or_else(|| {
+                if self.workspaces.len() == 1 {
+                    self.workspaces.keys().next().map(String::as_str)
+                } else {
+                    None
+                }
+            })
+    }
+
     pub fn remove_workspace(&mut self, slug: &str) {
-        self.workspaces.remove(slug);
-        if self.default_workspace.as_deref() == Some(slug) {
+        if let Some(removed) = self.workspaces.remove(slug) {
+            // Legacy aliases and renamed workspaces can retain copies of one scoped token.
+            self.workspaces
+                .retain(|_, entry| entry.token != removed.token);
+        }
+        if self
+            .default_workspace
+            .as_ref()
+            .is_some_and(|default| !self.workspaces.contains_key(default))
+        {
             self.default_workspace = if self.workspaces.len() == 1 {
                 self.workspaces.keys().next().cloned()
             } else {
@@ -81,11 +111,18 @@ pub(crate) fn load_from(config_path: &Path, legacy_path: &Path) -> WorkspaceConf
     {
         let mut config = WorkspaceConfig::empty();
         let slug = if old.workspace_slug.is_empty() {
-            "personal".to_string()
+            LEGACY_PERSONAL_CONTEXT.to_string()
         } else {
             old.workspace_slug
         };
-        config.add_workspace(&slug, old.access_token, old.workspace_name);
+        config.insert_workspace(
+            &slug,
+            WorkspaceInfo {
+                token: old.access_token,
+                name: old.workspace_name,
+                verified_personal_slug: false,
+            },
+        );
 
         // Save new format and remove old
         if save_to(config_path, &config).is_ok() {

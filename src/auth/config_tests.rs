@@ -77,6 +77,7 @@ fn migrate_empty_slug_becomes_personal() {
 
     let loaded = load_from(&cp, &lp);
     assert!(loaded.workspaces.contains_key("personal"));
+    assert!(!loaded.workspaces["personal"].verified_personal_slug);
     assert_eq!(loaded.default_workspace.as_deref(), Some("personal"));
 }
 
@@ -102,6 +103,20 @@ fn remove_workspace_updates_default() {
     assert!(!config.workspaces.contains_key("a"));
     // Only one left, so it becomes default
     assert_eq!(config.default_workspace.as_deref(), Some("b"));
+}
+
+#[test]
+fn remove_workspace_clears_renamed_copies_and_preserves_distinct_credentials() {
+    let mut config = WorkspaceConfig::empty();
+    config.add_workspace("old-slug", "shared".into(), "Before rename".into());
+    config.add_workspace("new-slug", "shared".into(), "After rename".into());
+    config.add_workspace("other", "different".into(), "Other workspace".into());
+    config.default_workspace = Some("new-slug".into());
+
+    config.remove_workspace("old-slug");
+
+    assert_eq!(config.workspaces.keys().collect::<Vec<_>>(), ["other"]);
+    assert_eq!(config.default_workspace.as_deref(), Some("other"));
 }
 
 #[test]

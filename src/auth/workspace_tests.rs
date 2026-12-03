@@ -47,18 +47,21 @@ fn no_config_errors() {
     let cfg = WorkspaceConfig::empty();
     let result = resolve_workspace_context_with_config(None, None, &cfg, None);
     assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("not logged in"));
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("nrz login"));
+    assert!(message.contains("create one or accept an invitation"));
 }
 
 #[test]
 fn single_workspace_auto_selected() {
     let mut cfg = WorkspaceConfig::empty();
     cfg.add_workspace("only-one", "nrz_only".into(), "Only One".into());
-    cfg.default_workspace = None;
-
-    let ctx = resolve_workspace_context_with_config(None, None, &cfg, None).unwrap();
-    assert_eq!(ctx.token, "nrz_only");
-    assert_eq!(ctx.workspace_slug, "only-one");
+    for default in [None, Some("removed".into())] {
+        cfg.default_workspace = default;
+        let ctx = resolve_workspace_context_with_config(None, None, &cfg, None).unwrap();
+        assert_eq!(ctx.token, "nrz_only");
+        assert_eq!(ctx.workspace_slug, "only-one");
+    }
 }
 
 #[test]
@@ -99,8 +102,12 @@ fn explicit_token_overrides_workspace() {
 #[test]
 fn multiple_workspaces_no_default_errors() {
     let mut cfg = two_workspace_config();
-    cfg.default_workspace = None;
-    let result = resolve_workspace_context_with_config(None, None, &cfg, None);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("not logged in"));
+    for default in [None, Some("removed".into())] {
+        cfg.default_workspace = default;
+        let error = resolve_workspace_context_with_config(None, None, &cfg, None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no workspace selected"), "{error}");
+        assert!(error.contains("--workspace <slug>"), "{error}");
+    }
 }

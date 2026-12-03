@@ -7,6 +7,8 @@ use serde_json::json;
 use std::fs;
 use support::cli::{nrz, stdout_json};
 
+#[path = "cli_integration/auth.rs"]
+mod auth;
 #[path = "cli_integration/build.rs"]
 mod build;
 #[path = "cli_integration/config.rs"]

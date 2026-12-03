@@ -19155,6 +19155,140 @@ impl DeleteV1projectsByIdServicesByServiceIdConfigByKeyRequest {
         return Ok(PutV1projectsByIdServicesByServiceIdConfigResponse::Unknown);
     }
 }
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1workspacesRequestQuery {
+    #[default(Some(Default::default()))]
+    pub limit: Option<serde_json::Value>,
+    #[validate(length(max = 512u64))]
+    pub cursor: Option<String>,
+}
+/// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1workspacesRequest {
+    #[validate(nested)]
+    pub query: GetV1workspacesRequestQuery,
+}
+impl GetV1workspacesRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(req: reqwest::Response) -> anyhow::Result<GetV1workspacesResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Workspace200Response2>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1workspacesResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1workspacesResponse::Unknown);
+    }
+}
+/// Response types for getV1Workspaces
+#[derive(Debug, Clone)]
+pub enum GetV1workspacesResponse {
+    ///200: Response for status 200
+    Ok(Workspace200Response2),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorValidationDetailsField {
@@ -29822,8 +29956,6 @@ pub enum Workspace200ResponseSubscriptionCurrentPeriodSettlementMode {
     PrepaidSettled,
     #[serde(rename = "REGULAR_RENEWAL")]
     RegularRenewal,
-    #[serde(rename = "TRIAL_GRANT")]
-    TrialGrant,
     #[serde(rename = "PROMO_GRANT")]
     PromoGrant,
     #[serde(rename = "ADMIN_WAIVED")]
@@ -29838,7 +29970,6 @@ impl core::fmt::Display for Workspace200ResponseSubscriptionCurrentPeriodSettlem
         match self {
             Self::PrepaidSettled => write!(f, "PREPAID_SETTLED"),
             Self::RegularRenewal => write!(f, "REGULAR_RENEWAL"),
-            Self::TrialGrant => write!(f, "TRIAL_GRANT"),
             Self::PromoGrant => write!(f, "PROMO_GRANT"),
             Self::AdminWaived => write!(f, "ADMIN_WAIVED"),
             Self::CutoverOpening => write!(f, "CUTOVER_OPENING"),
@@ -33272,6 +33403,183 @@ pub struct Config200Response2 {
     #[validate(nested)]
     pub context: Config200ResponseContext,
     pub message: String,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason {
+    #[serde(rename = "NOT_OWNER")]
+    #[default]
+    NotOwner,
+    #[serde(rename = "STARTER_RESTRICTED")]
+    StarterRestricted,
+    #[serde(rename = "WORKSPACE_NOT_ACTIVE")]
+    WorkspaceNotActive,
+    #[serde(rename = "BILLING_PERIOD_NOT_ACTIVE")]
+    BillingPeriodNotActive,
+    #[serde(rename = "ACCOUNT_DELETION_ACTIVE")]
+    AccountDeletionActive,
+    #[serde(rename = "RETIREMENT_ACTIVE")]
+    RetirementActive,
+    #[serde(rename = "PLAN_TRANSITION_UNSTABLE")]
+    PlanTransitionUnstable,
+    #[serde(rename = "DUNNING_OPEN")]
+    DunningOpen,
+    #[serde(rename = "OWNERSHIP_TRANSFER_REQUIRED")]
+    OwnershipTransferRequired,
+}
+impl core::fmt::Display
+    for Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotOwner => write!(f, "NOT_OWNER"),
+            Self::StarterRestricted => write!(f, "STARTER_RESTRICTED"),
+            Self::WorkspaceNotActive => write!(f, "WORKSPACE_NOT_ACTIVE"),
+            Self::BillingPeriodNotActive => write!(f, "BILLING_PERIOD_NOT_ACTIVE"),
+            Self::AccountDeletionActive => write!(f, "ACCOUNT_DELETION_ACTIVE"),
+            Self::RetirementActive => write!(f, "RETIREMENT_ACTIVE"),
+            Self::PlanTransitionUnstable => write!(f, "PLAN_TRANSITION_UNSTABLE"),
+            Self::DunningOpen => write!(f, "DUNNING_OPEN"),
+            Self::OwnershipTransferRequired => write!(f, "OWNERSHIP_TRANSFER_REQUIRED"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace {
+    pub allowed: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub reason: Option<Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise {
+    #[serde(
+        deserialize_with = "Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise::deserialize_const_allowed"
+    )]
+    #[serde(
+        serialize_with = "Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise::serialize_const_allowed"
+    )]
+    #[default(false)]
+    pub allowed: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub reason: Option<()>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+impl Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_allowed<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<bool, D::Error> {
+        let value = <bool as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: bool =
+            serde_json::from_str::<bool>("false").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_allowed<S: serde::Serializer>(
+        value: &bool,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: bool =
+            serde_json::from_str::<bool>("false").map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Workspace200Response2WorkspaceLifecycleCapabilities {
+    #[serde(rename = "deleteWorkspace")]
+    pub delete_workspace: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    #[serde(rename = "transferOwnership")]
+    pub transfer_ownership: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    #[serde(rename = "transferResources")]
+    pub transfer_resources: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    #[serde(rename = "requestEnterprise")]
+    #[default(Default::default())]
+    pub request_enterprise: Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Workspace200Response2Workspace {
+    pub id: uuid::Uuid,
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+    pub name: String,
+    pub image: String,
+    #[serde(rename = "isStarter")]
+    pub is_starter: bool,
+    #[serde(rename = "lifecycleCapabilities")]
+    pub lifecycle_capabilities: Workspace200Response2WorkspaceLifecycleCapabilities,
+    #[serde(rename = "require2Fa")]
+    pub require2fa: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub role: Option<Workspace200ResponseRole>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "customRoleId")]
+    #[serialize_always]
+    pub custom_role_id: Option<uuid::Uuid>,
+    pub permissions: Vec<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Workspace200Response2 {
+    #[validate(nested)]
+    pub workspaces: Vec<Workspace200Response2Workspace>,
+    #[serde(rename = "hasMore")]
+    pub has_more: bool,
+    #[serde(deserialize_with = "Option::deserialize", rename = "nextCursor")]
+    #[serialize_always]
+    pub next_cursor: Option<String>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

@@ -34339,7 +34339,6 @@
                                   "enum": [
                                     "PREPAID_SETTLED",
                                     "REGULAR_RENEWAL",
-                                    "TRIAL_GRANT",
                                     "PROMO_GRANT",
                                     "ADMIN_WAIVED",
                                     "CUTOVER_OPENING",
@@ -42362,6 +42361,432 @@
           }
         },
         "operationId": "deleteV1ProjectsByIdServicesByServiceIdConfigByKey"
+      }
+    },
+    "/v1/workspaces/": {
+      "get": {
+        "summary": "List workspaces",
+        "description": "Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.",
+        "tags": [
+          "Workspaces"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 50,
+                            "pattern": "^[a-z0-9-]+$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "image": {
+                            "type": "string"
+                          },
+                          "isStarter": {
+                            "type": "boolean"
+                          },
+                          "lifecycleCapabilities": {
+                            "type": "object",
+                            "properties": {
+                              "deleteWorkspace": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              },
+                              "transferOwnership": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              },
+                              "transferResources": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              },
+                              "requestEnterprise": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "const": false,
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "type": "null"
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ],
+                                "default": {
+                                  "allowed": false,
+                                  "reason": null
+                                }
+                              }
+                            },
+                            "required": [
+                              "deleteWorkspace",
+                              "transferOwnership",
+                              "transferResources",
+                              "requestEnterprise"
+                            ]
+                          },
+                          "require2Fa": {
+                            "type": "boolean"
+                          },
+                          "role": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "OWNER",
+                                  "ADMIN",
+                                  "CONTRIBUTOR",
+                                  "MEMBER",
+                                  "BILLING",
+                                  "DEVELOPER",
+                                  "VIEWER"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "customRoleId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "image",
+                          "isStarter",
+                          "lifecycleCapabilities",
+                          "require2Fa",
+                          "role",
+                          "customRoleId",
+                          "permissions",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "workspaces",
+                    "hasMore",
+                    "nextCursor"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1Workspaces"
       }
     }
   },
