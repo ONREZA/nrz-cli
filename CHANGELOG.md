@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.56.0] - 2026-12-03
+
+### ✨ Features
+
+- **cli:** resolve scoped workspace identities ([8d0a908](https://github.com/ONREZA/nrz-cli/commit/8d0a908534e5173ccc11399a9d2b6f434fe76020))
+
 ## [0.55.0] - 2026-12-01
 
 ### ✨ Features
