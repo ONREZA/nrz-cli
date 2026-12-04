@@ -11,8 +11,8 @@ use bytes::Bytes;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId,
     endpoint::{
-        ConnectOptions, Connection, ConnectionError, QuicTransportConfig, VarInt, WriteError,
-        presets,
+        ConnectOptions, Connection, ConnectionError, QuicTransportConfig, ReadExactError, VarInt,
+        WriteError, presets,
     },
 };
 use iroh_blobs::protocol::{ChunkRangesSeq, GetManyRequest, Request};
@@ -29,8 +29,13 @@ use std::{
     pin::Pin,
     time::Duration,
 };
-use tokio::{io::AsyncReadExt as _, sync::mpsc, time::Instant};
+use tokio::{sync::mpsc, time::Instant};
 use uuid::Uuid;
+
+#[path = "ingress_v2_diagnostics.rs"]
+mod diagnostics;
+use diagnostics::OpeningProgress;
+pub use diagnostics::{OpenNotSent, PreOpenDiagnostic, PreOpenStage};
 
 pub use nrz_contract::artifact_ingress_v1::{
     MAX_GROUP_BYTES, MAX_GROUP_FILE_BYTES, MAX_GROUP_FILES,
@@ -80,18 +85,12 @@ pub enum PublicationOutcome {
     Reconcile,
 }
 
-/// This operation's provider retired before attempting to write its initial Open.
-#[derive(Debug, thiserror::Error)]
-#[error("Source V2 transfer failed before sending Open")]
-pub struct OpenNotSent {
-    operation_id: Uuid,
-}
+const MAX_FAST_GENERATIONS: u32 = 4;
+const MAX_FAST_GENERATION_TIME: Duration = Duration::from_secs(5);
 
-impl OpenNotSent {
-    pub fn operation_id(&self) -> Uuid {
-        self.operation_id
-    }
-}
+#[derive(Debug, thiserror::Error)]
+#[error("Source V2 opening deadline")]
+struct OpeningDeadlineElapsed;
 
 type Reconciliation = Box<
     dyn FnMut() -> Pin<Box<dyn Future<Output = anyhow::Result<PublicationOutcome>> + Send>> + Send,
@@ -163,14 +162,28 @@ impl TransferProvider {
             .datagram_receive_buffer_size(None)
             .datagram_send_buffer_size(0)
             .build();
-        let endpoint = Endpoint::builder(presets::Minimal)
-            .clear_ip_transports()
-            .bind_addr("0.0.0.0:0".parse::<SocketAddr>()?)?
-            .relay_mode(iroh::RelayMode::Disabled)
-            .alpns(vec![wire::ALPN.to_vec()])
-            .transport_config(transport)
-            .bind()
-            .await?;
+        let started = Instant::now();
+        let endpoint = async {
+            Ok::<_, anyhow::Error>(
+                Endpoint::builder(presets::Minimal)
+                    .clear_ip_transports()
+                    .bind_addr("0.0.0.0:0")?
+                    .relay_mode(iroh::RelayMode::Disabled)
+                    .alpns(vec![wire::ALPN.to_vec()])
+                    .transport_config(transport)
+                    .bind()
+                    .await?,
+            )
+        }
+        .await
+        .with_context(|| {
+            PreOpenDiagnostic::before_connect(
+                None,
+                PreOpenStage::EndpointBind,
+                "bind_failed",
+                started.elapsed(),
+            )
+        })?;
         Ok(Self {
             endpoint,
             blobs: catalog,
@@ -261,6 +274,8 @@ impl TransferProvider {
             }
             let mut attempted = false;
             let operation_id = target.operation_id;
+            let mut opening_progress =
+                OpeningProgress::new(if resume { MAX_FAST_GENERATIONS } else { 1 });
             let result = tokio::time::timeout_at(
                 deadline,
                 self.publish_inner(
@@ -270,6 +285,7 @@ impl TransferProvider {
                     deadline,
                     resume,
                     &mut attempted,
+                    &mut opening_progress,
                     &mut producer,
                     &mut reconcile,
                 ),
@@ -282,7 +298,11 @@ impl TransferProvider {
                     .context("Source V2 transfer deadline; original operation may remain pending")),
                 Err(error) => Err(error.into()),
             };
+            if !attempted && let Err(error) = &result {
+                opening_progress.record(error);
+            }
             let retired = producer.retire().await;
+            let closing = Instant::now();
             self.endpoint.close().await;
             if let Err(error) = retired
                 && !consumer_closed(&error)
@@ -292,7 +312,18 @@ impl TransferProvider {
             if attempted {
                 result
             } else {
-                result.context(OpenNotSent { operation_id })
+                result.map_err(|error| {
+                    error.context(OpenNotSent {
+                        operation_id,
+                        diagnostic: opening_progress.finish(
+                            operation_id,
+                            opening_deadline,
+                            deadline,
+                            resume.then_some(MAX_FAST_GENERATION_TIME),
+                            closing.elapsed(),
+                        ),
+                    })
+                })
             }
         })
         .await?
@@ -306,6 +337,7 @@ impl TransferProvider {
         deadline: Instant,
         resume: bool,
         attempted: &mut bool,
+        opening_progress: &mut OpeningProgress,
         producer: &mut FileProducer,
         reconcile: &mut Option<Reconciliation>,
     ) -> anyhow::Result<PublicationOutcome> {
@@ -326,10 +358,12 @@ impl TransferProvider {
             );
             address = address.with_ip_addr(*direct);
         }
+        opening_progress.enter(PreOpenStage::GrantValidation);
         let open = Open {
             transfer_grant: grant,
         };
         ensure!(open.validate(), "bounded signed grant required");
+        opening_progress.enter(PreOpenStage::OpeningDeadline);
         ensure!(
             Instant::now() < opening_deadline,
             "source admission expired before opening"
@@ -349,88 +383,115 @@ impl TransferProvider {
             } else {
                 opening_deadline
             };
+            if !*attempted {
+                if Instant::now() >= until {
+                    opening_progress.enter(PreOpenStage::OpeningDeadline);
+                    anyhow::bail!("source admission expired before opening");
+                }
+                opening_progress.begin_attempt();
+            }
+            let attempt_deadline = if resume {
+                until.min(Instant::now() + MAX_FAST_GENERATION_TIME)
+            } else {
+                until
+            };
             let generation = async {
-                let opening = tokio::time::timeout_at(
-                    if resume {
-                        until.min(Instant::now() + Duration::from_secs(5))
+                let opening = tokio::time::timeout_at(attempt_deadline, async {
+                    let connection = if let Some(alpn) = &selected_alpn {
+                        self.connect_opening(
+                            &address,
+                            alpn,
+                            ConnectOptions::new(),
+                            opening_progress,
+                        )
+                        .await?
                     } else {
-                        until
-                    },
-                    async {
-                        let connection = if let Some(alpn) = &selected_alpn {
-                            self.endpoint.connect(address.clone(), alpn).await?
-                        } else {
-                            let negotiated = async {
-                                Ok::<_, anyhow::Error>(
-                                    self.endpoint
-                                        .connect_with_opts(
-                                            address.clone(),
-                                            wire::GROUP_ALPN,
-                                            ConnectOptions::new().with_additional_alpns(vec![
-                                                wire::RESUME_ALPN.to_vec(),
-                                            ]),
-                                        )
-                                        .await?
-                                        .await?,
-                                )
-                            }
-                            .await;
-                            match negotiated {
-                                Ok(connection) => connection,
-                                Err(error) if unsupported_alpn(error.as_ref()) => {
-                                    self.endpoint.connect(address.clone(), wire::ALPN).await?
-                                }
-                                Err(error) => return Err(error),
-                            }
-                        };
-                        let alpn = connection.alpn();
-                        ensure!(
-                            [wire::GROUP_ALPN, wire::RESUME_ALPN, wire::ALPN].contains(&alpn),
-                            "receiver negotiated an unsupported source protocol"
-                        );
-                        resumable = alpn != wire::ALPN;
-                        selected_alpn = Some(alpn.to_vec());
-                        ensure!(
-                            connection.remote_id() == peer,
-                            "admission target peer changed"
-                        );
-                        let (mut send, mut receive) = connection.open_bi().await?;
-                        if attaching {
-                            write_frame(
-                                &mut send,
-                                &Resume {
-                                    operation_id: target.operation_id,
-                                    session_id: target.session_id,
-                                },
-                                wire::MAX_OPEN_BYTES,
+                        let negotiated = self
+                            .connect_opening(
+                                &address,
+                                wire::GROUP_ALPN,
+                                ConnectOptions::new()
+                                    .with_additional_alpns(vec![wire::RESUME_ALPN.to_vec()]),
+                                opening_progress,
                             )
-                            .await?;
-                        } else {
-                            // A failed or cancelled write can still reach the receiver.
-                            *attempted = true;
-                            write_frame(&mut send, &open, wire::MAX_OPEN_BYTES).await?;
+                            .await;
+                        match negotiated {
+                            Ok(connection) => connection,
+                            Err(error) if unsupported_alpn(error.as_ref()) => {
+                                opening_progress.record(&error);
+                                self.connect_opening(
+                                    &address,
+                                    wire::ALPN,
+                                    ConnectOptions::new(),
+                                    opening_progress,
+                                )
+                                .await?
+                            }
+                            Err(error) => return Err(error),
                         }
-                        send.finish()?;
-                        let first: Reply = read_frame(&mut receive, wire::MAX_REPLY_BYTES).await?;
-                        ensure!(Instant::now() < until, "Source V2 opening deadline");
-                        if (attaching || can_reconcile) && matches!(first, Reply::Unavailable) {
-                            connection.close(0u32.into(), b"resume unavailable");
-                            return Ok(None);
-                        }
-                        ensure!(
-                            matches!(first, Reply::Accepted {operation_id,session_id}
+                    };
+                    opening_progress.enter(PreOpenStage::Alpn);
+                    let alpn = connection.alpn();
+                    ensure!(
+                        [wire::GROUP_ALPN, wire::RESUME_ALPN, wire::ALPN].contains(&alpn),
+                        "receiver negotiated an unsupported source protocol"
+                    );
+                    resumable = alpn != wire::ALPN;
+                    selected_alpn = Some(alpn.to_vec());
+                    opening_progress.enter(PreOpenStage::PeerVerification);
+                    ensure!(
+                        connection.remote_id() == peer,
+                        "admission target peer changed"
+                    );
+                    opening_progress.enter(PreOpenStage::OpenStream);
+                    let (mut send, mut receive) = connection.open_bi().await?;
+                    if Instant::now() >= attempt_deadline {
+                        return Err(OpeningDeadlineElapsed.into());
+                    }
+                    if attaching {
+                        write_frame(
+                            &mut send,
+                            &Resume {
+                                operation_id: target.operation_id,
+                                session_id: target.session_id,
+                            },
+                            wire::MAX_OPEN_BYTES,
+                        )
+                        .await?;
+                    } else {
+                        // A failed or cancelled write can still reach the receiver.
+                        *attempted = true;
+                        write_frame(&mut send, &open, wire::MAX_OPEN_BYTES).await?;
+                    }
+                    send.finish()?;
+                    let first: Reply = read_frame(&mut receive, wire::MAX_REPLY_BYTES).await?;
+                    if Instant::now() >= attempt_deadline {
+                        return Err(OpeningDeadlineElapsed.into());
+                    }
+                    if (attaching || can_reconcile) && matches!(first, Reply::Unavailable) {
+                        connection.close(0u32.into(), b"resume unavailable");
+                        return Ok(None);
+                    }
+                    ensure!(
+                        matches!(first, Reply::Accepted {operation_id,session_id}
                     if operation_id == target.operation_id && session_id == target.session_id),
-                            "receiver did not accept exact granted session"
-                        );
-                        Ok::<_, anyhow::Error>(Some((connection, receive)))
-                    },
-                )
+                        "receiver did not accept exact granted session"
+                    );
+                    Ok::<_, anyhow::Error>(Some((connection, receive)))
+                })
                 .await?;
                 let Some((connection, mut receive)) = opening? else {
                     return Ok(PublicationOutcome::Reconcile);
                 };
                 let result = self
-                    .serve_generation(&connection, &mut receive, &target, producer, resumable)
+                    .serve_generation(
+                        &connection,
+                        &mut receive,
+                        &target,
+                        producer,
+                        resumable,
+                        can_reconcile,
+                    )
                     .await;
                 connection.close(0u32.into(), b"provider generation retired");
                 result
@@ -442,12 +503,22 @@ impl TransferProvider {
                 Err(error)
                     if resume
                         && (retryable_connection(&error)
-                            || error.is::<tokio::time::error::Elapsed>()) =>
+                            || error.is::<tokio::time::error::Elapsed>()
+                            || error.is::<OpeningDeadlineElapsed>()) =>
                 {
                     failures += 1;
-                    if failures < 4 && (!*attempted || resumable) {
+                    if failures < MAX_FAST_GENERATIONS && (!*attempted || resumable) {
+                        let retry_at =
+                            Instant::now() + Duration::from_millis(100u64 << (failures - 1));
+                        if !*attempted {
+                            if retry_at >= opening_deadline {
+                                return Err(error);
+                            }
+                            opening_progress.record(&error);
+                            opening_progress.enter(PreOpenStage::RetryDelay);
+                        }
                         attaching = *attempted;
-                        tokio::time::sleep(Duration::from_millis(100u64 << (failures - 1))).await;
+                        tokio::time::sleep_until(retry_at).await;
                         continue;
                     }
                     if !*attempted {
@@ -466,7 +537,7 @@ impl TransferProvider {
                 // ACTIVE permits the same owner's continuation, without renewing its deadline or fast retries.
                 if resumable {
                     attaching = true;
-                    let delay = if failures < 4 {
+                    let delay = if failures < MAX_FAST_GENERATIONS {
                         Duration::from_millis(100u64 << (failures - 1))
                     } else {
                         Duration::from_secs(5)
@@ -477,6 +548,21 @@ impl TransferProvider {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         }
+    }
+    async fn connect_opening(
+        &self,
+        address: &EndpointAddr,
+        alpn: &[u8],
+        options: ConnectOptions,
+        progress: &mut OpeningProgress,
+    ) -> anyhow::Result<Connection> {
+        progress.enter(PreOpenStage::ConnectSetup);
+        let connecting = self
+            .endpoint
+            .connect_with_opts(address.clone(), alpn, options)
+            .await?;
+        progress.enter(PreOpenStage::QuicHandshake);
+        Ok(connecting.await?)
     }
     fn requested_members(
         &self,
@@ -534,6 +620,7 @@ impl TransferProvider {
             _ => anyhow::bail!("only exact raw Get or GetMany is supported"),
         }
     }
+    #[allow(clippy::too_many_arguments)]
     async fn serve_generation(
         &self,
         connection: &Connection,
@@ -541,6 +628,7 @@ impl TransferProvider {
         target: &TransferTarget,
         producer: &mut FileProducer,
         resumable: bool,
+        can_reconcile: bool,
     ) -> anyhow::Result<PublicationOutcome> {
         // Keep a partial framed control read alive while serially serving blobs.
         let terminal = read_frame::<Reply>(receive, wire::MAX_REPLY_BYTES);
@@ -548,7 +636,17 @@ impl TransferProvider {
         loop {
             tokio::select! {
                 terminal = &mut terminal => {
-                    ensure!(matches!(terminal?, Reply::Published {operation_id,session_id,manifest_blake3}
+                    let reply = match terminal {
+                        Err(error) if can_reconcile && matches!(
+                            error.downcast_ref::<ReadExactError>(),
+                            Some(ReadExactError::FinishedEarly(_)),
+                        ) => return Ok(PublicationOutcome::Reconcile),
+                        Err(error) if error.is::<serde_json::Error>() => {
+                            anyhow::bail!("invalid terminal source reply")
+                        }
+                        reply => reply?,
+                    };
+                    ensure!(matches!(reply, Reply::Published {operation_id,session_id,manifest_blake3}
                         if operation_id == target.operation_id && session_id == target.session_id
                         && manifest_blake3 == target.manifest_blake3), "exact family publication not confirmed");
                     connection.close(0u32.into(), b"publication observed");
@@ -783,7 +881,9 @@ pub async fn read_frame<T: serde::de::DeserializeOwned>(
     reader: &mut iroh::endpoint::RecvStream,
     limit: usize,
 ) -> anyhow::Result<T> {
-    let length = reader.read_u32().await? as usize;
+    let mut length = [0; 4];
+    reader.read_exact(&mut length).await?;
+    let length = u32::from_be_bytes(length) as usize;
     ensure!(length > 0 && length <= limit, "oversized ingress frame");
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes).await?;

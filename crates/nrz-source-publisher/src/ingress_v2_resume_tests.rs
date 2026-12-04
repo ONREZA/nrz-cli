@@ -3,15 +3,16 @@ use bao_tree::{ChunkNum, io::BaoContentItem};
 use iroh_blobs::{Hash, get::fsm, protocol::GetRequest};
 
 pub(super) async fn receiver(alpn: &[u8]) -> Endpoint {
+    receiver_builder(alpn).bind().await.unwrap()
+}
+
+fn receiver_builder(alpn: &[u8]) -> iroh::endpoint::Builder {
     Endpoint::builder(presets::Minimal)
         .clear_ip_transports()
         .bind_addr("127.0.0.1:0")
         .unwrap()
         .relay_mode(iroh::RelayMode::Disabled)
         .alpns(vec![alpn.to_vec()])
-        .bind()
-        .await
-        .unwrap()
 }
 pub(super) fn target(receiver: &Endpoint, hash: Hash) -> TransferTarget {
     TransferTarget {
@@ -387,7 +388,7 @@ async fn frozen_integrity_failure_and_malformed_request_are_terminal() {
 
 #[tokio::test]
 async fn exhausted_connections_report_the_exact_operation_as_unopened() {
-    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (provider, hash, _) = fixture().await;
     let target = TransferTarget {
         endpoint_id: iroh::SecretKey::generate().public().to_string(),
@@ -398,21 +399,117 @@ async fn exhausted_connections_report_the_exact_operation_as_unopened() {
     };
     let operation_id = target.operation_id;
     let now = Instant::now();
-    let error = provider
-        .publish_resume_with_reconciliation(
-            target,
-            "original-grant".into(),
-            now + Duration::from_millis(200),
-            now + Duration::from_secs(4),
-            || async { panic!("an unopened operation cannot require reconciliation") },
-        )
+    let opening_deadline = now + Duration::from_secs(2);
+    let publication = tokio::spawn(provider.publish_resume_with_reconciliation(
+        target,
+        "original-grant".into(),
+        opening_deadline,
+        now + Duration::from_secs(6),
+        || async { panic!("an unopened operation cannot require reconciliation") },
+    ));
+    let mut packet = [0; 2048];
+    tokio::time::timeout_at(opening_deadline, socket.recv_from(&mut packet))
         .await
-        .unwrap_err();
-    assert_eq!(
-        error.downcast_ref::<OpenNotSent>().unwrap().operation_id(),
-        operation_id
-    );
+        .expect("an actual QUIC handshake must start before its deadline")
+        .unwrap();
+    let error = publication.await.unwrap().unwrap_err();
+    let proof = error.downcast_ref::<OpenNotSent>().unwrap();
+    assert_eq!(proof.operation_id(), operation_id);
     assert!(error.is::<tokio::time::error::Elapsed>());
+    let diagnostic = serde_json::json!(proof.diagnostic());
+    assert_eq!(diagnostic["openingAttempts"], 1);
+    assert_eq!(diagnostic["maxOpeningAttempts"], 4);
+    assert_eq!(diagnostic["maxAttemptMs"], 5000);
+    assert!(diagnostic["openingBudgetMs"].is_u64());
+    assert!(diagnostic["operationBudgetMs"].is_u64());
+    assert!(diagnostic["endpointCloseMs"].is_u64());
+    let failures = diagnostic["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0]["stage"], "quic_handshake");
+    assert_eq!(failures[0]["reason"], "deadline_elapsed");
+    assert_eq!(failures[0]["attempt"], 1);
+    assert!(!diagnostic.to_string().contains("127.0.0.1"));
+    assert!(!diagnostic.to_string().contains("original-grant"));
+}
+
+#[tokio::test]
+async fn legacy_fallback_and_stream_timeout_report_distinct_opening_stages() {
+    let receiver = receiver_builder(wire::ALPN)
+        .transport_config(
+            QuicTransportConfig::builder()
+                .max_concurrent_bidi_streams(VarInt::from_u32(0))
+                .build(),
+        )
+        .bind()
+        .await
+        .unwrap();
+    let (provider, hash, _) = fixture().await;
+    let now = Instant::now();
+    let deadline = now + Duration::from_secs(2);
+    let publication = tokio::spawn(provider.publish_resume_with_deadlines(
+        target(&receiver, hash),
+        "original-grant".into(),
+        deadline,
+        deadline,
+    ));
+    let _connection = tokio::time::timeout(Duration::from_secs(3), async {
+        assert!(receiver.accept().await.unwrap().await.is_err());
+        receiver.accept().await.unwrap().await.unwrap()
+    })
+    .await
+    .unwrap();
+    let error = publication.await.unwrap().unwrap_err();
+    let proof = error.downcast_ref::<OpenNotSent>().unwrap();
+    let diagnostic = serde_json::json!(proof.diagnostic());
+    assert_eq!(diagnostic["openingAttempts"], 1);
+    assert_eq!(diagnostic["failures"][0]["stage"], "alpn");
+    assert_eq!(diagnostic["failures"][0]["reason"], "unsupported_alpn");
+    assert_eq!(diagnostic["failures"][1]["stage"], "open_stream");
+    assert_eq!(diagnostic["failures"][1]["reason"], "deadline_elapsed");
+    receiver.close().await;
+}
+
+#[tokio::test]
+async fn truncated_terminal_uses_exact_readback_but_wrong_publication_fails() {
+    for fragment in [Some(vec![0, 0]), Some(vec![0, 0, 0, 10, b'{']), None] {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let receiver = receiver(wire::RESUME_ALPN).await;
+            let (provider, hash, _) = fixture().await;
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let (readback_started, readback_observed) = tokio::sync::oneshot::channel();
+            let mut readback_started = Some(readback_started);
+            let task = tokio::spawn(provider.publish_resume_with_reconciliation(
+                target(&receiver, hash),
+                "original-grant".into(),
+                deadline,
+                deadline,
+                move || {
+                    readback_started.take().unwrap().send(()).unwrap();
+                    async { Ok(PublicationOutcome::Published) }
+                },
+            ));
+            let (_connection, mut send) = accept(&receiver, false).await;
+            if let Some(fragment) = fragment {
+                send.write_all(&fragment).await.unwrap();
+                send.finish().unwrap();
+                readback_observed.await.unwrap();
+                assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Published);
+            } else {
+                published(&mut send, Hash::from([0; 32])).await;
+                assert!(
+                    task.await
+                        .unwrap()
+                        .unwrap_err()
+                        .to_string()
+                        .contains("exact family publication not confirmed")
+                );
+                assert!(readback_observed.await.is_err());
+            }
+            receiver.close().await;
+        })
+        .await
+        .unwrap();
+    }
 }
 
 #[tokio::test]

@@ -4,7 +4,8 @@ use anyhow::ensure;
 use nrz_contract::application_package_v1::APPLICATION_EROFS_PROFILE_V1;
 use nrz_contract::source_bundle_v2::FileEntry;
 use nrz_source_publisher::ingress_v2::{
-    FrozenTreeBlob, OpenNotSent, PublicationOutcome, TransferProvider, TransferTarget,
+    FrozenTreeBlob, OpenNotSent, PreOpenDiagnostic, PreOpenStage, PublicationOutcome,
+    TransferProvider, TransferTarget,
 };
 use std::io::Write as _;
 use std::net::SocketAddr;
@@ -97,7 +98,12 @@ pub(super) async fn publish(
                 });
             }
         }
-        let provider = TransferProvider::bind_frozen_tree(frozen, blobs).await?;
+        let provider = TransferProvider::bind_frozen_tree(frozen, blobs)
+            .await
+            .map_err(|error| match error.downcast_ref::<PreOpenDiagnostic>() {
+                Some(diagnostic) => pre_open_cli_error(diagnostic),
+                None => error,
+            })?;
         Ok((verified, provider))
     })
     .await?;
@@ -146,16 +152,16 @@ pub(super) async fn publish(
         }
         return Ok(());
     }
-    let PreparedTransfer {
-        grant,
-        addresses,
-        opening_deadline,
-        deadline,
-    } = prepare_admitted_transfer(&admitted, source_admitted_or_unknown)?;
     let client = client.clone();
     let receiver = admitted.clone();
     // The pull protocol has no all-bytes-sent boundary before exact publication.
     timed_stage("transfer_and_publication", json, build_logs, async {
+        let PreparedTransfer {
+            grant,
+            addresses,
+            opening_deadline,
+            deadline,
+        } = prepare_admitted_transfer(&admitted, source_admitted_or_unknown)?;
         let result = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
@@ -191,33 +197,40 @@ fn prepare_admitted_transfer<'a>(
     admitted: &'a nrz_api::Admit200Response,
     source_admitted_or_unknown: &mut bool,
 ) -> anyhow::Result<PreparedTransfer<'a>> {
+    let started = tokio::time::Instant::now();
+    let failure = |reason| {
+        pre_open_cli_error(&PreOpenDiagnostic::before_connect(
+            Some(admitted.operation_id),
+            PreOpenStage::TransferParameters,
+            reason,
+            started.elapsed(),
+        ))
+    };
     (|| {
         let grant = admitted
             .transfer_grant
             .as_deref()
-            .context("receiver transfer grant unavailable")?;
+            .ok_or_else(|| failure("grant_unavailable"))?;
         ensure!(
             !grant.is_empty() && grant.len() <= 8192,
-            "invalid bounded transfer grant"
+            failure("invalid_grant")
         );
         let addresses = admitted
             .receiver_direct_addresses
             .as_ref()
-            .context("observed direct receiver unavailable")?
+            .ok_or_else(|| failure("addresses_unavailable"))?
             .iter()
             .map(|address| address.parse())
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| failure("invalid_address"))?;
         let now = chrono::Utc::now();
         let remaining = (admitted.expires_at.min(admitted.observation_valid_until) - now)
             .to_std()
-            .context("receiver admission expired before transfer")?;
-        ensure!(
-            !remaining.is_zero(),
-            "receiver admission expired before transfer"
-        );
+            .map_err(|_| failure("admission_expired"))?;
+        ensure!(!remaining.is_zero(), failure("admission_expired"));
         let continuation = (admitted.expires_at - now)
             .to_std()
-            .context("source operation expired before transfer")?;
+            .map_err(|_| failure("operation_expired"))?;
         let instant = tokio::time::Instant::now();
         Ok(PreparedTransfer {
             grant,
@@ -238,18 +251,25 @@ fn complete_transfer(
     source_admitted_or_unknown: &mut bool,
 ) -> anyhow::Result<()> {
     if let Err(error) = &result
-        && error
-            .downcast_ref::<OpenNotSent>()
-            .is_some_and(|proof| proof.operation_id() == operation_id)
+        && let Some(proof) = error.downcast_ref::<OpenNotSent>()
+        && proof.operation_id() == operation_id
     {
         // The owner acknowledged this grant, but our retired endpoint never presented it.
         *source_admitted_or_unknown = false;
+        return Err(pre_open_cli_error(proof.diagnostic()));
     }
     ensure!(
         result? == PublicationOutcome::Published,
         "Source V2 publication deadline; original operation may remain pending"
     );
     Ok(())
+}
+
+fn pre_open_cli_error(diagnostic: &PreOpenDiagnostic) -> anyhow::Error {
+    crate::errors::CliError::new("INTERNAL_ERROR", diagnostic.to_string())
+        .phase(output::Phase::Deploy)
+        .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}))
+        .into_anyhow()
 }
 
 async fn timed_stage<T>(
@@ -353,21 +373,23 @@ async fn admit_before(
 ) -> anyhow::Result<nrz_api::Admit200Response> {
     let mut delay = SOURCE_REGISTRATION_INITIAL_RETRY_DELAY;
     loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let now = tokio::time::Instant::now();
         ensure!(
-            !remaining.is_zero(),
+            now < deadline,
             "Source V2 admission deadline; original operation may remain pending"
         );
         // Only a first owner quota refusal proves no admission. An earlier
         // unavailable reply may hide committed custody, even if a retry refuses.
         let previous_outcome_unknown = *source_admitted_or_unknown;
         *source_admitted_or_unknown = true;
-        let result = tokio::time::timeout(
-            SOURCE_REGISTRATION_REQUEST_TIMEOUT.min(remaining),
+        let request_deadline = deadline.min(now + SOURCE_REGISTRATION_REQUEST_TIMEOUT);
+        let result = tokio::time::timeout_at(
+            request_deadline,
             client.admit_static_source_v2(deployment, body.clone()),
         )
         .await;
-        match result {
+        let pause = match result {
+            Ok(_) if tokio::time::Instant::now() >= request_deadline => delay,
             Ok(Ok(response)) => return Ok(response),
             Ok(Err(error)) => {
                 let Some(retry) = classify_api_retry(&error) else {
@@ -383,9 +405,13 @@ async fn admit_before(
                     }
                     return Err(error);
                 };
-                tokio::time::sleep(retry.retry_after.unwrap_or(delay).min(remaining)).await;
+                retry.retry_after.unwrap_or(delay)
             }
-            Err(_) => tokio::time::sleep(delay.min(remaining)).await,
+            Err(_) => delay,
+        };
+        let now = tokio::time::Instant::now();
+        if now < deadline {
+            tokio::time::sleep_until(now + pause.min(deadline - now)).await;
         }
         delay = delay
             .saturating_mul(2)

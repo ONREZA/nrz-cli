@@ -242,8 +242,18 @@ async fn only_an_unopened_transfer_for_the_same_operation_releases_pre_source_cu
     let mut protected = true;
     let error = complete_transfer(result, Uuid::from_u128(3), &mut protected).unwrap_err();
     assert!(protected);
-    complete_transfer(Err(error), operation_id, &mut protected).unwrap_err();
+    let error = complete_transfer(Err(error), operation_id, &mut protected).unwrap_err();
     assert!(!protected);
+    let diagnostic = super::super::pre_source::pre_source_failure_diagnostic(&error, None).unwrap();
+    assert_eq!(diagnostic.code, "INTERNAL_ERROR");
+    let details = diagnostic.details.unwrap();
+    assert_eq!(super::super::error_details(&error).as_ref(), Some(&details));
+    let pre_open = &details["sourcePublication"]["preOpen"];
+    assert_eq!(pre_open["operationId"], operation_id.to_string());
+    assert_eq!(pre_open["openingAttempts"], 0);
+    assert_eq!(pre_open["failures"][0]["stage"], "opening_deadline");
+    assert_eq!(pre_open["failures"][0]["reason"], "admission_expired");
+    assert!(!format!("{error:#}").contains("original-grant"));
 }
 
 #[test]
@@ -280,10 +290,11 @@ fn an_expired_validated_active_admission_releases_pre_source_custody() {
         .err()
         .expect("expired observation must prevent sending Open");
     assert!(!protected);
-    assert_eq!(
-        error.to_string(),
-        "receiver admission expired before transfer"
-    );
+    let error = crate::errors::find_cli_error(&error).unwrap();
+    let json = serde_json::to_value(error.json()).unwrap();
+    let diagnostic = &json["details"]["sourcePublication"]["preOpen"];
+    assert_eq!(diagnostic["failures"][0]["stage"], "transfer_parameters");
+    assert_eq!(diagnostic["failures"][0]["reason"], "admission_expired");
 }
 
 #[test]
@@ -327,9 +338,9 @@ async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
     let (client, server) = crate::test_support::serve_api(app).await;
     let request = admission_body();
     let expected = serde_json::to_value(&request).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
     let task = tokio::spawn(async move {
         let mut protected = true;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         let error = admit_before(
             &client,
             &request.deployment_id.to_string(),
@@ -343,8 +354,15 @@ async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
     });
     entered.notified().await;
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(60)).await;
+    let remaining = deadline - tokio::time::Instant::now();
+    tokio::time::advance(remaining + Duration::from_millis(1)).await;
+    let past_deadline = tokio::time::Instant::now();
     let (protected, error) = task.await.unwrap();
+    assert_eq!(
+        tokio::time::Instant::now(),
+        past_deadline,
+        "no backoff after the absolute deadline"
+    );
     assert!(protected);
     assert!(error.to_string().contains("admission deadline"));
     let received = received.lock().unwrap();
