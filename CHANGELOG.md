@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.56.1] - 2026-12-04
+
+### 🐛 Bug Fixes
+
+- **deploy:** bound source connection recovery ([a3ea22f](https://github.com/ONREZA/nrz-cli/commit/a3ea22f0f6eb5f9a826661a5c214c89de02ac3b9))
+
 ## [0.56.0] - 2026-12-03
 
 ### ✨ Features
