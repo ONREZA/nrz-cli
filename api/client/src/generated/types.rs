@@ -16562,10 +16562,17 @@ pub enum PostV1deviceTokenResponse {
 pub struct GetV1deploymentsByIdStatusRequestPath {
     pub id: uuid::Uuid,
 }
-/// Returns lightweight deployment status for CLI polling.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1deploymentsByIdStatusRequestQuery {
+    #[default(Some("1".to_string()))]
+    pub wait: Option<String>,
+}
+/// Returns deployment status. The X-Nrz-Deployment-Status-Wait response header signals support for bounded long polling.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1deploymentsByIdStatusRequest {
     pub path: GetV1deploymentsByIdStatusRequestPath,
+    pub query: GetV1deploymentsByIdStatusRequestQuery,
 }
 impl GetV1deploymentsByIdStatusRequest {
     /// Parse the HTTP response into the response enum.
@@ -31087,6 +31094,8 @@ pub struct Status200Response {
     #[serialize_always]
     pub url: Option<String>,
     pub production: bool,
+    #[serde(rename = "previewProtected")]
+    pub preview_protected: Option<bool>,
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
     pub error: Option<String>,

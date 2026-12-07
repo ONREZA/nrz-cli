@@ -67,7 +67,7 @@ async fn set_observation_errors_preserve_recovery_in_terminal_json() {
                 deployment_id: "dep-1",
                 timeout: Duration::from_secs(1),
             },
-            || async {
+            |_| async {
                 if unavailable {
                     anyhow::bail!("status endpoint unavailable");
                 }

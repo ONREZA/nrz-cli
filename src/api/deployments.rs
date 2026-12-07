@@ -3,20 +3,32 @@ use anyhow::Context;
 use nrz_api::*;
 
 impl ApiClient {
-    pub async fn deployment_status(&self, id: &str) -> anyhow::Result<Status200Response> {
+    pub async fn deployment_status(
+        &self,
+        id: &str,
+        wait: bool,
+    ) -> anyhow::Result<(Status200Response, bool)> {
         let response = self
             .platform()?
             .get_v1deployments_by_id_status(GetV1deploymentsByIdStatusRequest {
                 path: GetV1deploymentsByIdStatusRequestPath {
                     id: id.parse().context("invalid deployment ID")?,
                 },
+                query: GetV1deploymentsByIdStatusRequestQuery {
+                    wait: wait.then(|| "1".to_owned()),
+                },
             })
             .await?;
-        api_success!(
+        let server_wait_supported = response
+            .headers()
+            .get("x-nrz-deployment-status-wait")
+            .is_some_and(|value| value == "1");
+        let status: anyhow::Result<_> = api_success!(
             response,
             GetV1deploymentsByIdStatusRequest,
             GetV1deploymentsByIdStatusResponse::Ok
-        )
+        );
+        Ok((status?, server_wait_supported))
     }
     pub async fn deployment(&self, id: &str) -> anyhow::Result<Deployment200Response> {
         let response = self

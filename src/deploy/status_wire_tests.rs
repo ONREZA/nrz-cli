@@ -1,6 +1,8 @@
-use super::activation::{ActivationWait, is_activation_observation_error, wait_for_activation};
+use super::activation::{
+    ActivationWait, is_activation_observation_error, read_activation_status, wait_for_activation,
+};
 use crate::test_support::serve_api;
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, extract::RawQuery, http::HeaderMap, routing::get};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -21,7 +23,7 @@ async fn terminal_wire_failure(wire: Value) -> anyhow::Error {
             deployment_id: DEPLOYMENT,
             timeout: Duration::from_secs(2),
         },
-        || {
+        |_| {
             std::future::ready(Ok(adapted
                 .take()
                 .expect("terminal failure must not poll again")))
@@ -60,7 +62,7 @@ async fn generated_status_preserves_failure_authority_despite_unrecognized_diagn
                 deployment_id: DEPLOYMENT,
                 timeout: Duration::from_secs(2),
             },
-            || async { client.deployment_status(DEPLOYMENT).await?.try_into() },
+            |wait| read_activation_status(&client, DEPLOYMENT, wait),
             |_| {},
         )
         .await
@@ -72,6 +74,83 @@ async fn generated_status_preserves_failure_authority_despite_unrecognized_diagn
         assert_eq!(is_activation_observation_error(&error), observation);
         server.abort();
     }
+}
+
+#[tokio::test]
+async fn supported_server_accepts_a_wait_immediately_and_supplies_url_protection() {
+    let app = Router::new().route(
+        "/v1/deployments/{id}/status",
+        get(|RawQuery(query): RawQuery| async move {
+            let mut body = status();
+            let mut headers = HeaderMap::new();
+            headers.insert("x-nrz-deployment-status-wait", "1".parse().unwrap());
+            if query.as_deref() == Some("wait=1") {
+                body["status"] = json!("live");
+                body["url"] = json!("https://example.test");
+                body["previewProtected"] = json!(false);
+            } else {
+                body["status"] = json!("smoke_testing");
+            }
+            (headers, Json(body))
+        }),
+    );
+    let (client, server) = serve_api(app).await;
+    let mut waits = Vec::new();
+    let result = wait_for_activation(
+        ActivationWait {
+            deployment_id: DEPLOYMENT,
+            timeout: Duration::from_secs(2),
+        },
+        |wait| {
+            waits.push(wait);
+            read_activation_status(&client, DEPLOYMENT, wait)
+        },
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(waits, [false, true]);
+    assert_eq!(result.status, "live");
+    assert_eq!(result.preview_protected, Some(false));
+    server.abort();
+}
+
+#[tokio::test]
+async fn retained_server_uses_plain_status_calls_at_the_previous_poll_cadence() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::time::Instant;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().route(
+        "/v1/deployments/{id}/status",
+        get(move |RawQuery(query): RawQuery| {
+            assert!(query.as_deref().is_none_or(str::is_empty));
+            let mut body = status();
+            body["status"] = if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                json!("smoke_testing")
+            } else {
+                json!("live")
+            };
+            async move { Json(body) }
+        }),
+    );
+    let (client, server) = serve_api(app).await;
+    let started = Instant::now();
+    let result = wait_for_activation(
+        ActivationWait {
+            deployment_id: DEPLOYMENT,
+            timeout: Duration::from_secs(6),
+        },
+        |wait| read_activation_status(&client, DEPLOYMENT, wait),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert!(started.elapsed() >= Duration::from_secs(3));
+    assert_eq!(result.status, "live");
+    assert_eq!(result.preview_protected, None);
+    server.abort();
 }
 
 #[test]

@@ -35057,7 +35057,7 @@
     "/v1/deployments/{id}/status": {
       "get": {
         "summary": "Get deployment status",
-        "description": "Returns lightweight deployment status for CLI polling.",
+        "description": "Returns deployment status. The X-Nrz-Deployment-Status-Wait response header signals support for bounded long polling.",
         "tags": [
           "Deployments"
         ],
@@ -35080,6 +35080,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "const": "1",
+              "type": "string"
             }
           }
         ],
@@ -35109,6 +35118,9 @@
                       ]
                     },
                     "production": {
+                      "type": "boolean"
+                    },
+                    "previewProtected": {
                       "type": "boolean"
                     },
                     "error": {

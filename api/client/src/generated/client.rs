@@ -1844,7 +1844,7 @@ impl PlatformClient {
     }
     /// Get deployment status
     ///
-    /// Returns lightweight deployment status for CLI polling.
+    /// Returns deployment status. The X-Nrz-Deployment-Status-Wait response header signals support for bounded long polling.
     ///
     /// * Path: `GET /v1/deployments/{id}/status`
     pub async fn get_v1deployments_by_id_status(
@@ -1859,7 +1859,7 @@ impl PlatformClient {
             .push("deployments")
             .push(&request.path.id.to_string())
             .push("status");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1deploymentsByIdStatusRequest::parse_response(response).await?)
     }
     /// Mark source upload failed
@@ -3933,7 +3933,7 @@ impl PlatformClientRaw {
     }
     /// Get deployment status
     ///
-    /// Returns lightweight deployment status for CLI polling.
+    /// Returns deployment status. The X-Nrz-Deployment-Status-Wait response header signals support for bounded long polling.
     ///
     /// * Path: `GET /v1/deployments/{id}/status`
     pub async fn get_v1deployments_by_id_status(
@@ -3948,7 +3948,7 @@ impl PlatformClientRaw {
             .push("deployments")
             .push(&request.path.id.to_string())
             .push("status");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// Mark source upload failed

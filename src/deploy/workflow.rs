@@ -678,7 +678,7 @@ async fn run_mode(
                 deployment_id: &deployment.id,
                 timeout: Duration::from_secs(u64::from(args.wait_timeout)),
             },
-            || async { client.deployment_status(&deployment.id).await?.try_into() },
+            |wait| read_activation_status(&client, &deployment.id, wait),
             |status| {
                 if let Some(spinner) = &spinner {
                     spinner.set_message(format!("Status: {}...", output::terminal_line(status)));
@@ -690,7 +690,9 @@ async fn run_mode(
         let status = result?;
         let url = status.url.as_deref();
         let target = deploy_target_output(deploy_production);
-        let preview_protected = if let Some(url) = url {
+        let preview_protected = if status.preview_protected.is_some() {
+            status.preview_protected
+        } else if let Some(url) = url {
             match access::read(&client, &deployment.id, url).await {
                 Ok(protected) => Some(protected),
                 Err(error) => {

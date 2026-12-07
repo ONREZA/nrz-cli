@@ -290,6 +290,8 @@ fn format_deployment_failure_includes_runtime_startup_details() {
         id: "dep-1".to_string(),
         status: "failed".to_string(),
         url: None,
+        preview_protected: None,
+        server_wait_supported: false,
         production: None,
         error: Some("Pre-warm failed".to_string()),
         error_code: Some("DEPLOY_PREWARM_PORT_MISMATCH".to_string()),

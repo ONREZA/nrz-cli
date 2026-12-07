@@ -70,7 +70,7 @@ async fn timeout_read_error_and_terminal_outcome_keep_typed_admission_details() 
         let mut calls = 0;
         let error = wait_for_activation(
             request(4),
-            || {
+            |_| {
                 calls += 1;
                 if mode == "read_error" && calls > 1 {
                     return ready(Err(anyhow::anyhow!("status unavailable")));
@@ -151,7 +151,7 @@ async fn default_wait_covers_queued_blue_green_activation() {
     let activates_after = Duration::from_secs(1530);
     let result = wait_for_activation(
         request(u64::from(args.wait_timeout)),
-        || {
+        |_| {
             ready(Ok(status(if started.elapsed() >= activates_after {
                 "live"
             } else {
@@ -171,7 +171,7 @@ async fn extended_wait_observes_activation_after_the_old_deadline() {
     let started = Instant::now();
     let result = wait_for_activation(
         request(300),
-        || {
+        |_| {
             ready(Ok(status(
                 if started.elapsed() >= Duration::from_secs(180) {
                     "live"
@@ -194,7 +194,7 @@ async fn timeout_preserves_latest_status_and_url_in_human_and_json_errors() {
     let mut observed = Vec::new();
     let error = wait_for_activation(
         request(120),
-        || ready(Ok(status("ingesting"))),
+        |_| ready(Ok(status("ingesting"))),
         |value| observed.push(value.to_owned()),
     )
     .await
@@ -222,7 +222,7 @@ async fn timeout_preserves_latest_status_and_url_in_human_and_json_errors() {
 async fn latest_status_without_address_has_no_link() {
     let error = wait_for_activation(
         request(3),
-        || {
+        |_| {
             let mut response = status("ingesting");
             response.url = None;
             ready(Ok(response))
@@ -239,7 +239,7 @@ async fn latest_status_without_address_has_no_link() {
 #[tokio::test(start_paused = true)]
 async fn deadline_also_bounds_a_hung_status_request() {
     let started = Instant::now();
-    let error = wait_for_activation(request(5), pending, |_| {})
+    let error = wait_for_activation(request(5), |_| pending(), |_| {})
         .await
         .unwrap_err();
     assert_eq!(started.elapsed(), Duration::from_secs(5));
@@ -263,7 +263,7 @@ async fn already_live_and_terminal_failures_finish_without_polling_again() {
         let mut calls = 0;
         let result = wait_for_activation(
             request(120),
-            || {
+            |_| {
                 calls += 1;
                 ready(Ok(status(state)))
             },
@@ -300,7 +300,7 @@ async fn transient_status_failure_can_recover_within_the_same_wait() {
     let mut calls = 0;
     let result = wait_for_activation(
         request(120),
-        || {
+        |_| {
             calls += 1;
             ready(if calls == 1 {
                 Err(unavailable(7))
@@ -318,9 +318,44 @@ async fn transient_status_failure_can_recover_within_the_same_wait() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn wait_support_does_not_bypass_retry_after_or_older_replica_polling() {
+    let started = Instant::now();
+    let mut requests = Vec::new();
+    let result = wait_for_activation(
+        request(120),
+        |wait| {
+            requests.push((wait, started.elapsed()));
+            let mut pending = status("smoke_testing");
+            ready(match requests.len() {
+                1 => {
+                    pending.server_wait_supported = true;
+                    Ok(pending)
+                }
+                2 => Err(unavailable(7)),
+                3 => Ok(pending),
+                _ => Ok(status("live")),
+            })
+        },
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "live");
+    assert_eq!(
+        requests,
+        [
+            (false, Duration::ZERO),
+            (true, Duration::ZERO),
+            (true, Duration::from_secs(7)),
+            (false, Duration::from_secs(10)),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn retry_after_cannot_extend_the_user_deadline() {
     let started = Instant::now();
-    let error = wait_for_activation(request(5), || ready(Err(unavailable(600))), |_| {})
+    let error = wait_for_activation(request(5), |_| ready(Err(unavailable(600))), |_| {})
         .await
         .unwrap_err();
     assert_eq!(started.elapsed(), Duration::from_secs(5));
@@ -338,7 +373,7 @@ async fn non_retryable_status_error_is_reported_without_waiting() {
     let started = Instant::now();
     let error = wait_for_activation(
         request(120),
-        || ready(Err(anyhow::anyhow!("permission denied"))),
+        |_| ready(Err(anyhow::anyhow!("permission denied"))),
         |_| {},
     )
     .await
@@ -358,7 +393,7 @@ async fn mismatched_response_cannot_report_success_or_replace_last_known_status(
     let mut calls = 0;
     let error = wait_for_activation(
         request(120),
-        || {
+        |_| {
             calls += 1;
             let mut response = status(if calls == 1 { "ingesting" } else { "live" });
             if calls > 1 {

@@ -172,7 +172,7 @@ async fn post_activation_verification_errors_preserve_observed_live_deployment()
                 deployment_id: ID,
                 timeout: Duration::from_secs(2),
             },
-            || async {
+            |_| async {
                 serde_json::from_value(json!({"id": ID, "status": "live", "url": address}))
                     .map_err(anyhow::Error::from)
             },

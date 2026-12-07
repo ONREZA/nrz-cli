@@ -7,7 +7,7 @@ use super::runtime_diagnostics::{
     AuthorityHead, PreparationLimit, deserialize_optional, deserialize_profile_id,
     deserialize_runtime_integer, deserialize_runtime_ports,
 };
-use crate::api::classify_api_retry;
+use crate::api::{ApiClient, classify_api_retry};
 use crate::errors::{CliError, find_cli_error};
 use crate::output::Phase;
 
@@ -27,6 +27,17 @@ pub(super) struct ActivationWait<'a> {
     pub(super) timeout: Duration,
 }
 
+pub(super) async fn read_activation_status(
+    client: &ApiClient,
+    id: &str,
+    wait: bool,
+) -> anyhow::Result<DeploymentStatusResponse> {
+    let (status, server_wait_supported) = client.deployment_status(id, wait).await?;
+    let mut status = DeploymentStatusResponse::try_from(status)?;
+    status.server_wait_supported = server_wait_supported;
+    Ok(status)
+}
+
 /// Observes an existing deployment; never creates, cancels, or fails it.
 /// The deadline bounds both polling delays and in-flight status requests.
 pub(super) async fn wait_for_activation<F, Fut, O>(
@@ -35,17 +46,18 @@ pub(super) async fn wait_for_activation<F, Fut, O>(
     mut on_status: O,
 ) -> anyhow::Result<DeploymentStatusResponse>
 where
-    F: FnMut() -> Fut,
+    F: FnMut(bool) -> Fut,
     Fut: Future<Output = anyhow::Result<DeploymentStatusResponse>>,
     O: FnMut(&str),
 {
     let deadline = Instant::now() + request.timeout;
     let mut last_status: Option<DeploymentStatusResponse> = None;
     let mut last_read_error: Option<String> = None;
+    let mut server_wait = false;
 
     while Instant::now() < deadline {
         let mut delay = POLL_INTERVAL;
-        match timeout_at(deadline, fetch_status()).await {
+        match timeout_at(deadline, fetch_status(server_wait)).await {
             Err(_) => break,
             Ok(Err(error)) => {
                 let Some(retry) = classify_api_retry(&error) else {
@@ -102,8 +114,12 @@ where
                     }))
                     .into_anyhow());
                 }
+                server_wait = status.server_wait_supported;
                 last_status = Some(status);
                 last_read_error = None;
+                if server_wait {
+                    continue;
+                }
             }
         }
         sleep(delay.min(deadline.saturating_duration_since(Instant::now()))).await;
@@ -166,6 +182,9 @@ pub(super) struct DeploymentStatusResponse {
     pub(super) id: String,
     pub(super) status: String,
     pub(super) url: Option<String>,
+    pub(super) preview_protected: Option<bool>,
+    #[serde(skip)]
+    pub(super) server_wait_supported: bool,
     #[allow(dead_code)]
     pub(super) production: Option<bool>,
     pub(super) error: Option<String>,
@@ -248,6 +267,8 @@ impl TryFrom<nrz_api::Status200Response> for DeploymentStatusResponse {
             id: value.id.to_string(),
             status: value.status,
             url: value.url,
+            preview_protected: value.preview_protected,
+            server_wait_supported: false,
             production: Some(value.production),
             error: value.error,
             error_code: value.error_code,

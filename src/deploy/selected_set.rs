@@ -129,7 +129,7 @@ pub(crate) async fn run(
                 deployment_id: anchor,
                 timeout: Duration::from_secs(args.wait_timeout.into()),
             },
-            || async { client.deployment_status(anchor).await?.try_into() },
+            |wait| super::activation::read_activation_status(&client, anchor, wait),
             |_| {},
         )
         .await?;
