@@ -27,7 +27,12 @@ pub enum KvV2Command {
         #[command(subcommand)]
         command: BranchesCommand,
     },
-    /// Read and write binary data (UTF-8 input by default; base64 JSON output)
+    /// Manage the default KV branch attached to a project environment
+    Attachments {
+        #[command(subcommand)]
+        command: AttachmentsCommand,
+    },
+    /// Read and write KV data with UTF-8 input by default and base64 JSON output
     Data {
         /// Required Store ID
         #[arg(long, global = true)]
@@ -56,8 +61,9 @@ pub struct NewBranch {
     /// Stable creation identity; reuse with the identical request after an unknown outcome
     #[arg(long)]
     pub id: Option<Uuid>,
-    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(i64).range(1..=3_600_000))]
-    pub batch_window_ms: i64,
+    /// Configure batching when creating a branch in a legacy Store
+    #[arg(long, value_parser = clap::value_parser!(i64).range(1..=3_600_000))]
+    pub batch_window_ms: Option<i64>,
 }
 
 #[derive(Subcommand)]
@@ -99,12 +105,56 @@ pub enum BranchesCommand {
         #[arg(long)]
         id: Option<Uuid>,
     },
-    /// Change batching; the response includes configurationEffectiveAt
+    /// Change batching for a legacy branch
     BatchWindow {
         id: Uuid,
         #[arg(value_parser = clap::value_parser!(i64).range(1..=3_600_000))]
         milliseconds: i64,
     },
+}
+
+#[derive(Args)]
+pub struct AttachmentTarget {
+    /// Project ID
+    #[arg(long)]
+    pub project_id: Uuid,
+    /// Project environment ID
+    #[arg(long)]
+    pub environment_id: Uuid,
+}
+
+#[derive(Subcommand)]
+pub enum AttachmentsCommand {
+    /// Show the default KV attachment and its availability
+    Get(AttachmentTarget),
+    /// Attach a branch as the environment's default KV
+    Set {
+        #[command(flatten)]
+        mutation: AttachmentMutation,
+        /// Store ID
+        #[arg(long)]
+        store: Uuid,
+        /// Branch ID
+        #[arg(long)]
+        branch: Uuid,
+    },
+    /// Detach the default branch and keep its stored data
+    Delete {
+        #[command(flatten)]
+        mutation: AttachmentMutation,
+        /// Confirm detaching the branch in non-interactive mode
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct AttachmentMutation {
+    #[command(flatten)]
+    pub target: AttachmentTarget,
+    /// Complete attachment revision returned by the get command
+    #[arg(long)]
+    pub expected_generation: String,
 }
 
 #[derive(Args)]
@@ -118,18 +168,29 @@ pub struct Key {
 #[derive(Subcommand)]
 pub enum DataCommand {
     Get(Key),
-    /// Acknowledge buffered writes by default (100ms default branch window)
+    /// Write a value, preserving record attributes on attachable Stores by default
     Put {
         #[command(flatten)]
         key: Key,
         value: String,
-        /// Acknowledge only after the write is durable
+        /// Wait for durable storage on legacy Stores (buffered by default)
         #[arg(long)]
         durable: bool,
+        /// Explicitly replace metadata and expiration on an attachable Store
+        #[arg(long)]
+        replace: bool,
+        /// Metadata as a JSON object with --replace. Omit to clear metadata
+        #[arg(long, requires = "replace")]
+        metadata: Option<String>,
+        /// Absolute RFC 3339 expiration with --replace. Omit for no expiry
+        #[arg(long, requires = "replace")]
+        expires_at: Option<String>,
     },
+    /// Delete a key. Attachable Stores acknowledge durable deletions
     Delete {
         #[command(flatten)]
         key: Key,
+        /// Wait for durable storage on legacy Stores (buffered by default)
         #[arg(long)]
         durable: bool,
     },

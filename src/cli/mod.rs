@@ -89,7 +89,7 @@ pub struct Cli {
     pub human: bool,
 
     /// API token for authentication
-    #[arg(long, global = true, env = "NRZ_TOKEN")]
+    #[arg(long, global = true, env = "NRZ_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
 
     /// Workspace slug to use

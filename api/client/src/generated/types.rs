@@ -16,6 +16,10 @@ static REGEX_ADMIT200RESPONSE_WRITER_GENERATION: std::sync::LazyLock<regex::Rege
     std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,19}$").expect("invalid regex"));
 static REGEX_ADMIT_REQUEST_BODY2_COMMIT_SHA: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[0-9a-f]+$").expect("invalid regex"));
+static REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$").expect("invalid regex")
+    });
 static REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("invalid regex")
@@ -5738,7 +5742,7 @@ pub enum GetV1projectsByIdResponse {
 pub struct DeleteV1projectsByIdRequestPath {
     pub id: uuid::Uuid,
 }
-/// Deletes an empty Product. Remove or transfer its Services, databases and KV data first.
+/// Deletes an empty Product. Remove or transfer its Services and databases first. Workspace KV data is retained.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct DeleteV1projectsByIdRequest {
     pub path: DeleteV1projectsByIdRequestPath,
@@ -19289,6 +19293,380 @@ pub enum GetV1workspacesResponse {
     ///default: Unknown response
     Unknown,
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequestQuery {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+}
+/// Read a project environment's KV attachment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: GetV1kvBrowserByProjectIdAttachmentRequestPath,
+    pub query: GetV1kvBrowserByProjectIdAttachmentRequestQuery,
+}
+impl GetV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
+    }
+}
+/// Response types for getV1KvBrowserByProjectIdAttachment
+#[derive(Debug, Clone)]
+pub enum GetV1kvBrowserByProjectIdAttachmentResponse {
+    ///200: Response for status 200
+    Ok(Attachment200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AttachmentRequestBody2 {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "expectedGeneration")]
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
+    pub expected_generation: String,
+    #[serde(rename = "storeId")]
+    pub store_id: uuid::Uuid,
+    #[serde(rename = "branchId")]
+    pub branch_id: uuid::Uuid,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PutV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+/// Attach a KV branch to a project environment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PutV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: PutV1kvBrowserByProjectIdAttachmentRequestPath,
+    #[validate(nested)]
+    pub body: AttachmentRequestBody2,
+}
+impl PutV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
+    }
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestQuery {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "expectedGeneration")]
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
+    pub expected_generation: String,
+}
+/// Detach a KV branch from a project environment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: DeleteV1kvBrowserByProjectIdAttachmentRequestPath,
+    #[validate(nested)]
+    pub query: DeleteV1kvBrowserByProjectIdAttachmentRequestQuery,
+}
+impl DeleteV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data = oas3_gen_support::Diagnostics::<SuccessResponse>::json_with_diagnostics(req)
+                .await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(DeleteV1kvV2storesByStoreIdResponse::Unknown);
+    }
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorValidationDetailsField {
@@ -27216,6 +27594,10 @@ pub struct Store200ResponseStore {
     #[serde(deserialize_with = "Option::deserialize", rename = "mainBranchId")]
     #[serialize_always]
     pub main_branch_id: Option<uuid::Uuid>,
+    pub attachable: Option<bool>,
+    #[serde(rename = "displayName")]
+    #[validate(length(min = 1u64))]
+    pub display_name: Option<String>,
     #[validate(length(min = 1u64, max = 128u64))]
     pub name: String,
     #[serde(rename = "createdAt")]
@@ -27384,6 +27766,17 @@ impl core::fmt::Display for RequestRequestBodyObject2Durability {
     }
 }
 #[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct RequestRequestBodyObject2Record {
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub metadata: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "expiresAtUs")]
+    #[serialize_always]
+    pub expires_at_us: Option<String>,
+}
+#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
@@ -27404,6 +27797,7 @@ pub struct RequestRequestBodyObject2 {
     )]
     pub value: String,
     pub durability: Option<RequestRequestBodyObject2Durability>,
+    pub record: Option<RequestRequestBodyObject2Record>,
 }
 impl RequestRequestBodyObject2 {
     #[allow(
@@ -27678,6 +28072,7 @@ pub struct Request200ResponseObject {
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
     pub value: Option<String>,
+    pub record: Option<RequestRequestBodyObject2Record>,
 }
 impl Request200ResponseObject {
     #[allow(
@@ -33580,6 +33975,36 @@ pub struct Workspace200Response2 {
     #[serde(deserialize_with = "Option::deserialize", rename = "nextCursor")]
     #[serialize_always]
     pub next_cursor: Option<String>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Attachment200ResponseAttachment {
+    #[serde(rename = "storeId")]
+    pub store_id: uuid::Uuid,
+    #[serde(rename = "branchId")]
+    pub branch_id: uuid::Uuid,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Attachment200Response {
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
+    pub generation: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub attachment: Option<Attachment200ResponseAttachment>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "revokesAt")]
+    #[serialize_always]
+    pub revokes_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub available: bool,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

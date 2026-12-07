@@ -89,11 +89,37 @@ nrz deploy --prod
 | Selective releases | `nrz publish --source-environment <UUID> --source-composition <UUID> --target-environment <UUID> --service <UUID> --preview` |
 | Runtime | `nrz deployments`, `nrz logs` |
 | Database | `nrz db list`, `nrz db query "SELECT 1"`, `nrz db schema`, `nrz db branches` |
-| Remote KV v2 | `nrz kv-v2 regions`, `nrz kv-v2 stores list`, `nrz kv-v2 branches --store <UUID> list`, `nrz kv-v2 data --store <UUID> --branch <UUID> get <key>` |
+| Remote KV v2 | `nrz kv-v2 stores list`, `nrz kv-v2 branches --store <UUID> list`, `nrz kv-v2 attachments get --project-id <UUID> --environment-id <UUID>`, `nrz kv-v2 data --store <UUID> --branch <UUID> get <key>` |
 | Local KV | `nrz kv get <key> --env preview`, `nrz kv set <key> <value> --ttl 60 --env preview`, `nrz kv list --prefix app_` |
 | Service environment | `nrz context use <environment> --service <UUID>`, `nrz env list`, `nrz env set`, `nrz env delete`, `nrz env validate`, `nrz env exec -- <command>` |
 | Domains | `nrz domains list`, `nrz domains add example.com`, `nrz domains verify <domain_id>` |
 | Account | `nrz whoami`, `nrz workspace list`, `nrz workspace switch <slug>`, `nrz upgrade` |
+
+Use `nrz kv-v2 attachments get` to read the environment's KV attachment,
+its generation and its availability. Pass that generation to
+`attachments set --expected-generation <GENERATION> --store <UUID> --branch <UUID>`
+to attach a branch, or to `attachments delete --expected-generation <GENERATION> --force`
+to detach it and keep its data. Each command takes `--project-id` and
+`--environment-id`. An unavailable attachment reports `available: false`
+and keeps its Store and branch IDs. Its complete generation token can still be used to
+detach the branch. If the generation changed, read the current attachment
+before deciding whether to repeat the operation. To inspect or change the
+contents of the attached branch, pass its `storeId` and `branchId` to
+`nrz kv-v2 data`.
+
+Check `attachable` in `nrz kv-v2 stores list` or `stores info` to identify
+Stores that support environment attachments. Human output uses the Store's
+display name when present. JSON output includes the canonical `name` and the
+optional `displayName`. For data shared with `ctx.kv`,
+use nonempty UTF-8 keys up to 512 bytes and avoid glob patterns and the
+reserved `:meta` suffix. Binary values work
+through the Functions encoding within runtime payload limits. On attachable
+Stores, `data get` includes record attributes when the key exists. `data put`
+preserves an existing key's metadata and expiry. Use `--replace` to set the
+complete record, optionally passing `--metadata <JSON object>` and
+`--expires-at <RFC3339>`. Omitted attributes are cleared during replacement.
+Attachable Stores always acknowledge durable writes and deletes. Legacy Stores
+support buffered writes, `--durable` and branch batching configuration.
 
 Prerelease binaries can be tested with `nrz upgrade --channel beta`,
 or a pinned version such as `nrz upgrade --version v0.33.0-beta.0`.

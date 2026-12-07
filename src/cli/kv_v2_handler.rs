@@ -9,7 +9,9 @@ use crate::{
     auth, output,
 };
 
-use super::kv_v2::{BranchesCommand, DataCommand, KvV2Args, KvV2Command, StoresCommand};
+use super::kv_v2::{
+    AttachmentsCommand, BranchesCommand, DataCommand, KvV2Args, KvV2Command, StoresCommand,
+};
 
 const OUTCOME_UNKNOWN_MESSAGE: &str = "KV write outcome is unknown. The request may have taken effect; it was not replayed. Inspect the branch before deciding whether to retry.";
 
@@ -33,6 +35,7 @@ pub async fn run(
             )
             .await?
         }
+        KvV2Command::Attachments { command } => attachments(&client, command, json).await?,
         KvV2Command::Data {
             store,
             branch,
@@ -89,10 +92,64 @@ pub async fn run(
     Ok(())
 }
 
+async fn attachments(
+    client: &ApiClient,
+    command: AttachmentsCommand,
+    json: bool,
+) -> anyhow::Result<Value> {
+    Ok(match command {
+        AttachmentsCommand::Get(target) => serde_json::to_value(
+            client
+                .kv2_attachment(target.project_id, target.environment_id)
+                .await?,
+        )?,
+        AttachmentsCommand::Set {
+            mutation,
+            store,
+            branch,
+        } => serde_json::to_value(
+            client
+                .kv2_set_attachment(
+                    mutation.target.project_id,
+                    AttachmentRequestBody2 {
+                        environment_id: mutation.target.environment_id,
+                        store_id: store,
+                        branch_id: branch,
+                        expected_generation: mutation.expected_generation,
+                        ..Default::default()
+                    },
+                )
+                .await?,
+        )?,
+        AttachmentsCommand::Delete { mutation, force } => {
+            let target = mutation.target;
+            super::remote::confirm_deletion(
+                "KV attachment environment",
+                &target.environment_id.to_string(),
+                force,
+                json,
+            )?;
+            serde_json::to_value(
+                client
+                    .kv2_delete_attachment(
+                        target.project_id,
+                        target.environment_id,
+                        mutation.expected_generation,
+                    )
+                    .await?,
+            )?
+        }
+    })
+}
+
 async fn stores(client: &ApiClient, command: StoresCommand, json: bool) -> anyhow::Result<Value> {
     Ok(match command {
         StoresCommand::List(page) => {
-            serde_json::to_value(client.kv2_stores(page.after, page.limit).await?)?
+            let mut result = client.kv2_stores(page.after, page.limit).await?;
+            for store in &mut result.stores {
+                prefer_store_display_name(store, json);
+            }
+            serde_json::to_value(result)?
         }
         StoresCommand::Create {
             configuration,
@@ -100,12 +157,12 @@ async fn stores(client: &ApiClient, command: StoresCommand, json: bool) -> anyho
         } => {
             let id = configuration.id.unwrap_or_else(Uuid::now_v7);
             let main_branch_id = main_branch_id.unwrap_or_else(Uuid::now_v7);
-            let result = client.kv2_create_store(StoreRequestBody {
+            let mut result = client.kv2_create_store(StoreRequestBody {
                 id,
                 main_branch_id,
                 name: configuration.name,
                 region: configuration.region,
-                batch_window_ms: Some(configuration.batch_window_ms),
+                batch_window_ms: configuration.batch_window_ms,
             }).await.with_context(|| format!("store creation request id={id} main-branch-id={main_branch_id}; no automatic retry; reuse both IDs with the identical request if retrying"))?;
             anyhow::ensure!(
                 result.store.id == id
@@ -114,14 +171,25 @@ async fn stores(client: &ApiClient, command: StoresCommand, json: bool) -> anyho
                     && result.branch.store_id == id,
                 "platform returned different Store or branch IDs for store request id={id} main-branch-id={main_branch_id}"
             );
+            prefer_store_display_name(&mut result.store, json);
             serde_json::to_value(result)?
         }
-        StoresCommand::Info { id } => serde_json::to_value(client.kv2_store(id).await?)?,
+        StoresCommand::Info { id } => {
+            let mut store = client.kv2_store(id).await?;
+            prefer_store_display_name(&mut store, json);
+            serde_json::to_value(store)?
+        }
         StoresCommand::Delete { id, force } => {
             super::remote::confirm_deletion("store", &id.to_string(), force, json)?;
             serde_json::to_value(client.kv2_delete_store(id).await?)?
         }
     })
+}
+
+fn prefer_store_display_name(store: &mut Store200ResponseStore, json: bool) {
+    if !json && let Some(display_name) = store.display_name.take() {
+        store.name = display_name;
+    }
 }
 
 async fn branches(
@@ -140,7 +208,7 @@ async fn branches(
                 id,
                 name: configuration.name,
                 region: configuration.region,
-                batch_window_ms: Some(configuration.batch_window_ms),
+                batch_window_ms: configuration.batch_window_ms,
             }).await.with_context(|| format!("branch creation request store={store} id={id}; no automatic retry; reuse the ID with the identical request if retrying"))?;
             anyhow::ensure!(
                 result.id == id && result.store_id == store,
@@ -199,6 +267,36 @@ fn durability(durable: bool) -> Option<RequestRequestBodyObject2Durability> {
     })
 }
 
+fn replacement_record(
+    metadata: Option<String>,
+    expires_at: Option<String>,
+) -> anyhow::Result<RequestRequestBodyObject2Record> {
+    let metadata = metadata
+        .map(|text| {
+            let value: Value =
+                serde_json::from_str(&text).context("--metadata must be a JSON object")?;
+            anyhow::ensure!(value.is_object(), "--metadata must be a JSON object");
+            binary_input(text, false)
+        })
+        .transpose()?;
+    let expires_at_us = expires_at
+        .map(|text| {
+            let instant = chrono::DateTime::parse_from_rfc3339(&text)
+                .context("--expires-at must be an RFC 3339 timestamp")?;
+            let micros = instant.timestamp_micros();
+            anyhow::ensure!(
+                micros >= 0,
+                "--expires-at must be on or after the Unix epoch"
+            );
+            Ok::<_, anyhow::Error>(micros.to_string())
+        })
+        .transpose()?;
+    Ok(RequestRequestBodyObject2Record {
+        metadata,
+        expires_at_us,
+    })
+}
+
 fn data_request(command: DataCommand) -> anyhow::Result<RequestRequestBody> {
     Ok(match command {
         DataCommand::Get(key) => RequestRequestBody::Object(RequestRequestBodyObject {
@@ -209,10 +307,16 @@ fn data_request(command: DataCommand) -> anyhow::Result<RequestRequestBody> {
             key,
             value,
             durable,
+            replace,
+            metadata,
+            expires_at,
         } => RequestRequestBody::Object2(RequestRequestBodyObject2 {
             key: binary_input(key.key, key.base64)?,
             value: binary_input(value, key.base64)?,
             durability: durability(durable),
+            record: replace
+                .then(|| replacement_record(metadata, expires_at))
+                .transpose()?,
             ..Default::default()
         }),
         DataCommand::Delete { key, durable } => {

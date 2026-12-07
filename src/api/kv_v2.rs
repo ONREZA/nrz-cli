@@ -3,6 +3,69 @@ use nrz_api::*;
 use super::ApiClient;
 
 impl ApiClient {
+    pub async fn kv2_attachment(
+        &self,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
+    ) -> anyhow::Result<Attachment200Response> {
+        let response = self
+            .platform()?
+            .get_v1kv_browser_by_project_id_attachment(GetV1kvBrowserByProjectIdAttachmentRequest {
+                path: GetV1kvBrowserByProjectIdAttachmentRequestPath { project_id },
+                query: GetV1kvBrowserByProjectIdAttachmentRequestQuery { environment_id },
+            })
+            .await?;
+        api_success!(
+            response,
+            GetV1kvBrowserByProjectIdAttachmentRequest,
+            GetV1kvBrowserByProjectIdAttachmentResponse::Ok
+        )
+    }
+
+    pub async fn kv2_set_attachment(
+        &self,
+        project_id: uuid::Uuid,
+        body: AttachmentRequestBody2,
+    ) -> anyhow::Result<Attachment200Response> {
+        let response = self
+            .platform()?
+            .put_v1kv_browser_by_project_id_attachment(PutV1kvBrowserByProjectIdAttachmentRequest {
+                path: PutV1kvBrowserByProjectIdAttachmentRequestPath { project_id },
+                body,
+            })
+            .await?;
+        api_success!(
+            response,
+            PutV1kvBrowserByProjectIdAttachmentRequest,
+            GetV1kvBrowserByProjectIdAttachmentResponse::Ok
+        )
+    }
+
+    pub async fn kv2_delete_attachment(
+        &self,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
+        expected_generation: String,
+    ) -> anyhow::Result<SuccessResponse> {
+        let response = self
+            .platform()?
+            .delete_v1kv_browser_by_project_id_attachment(
+                DeleteV1kvBrowserByProjectIdAttachmentRequest {
+                    path: DeleteV1kvBrowserByProjectIdAttachmentRequestPath { project_id },
+                    query: DeleteV1kvBrowserByProjectIdAttachmentRequestQuery {
+                        environment_id,
+                        expected_generation,
+                    },
+                },
+            )
+            .await?;
+        api_success!(
+            response,
+            DeleteV1kvBrowserByProjectIdAttachmentRequest,
+            DeleteV1kvV2storesByStoreIdResponse::Ok
+        )
+    }
+
     pub async fn kv2_regions(
         &self,
         store_id: Option<uuid::Uuid>,

@@ -356,7 +356,7 @@ impl PlatformClient {
     }
     /// Delete project
     ///
-    /// Deletes an empty Product. Remove or transfer its Services, databases and KV data first.
+    /// Deletes an empty Product. Remove or transfer its Services and databases first. Workspace KV data is retained.
     ///
     /// * Path: `DELETE /v1/projects/{id}`
     pub async fn delete_v1projects_by_id(
@@ -2185,6 +2185,60 @@ impl PlatformClient {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1workspacesRequest::parse_response(response).await?)
     }
+    /// Read a project environment's KV attachment
+    ///
+    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
+    pub async fn get_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: GetV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
+    /// Attach a KV branch to a project environment
+    ///
+    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
+    pub async fn put_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: PutV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.put(url).json(&request.body).send().await?;
+        Ok(PutV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
+    /// Detach a KV branch from a project environment
+    ///
+    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
+    pub async fn delete_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.delete(url).query(&request.query).send().await?;
+        Ok(DeleteV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
 }
 /// Typed operation transport without consuming response status, headers, or body.
 #[derive(Debug, Clone)]
@@ -2457,7 +2511,7 @@ impl PlatformClientRaw {
     }
     /// Delete project
     ///
-    /// Deletes an empty Product. Remove or transfer its Services, databases and KV data first.
+    /// Deletes an empty Product. Remove or transfer its Services and databases first. Workspace KV data is retained.
     ///
     /// * Path: `DELETE /v1/projects/{id}`
     pub async fn delete_v1projects_by_id(
@@ -4206,6 +4260,60 @@ impl PlatformClientRaw {
             .push("workspaces")
             .push("");
         let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Read a project environment's KV attachment
+    ///
+    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
+    pub async fn get_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: GetV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Attach a KV branch to a project environment
+    ///
+    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
+    pub async fn put_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: PutV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.put(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Detach a KV branch from a project environment
+    ///
+    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
+    pub async fn delete_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.delete(url).query(&request.query).send().await?;
         Ok(response)
     }
 }
