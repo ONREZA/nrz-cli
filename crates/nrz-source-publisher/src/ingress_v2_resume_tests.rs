@@ -690,6 +690,32 @@ async fn active_reconciliation_keeps_frozen_producer_until_publication() {
 }
 
 #[tokio::test]
+async fn accepted_ingress_failure_reaches_authenticated_reconciliation() {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let receiver = receiver(wire::RESUME_ALPN).await;
+        let (provider, hash, bytes) = fixture().await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let task = tokio::spawn(provider.publish_resume_with_reconciliation(
+            target(&receiver, hash),
+            "original-grant".into(),
+            deadline,
+            deadline,
+            || async { anyhow::bail!("authenticated terminal failure") },
+        ));
+        let (connection, _control) = accept(&receiver, false).await;
+        assert_eq!(fetch(&connection, hash, 0, false).await, bytes);
+        connection.close(1u32.into(), b"ingress failed; custody retained");
+        assert_eq!(
+            task.await.unwrap().unwrap_err().to_string(),
+            "authenticated terminal failure"
+        );
+        receiver.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn active_reconciliation_never_renews_transport_budget_or_operation_deadline() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let receiver = receiver(wire::RESUME_ALPN).await;

@@ -41,6 +41,33 @@ fn materializes_adapter_for_supported_project() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn build_preparation_exports_the_loader_path_for_a_windows_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        project.join("package.json"),
+        r#"{"dependencies":{"next":"^16.2.0"}}"#,
+    )
+    .unwrap();
+
+    let adapter = prepare_build_adapter(&project).unwrap().unwrap();
+    let expected = dunce::simplified(&adapter.path).to_str().unwrap();
+    let preparation = crate::frameworks::prepare_build(&project).unwrap();
+    let path = preparation
+        .env
+        .iter()
+        .find(|patch| patch.key == "NEXT_ADAPTER_PATH")
+        .unwrap();
+
+    assert_eq!(path.value, expected);
+    assert_eq!(
+        std::fs::read_to_string(&path.value).unwrap(),
+        ADAPTER_SOURCE
+    );
+}
+
 #[test]
 fn skips_adapter_for_old_next_project() {
     let dir = tempfile::tempdir().unwrap();

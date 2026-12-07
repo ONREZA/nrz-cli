@@ -41,6 +41,8 @@ pub use nrz_contract::artifact_ingress_v1::{
     MAX_GROUP_BYTES, MAX_GROUP_FILE_BYTES, MAX_GROUP_FILES,
 };
 
+const INGRESS_FAILED_CLOSE_CODE: VarInt = VarInt::from_u32(1);
+
 /// The caller freezes these files before admission. The selected receiver still
 /// independently verifies each byte; a producer's filesystem is not authority.
 pub struct FrozenBlob {
@@ -494,7 +496,17 @@ impl TransferProvider {
                     )
                     .await;
                 connection.close(0u32.into(), b"provider generation retired");
-                result
+                match result {
+                    // This close can arrive instead of a terminal frame after exact acceptance.
+                    Err(error)
+                        if can_reconcile
+                            && matches!(connection_error(&error), Some(ConnectionError::ApplicationClosed(close))
+                                if close.error_code == INGRESS_FAILED_CLOSE_CODE) =>
+                    {
+                        Ok(PublicationOutcome::Reconcile)
+                    }
+                    result => result,
+                }
             }
             .await;
             match generation {
@@ -826,10 +838,15 @@ fn stream_interrupted(error: &anyhow::Error) -> bool {
     })
 }
 fn retryable_connection(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| matches!(cause.downcast_ref::<ConnectionError>(),
-        Some(ConnectionError::Reset | ConnectionError::TimedOut))
-        || matches!(cause.downcast_ref::<ConnectionError>(),
-            Some(ConnectionError::ApplicationClosed(close)) if close.error_code == VarInt::from_u32(0)))
+    match connection_error(error) {
+        Some(ConnectionError::Reset | ConnectionError::TimedOut) => true,
+        Some(ConnectionError::ApplicationClosed(close)) => close.error_code == VarInt::from_u32(0),
+        _ => false,
+    }
+}
+
+fn connection_error(error: &anyhow::Error) -> Option<&ConnectionError> {
+    error.chain().find_map(|cause| cause.downcast_ref())
 }
 
 fn unsupported_alpn(error: &(dyn std::error::Error + 'static)) -> bool {

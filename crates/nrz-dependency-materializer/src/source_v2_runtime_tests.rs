@@ -885,6 +885,52 @@ fn native_addon_failure_retains_file_context_through_materialization_diagnostic(
     }
 }
 
+#[test]
+fn native_addon_diagnostic_distinguishes_wrong_format_from_unreadable_header() {
+    use crate::source_v2_materialization::{
+        SourceV2MaterializationDiagnostic, SourceV2MaterializationError,
+    };
+
+    let path = "outputbundle/api/node_modules/pkg/query_engine-windows.dll.node";
+    let targets = [LayerBuildTarget {
+        layer_name: "api",
+        build_runtime_target: "node-24",
+    }];
+    for (bytes, mismatch) in [(b"MZ\x90\0".as_slice(), true), (b"MZ".as_slice(), false)] {
+        let source = api_addon_source(path, "compute", bytes);
+        let error =
+            verify_prepared_source_v2_runtime(&source, &targets, &[], limits()).unwrap_err();
+        let diagnostic = SourceV2MaterializationError::from(error).into_diagnostic();
+        let SourceV2MaterializationDiagnostic::Original(SourceV2MaterializationError::Runtime(
+            RuntimeVerificationError::FileContext {
+                path: actual_path,
+                source,
+                ..
+            },
+        )) = &diagnostic
+        else {
+            panic!("missing native addon failure context: {diagnostic}");
+        };
+        assert_eq!(actual_path, path);
+        if mismatch {
+            assert!(matches!(
+                source.as_ref(),
+                RuntimeVerificationError::NativeAddonFormatMismatch
+            ));
+            assert!(
+                diagnostic
+                    .to_string()
+                    .contains("JavaScript native addon requires Linux x86_64 ELF")
+            );
+        } else {
+            assert!(matches!(
+                source.as_ref(),
+                RuntimeVerificationError::Invalid("cannot read native addon header")
+            ));
+        }
+    }
+}
+
 fn api_addon_source(path: &str, role: &str, payload: &[u8]) -> Fixture {
     let entry = "outputbundle/api/server.js";
     let mut api = layer("api", "NODE", "node-24", entry);

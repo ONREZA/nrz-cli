@@ -107,6 +107,9 @@ libc = "0.2"
 # Wheel member qualification and Windows uv archive extraction
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0.5"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 assert_cmd = "2"

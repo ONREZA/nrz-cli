@@ -89,6 +89,10 @@ pub enum RuntimeVerificationError {
     Limit(&'static str),
     #[error("invalid source runtime preparation: {0}")]
     Invalid(&'static str),
+    #[error(
+        "invalid source runtime preparation: JavaScript native addon requires Linux x86_64 ELF"
+    )]
+    NativeAddonFormatMismatch,
     #[error(transparent)]
     Runtime(#[from] RuntimeArtifactError),
     #[error(transparent)]
@@ -645,8 +649,11 @@ fn verify_node_addon(source: &PreparedSourceV2, path: &str, context: ManagedCont
     }
     let mut reader = source.open_file(path)?;
     let mut magic = [0; 4];
-    if reader.read_exact(&mut magic).is_err() || &magic != b"\x7fELF" {
-        return invalid("JavaScript native addon requires Linux x86_64 ELF");
+    reader
+        .read_exact(&mut magic)
+        .map_err(|_| RuntimeVerificationError::Invalid("cannot read native addon header"))?;
+    if &magic != b"\x7fELF" {
+        return Err(RuntimeVerificationError::NativeAddonFormatMismatch);
     }
     verify_linux_x86_64_native_platform(&mut magic.as_slice().chain(reader))?;
     Ok(())

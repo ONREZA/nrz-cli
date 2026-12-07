@@ -110,6 +110,13 @@ impl PreOpenDiagnostic {
             }],
         }
     }
+
+    pub fn quic_handshake_timed_out(&self) -> bool {
+        self.failures.iter().any(|failure| {
+            failure.stage == PreOpenStage::QuicHandshake
+                && matches!(failure.reason, "deadline_elapsed" | "connection_timed_out")
+        })
+    }
 }
 
 impl fmt::Display for PreOpenDiagnostic {
@@ -128,7 +135,11 @@ impl fmt::Display for PreOpenDiagnostic {
             f,
             ", {} ms, {}/{} opening attempts)",
             last.elapsed_ms, self.opening_attempts, self.max_opening_attempts,
-        )
+        )?;
+        if let Some(operation_id) = self.operation_id {
+            write!(f, " for source operation {operation_id}")?;
+        }
+        Ok(())
     }
 }
 

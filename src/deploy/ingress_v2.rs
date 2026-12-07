@@ -266,10 +266,15 @@ fn complete_transfer(
 }
 
 fn pre_open_cli_error(diagnostic: &PreOpenDiagnostic) -> anyhow::Error {
-    crate::errors::CliError::new("INTERNAL_ERROR", diagnostic.to_string())
+    let error = crate::errors::CliError::new("INTERNAL_ERROR", diagnostic.to_string())
         .phase(output::Phase::Deploy)
-        .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}))
-        .into_anyhow()
+        .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}));
+    if diagnostic.quic_handshake_timed_out() {
+        return error
+            .hint("Source transfer uses QUIC over UDP. Check outbound UDP from this machine and share the source operation ID and pre-Open diagnostic with support if the timeout recurs.")
+            .into_anyhow();
+    }
+    error.into_anyhow()
 }
 
 async fn timed_stage<T>(
@@ -481,12 +486,29 @@ fn validate_receiver_custody(
 }
 
 fn require_published(result: &nrz_api::Admit200Response) -> anyhow::Result<()> {
-    ensure!(
-        result.state == nrz_api::Admit200ResponseState::Closed
-            && result.terminal_reason.as_deref() == Some("PUBLISHED"),
-        "Source V2 publication unresolved; original operation may remain pending"
-    );
-    Ok(())
+    match (&result.state, result.terminal_reason.as_deref()) {
+        (nrz_api::Admit200ResponseState::Closed, Some("PUBLISHED")) => Ok(()),
+        (nrz_api::Admit200ResponseState::Closed, Some("PACKAGING_FAILED")) => {
+            Err(crate::errors::CliError::new(
+                "ARTIFACT_PACKAGING_FAILED",
+                format!(
+                    "ONREZA could not package the uploaded artifact for deployment {} (source operation {}).",
+                    result.input.deployment_id, result.operation_id
+                ),
+            )
+            .phase(output::Phase::Deploy)
+            .hint("Check the build output. If it includes native dependencies, build them for the deployment runtime's OS, architecture, and ABI before redeploying.")
+            .details(serde_json::json!({
+                "deploymentId": result.input.deployment_id,
+                "sourcePublication": {
+                    "operationId": result.operation_id,
+                    "terminalReason": "PACKAGING_FAILED",
+                },
+            }))
+            .into_anyhow())
+        }
+        _ => anyhow::bail!("Source V2 publication unresolved; original operation may remain pending"),
+    }
 }
 
 fn digest(input: &str) -> anyhow::Result<[u8; 32]> {

@@ -203,6 +203,11 @@ fn reconciliation_accepts_only_closed_published_without_replacing_input() {
             false,
         ),
         (
+            nrz_api::Admit200ResponseState::Active,
+            Some("PACKAGING_FAILED"),
+            false,
+        ),
+        (
             nrz_api::Admit200ResponseState::Closed,
             Some("EXPIRED"),
             false,
@@ -215,7 +220,11 @@ fn reconciliation_accepts_only_closed_published_without_replacing_input() {
     ] {
         response.state = state;
         response.terminal_reason = reason.map(str::to_owned);
-        assert_eq!(require_published(&response).is_ok(), published);
+        let result = require_published(&response);
+        assert_eq!(result.is_ok(), published);
+        if let Err(error) = result {
+            assert!(crate::errors::find_cli_error(&error).is_none());
+        }
     }
 }
 
@@ -295,6 +304,29 @@ fn an_expired_validated_active_admission_releases_pre_source_custody() {
     let diagnostic = &json["details"]["sourcePublication"]["preOpen"];
     assert_eq!(diagnostic["failures"][0]["stage"], "transfer_parameters");
     assert_eq!(diagnostic["failures"][0]["reason"], "admission_expired");
+    assert!(json.get("hint").is_none());
+}
+
+#[test]
+fn a_quic_handshake_timeout_explains_the_udp_transfer_in_cli_and_build_logs() {
+    let operation = Uuid::from_u128(2);
+    let diagnostic = PreOpenDiagnostic::before_connect(
+        Some(operation),
+        PreOpenStage::QuicHandshake,
+        "deadline_elapsed",
+        Duration::from_secs(5),
+    );
+    let error = pre_open_cli_error(&diagnostic);
+    let cli = crate::errors::find_cli_error(&error).unwrap().json();
+    let hint = cli.hint.unwrap();
+    assert!(hint.contains("outbound UDP"));
+    assert!(hint.contains("source operation ID"));
+    assert!(cli.error.contains(&operation.to_string()));
+
+    let reported = super::super::pre_source::pre_source_failure_diagnostic(&error, None).unwrap();
+    assert!(reported.message.contains(hint));
+    assert!(reported.message.contains(&operation.to_string()));
+    assert_eq!(reported.details.as_ref(), cli.details);
 }
 
 #[test]
@@ -449,6 +481,66 @@ async fn authenticated_active_retries_transient_observation_before_same_operatio
     assert_eq!(requests.len(), 3);
     assert!(requests.iter().all(|request| request == &expected));
     server.abort();
+}
+
+#[tokio::test]
+async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver() {
+    use axum::{Json, Router, routing::post};
+    let body = admission_body();
+    let original = nrz_api::Admit200Response {
+        operation_id: body.operation_id,
+        cli_idempotency_key: body.cli_idempotency_key,
+        input: nrz_api::Admit200ResponseInput {
+            deployment_id: body.deployment_id,
+            ..Default::default()
+        },
+        receiver_session_id: Uuid::from_u128(1),
+        receiver_instance_id: Uuid::from_u128(2),
+        receiver_endpoint_id: "ab".repeat(32),
+        ..Default::default()
+    };
+    let mut failed = original.clone();
+    failed.state = nrz_api::Admit200ResponseState::Closed;
+    failed.terminal_reason = Some("PACKAGING_FAILED".into());
+    let mut foreign = failed.clone();
+    foreign.receiver_session_id = Uuid::from_u128(3);
+
+    for (response, expected) in [(foreign, false), (failed, true)] {
+        let app = Router::new().route(
+            "/v1/deployments/{id}/static-source-v2/admit",
+            post(move || async move { Json(response) }),
+        );
+        let (client, server) = crate::test_support::serve_api(app).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let failure = reconcile_before(&client, &body, &original, deadline).await;
+        let mut protected = true;
+        let error = complete_transfer(failure, body.operation_id, &mut protected).unwrap_err();
+        assert!(protected);
+        let cli = crate::errors::find_cli_error(&error);
+        assert_eq!(cli.is_some(), expected);
+        if let Some(cli) = cli {
+            let json = serde_json::to_value(cli.json()).unwrap();
+            assert_eq!(json["code"], "ARTIFACT_PACKAGING_FAILED");
+            assert_eq!(json["phase"], "deploy");
+            assert_eq!(
+                json["details"]["deploymentId"],
+                body.deployment_id.to_string()
+            );
+            assert_eq!(
+                json["details"]["sourcePublication"]["operationId"],
+                body.operation_id.to_string()
+            );
+            assert_eq!(
+                json["details"]["sourcePublication"]["terminalReason"],
+                "PACKAGING_FAILED"
+            );
+            assert!(json.get("retryable").is_none());
+            let hint = json["hint"].as_str().unwrap();
+            assert!(hint.starts_with("Check the build output. If it includes native dependencies"));
+            assert!(error.to_string().contains(hint));
+        }
+        server.abort();
+    }
 }
 
 #[tokio::test]

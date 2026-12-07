@@ -28,9 +28,14 @@ pub(crate) fn prepare_build(project_dir: &Path) -> anyhow::Result<BuildPreparati
     if is_nextjs_project(project_dir) {
         match crate::nextjs_adapter::prepare_build_adapter(project_dir) {
             Ok(Some(adapter)) => {
+                // Next.js resolves this path in JavaScript. Some loaders reject
+                // the verbatim prefix added by Windows filesystem canonicalization.
+                let path = adapter.path.as_path();
+                #[cfg(windows)]
+                let path = dunce::simplified(path);
                 preparation.env.push(BuildEnvPatch {
                     key: "NEXT_ADAPTER_PATH".to_string(),
-                    value: adapter.path.to_string_lossy().into_owned(),
+                    value: path.to_string_lossy().into_owned(),
                     message: "Next.js detected, enabling ONREZA adapter (NEXT_ADAPTER_PATH)"
                         .to_string(),
                 });
