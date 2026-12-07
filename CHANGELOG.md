@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.0] - 2026-12-07
+
+### ✨ Features
+
+- **kv:** manage workspace attachments and data ([459d8f7](https://github.com/ONREZA/nrz-cli/commit/459d8f7fd9ba0a749491f0abbfe7f3d99d6e82d6))
+
 ## [0.56.1] - 2026-12-04
 
 ### 🐛 Bug Fixes
