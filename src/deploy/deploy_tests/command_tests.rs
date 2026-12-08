@@ -590,13 +590,15 @@ fn install_command_detected_source_uses_local_package_manager() {
 }
 
 #[test]
-fn admitted_static_install_checks_the_manifest_and_frozen_authority() {
+fn admitted_static_presets_check_the_manifest_and_frozen_authority() {
     let dir = tempdir().unwrap();
     let mut effective = effective_config(dir.path(), nrz::config::ProjectConfig::default());
     let mut settings = server_install_settings(
         Some("npm install --include=dev"),
         Some(nrz::config::BuildSettingSource::Preset),
     );
+    settings.build_command = Some("npm run build".into());
+    settings.build_command_source = Some(nrz::config::BuildSettingSource::Preset);
     let resolved = nrz_source_bundle::SourceBuildContext {
         schema_version: nrz_source_bundle::SOURCE_BUILD_CONTEXT_SCHEMA_VERSION,
         build_toolchain: nrz_source_bundle::BuildToolchainDeclaration {
@@ -605,42 +607,59 @@ fn admitted_static_install_checks_the_manifest_and_frozen_authority() {
         },
         application_runtime: None,
     };
+    let skipped = |effective: &nrz::config::EffectiveProjectConfig| {
+        [
+            plan::skip_admitted_static_preset_install(effective, &resolved),
+            plan::skip_admitted_static_preset_build(effective, &resolved),
+        ]
+    };
     effective.apply_platform_runner_settings(&settings);
     effective.bind_resolved_platform_context(resolved.clone(), None, None);
-    assert!(!plan::skip_admitted_static_preset_install(
-        &effective, &resolved
-    ));
+    assert_eq!(skipped(&effective), [false, false]);
 
     let mut config = nrz::config::ProjectConfig::default();
     config.deploy.compute = Some("static".into());
     let mut effective = effective_config(dir.path(), config);
     effective.apply_platform_runner_settings(&settings);
-    assert!(plan::skip_admitted_static_preset_install(
-        &effective, &resolved
-    ));
+    assert_eq!(skipped(&effective), [true, true]);
 
     fs::write(dir.path().join("package.json"), "{}").unwrap();
     fs::write(dir.path().join("pnpm-lock.yaml"), "").unwrap();
-    assert!(!plan::skip_admitted_static_preset_install(
-        &effective, &resolved
-    ));
+    assert_eq!(skipped(&effective), [false, false]);
     assert_eq!(
         resolve_install_command(dir.path(), &effective).as_deref(),
         Some("npm install --include=dev")
+    );
+    assert_eq!(
+        resolve_build_command(None, dir.path(), &effective).as_deref(),
+        Some("npm run build")
     );
 
     fs::remove_file(dir.path().join("package.json")).unwrap();
     settings.install_command_source = Some(nrz::config::BuildSettingSource::User);
+    settings.build_command_source = Some(nrz::config::BuildSettingSource::User);
     effective.apply_platform_runner_settings(&settings);
-    assert!(!plan::skip_admitted_static_preset_install(
-        &effective, &resolved
-    ));
+    assert_eq!(skipped(&effective), [false, false]);
     assert_eq!(
         resolve_install_command(dir.path(), &effective).as_deref(),
         Some("npm install --include=dev")
     );
+    assert_eq!(
+        resolve_build_command(None, dir.path(), &effective).as_deref(),
+        Some("npm run build")
+    );
 
     settings.install_command_source = Some(nrz::config::BuildSettingSource::Preset);
+    settings.build_command_source = Some(nrz::config::BuildSettingSource::Preset);
+    settings.build_command = Some("bun run build".into());
+    effective.apply_platform_runner_settings(&settings);
+    assert_eq!(skipped(&effective), [true, false]);
+    assert_eq!(
+        resolve_build_command(None, dir.path(), &effective).as_deref(),
+        Some("bun run build")
+    );
+
+    settings.build_command = Some("npm run build".into());
     settings.source_build_context = Some(nrz_source_bundle::SourceBuildContext {
         application_runtime: Some(nrz_source_bundle::ApplicationRuntimeDeclaration {
             family: nrz_source_bundle::ApplicationRuntimeFamily::Node,
@@ -652,9 +671,48 @@ fn admitted_static_install_checks_the_manifest_and_frozen_authority() {
     });
     effective.apply_platform_runner_settings(&settings);
     effective.bind_resolved_platform_context(resolved.clone(), None, None);
-    assert!(!plan::skip_admitted_static_preset_install(
+    assert_eq!(skipped(&effective), [false, false]);
+}
+
+#[test]
+fn admitted_static_build_keeps_the_preset_with_a_parent_manifest_or_authored_command() {
+    let checkout = tempdir().unwrap();
+    let project = checkout.path().join("apps/static");
+    fs::create_dir_all(&project).unwrap();
+    let resolved = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 1,
+        "buildToolchain": { "family": "NODE" },
+        "applicationRuntime": null,
+    }))
+    .unwrap();
+    let mut config = nrz::config::ProjectConfig::default();
+    config.deploy.compute = Some("static".into());
+    let settings = server_build_settings(
+        Some("npm run build"),
+        Some(nrz::config::BuildSettingSource::Preset),
+    );
+    let mut effective = effective_config(&project, config.clone());
+    effective.apply_platform_runner_settings(&settings);
+    assert!(plan::skip_admitted_static_preset_build(
         &effective, &resolved
     ));
+
+    fs::write(checkout.path().join("package.json"), "{}").unwrap();
+    assert!(!plan::skip_admitted_static_preset_build(
+        &effective, &resolved
+    ));
+    fs::remove_file(checkout.path().join("package.json")).unwrap();
+
+    config.build.command = Some("bun run build".into());
+    let mut effective = effective_config(&project, config);
+    effective.apply_platform_runner_settings(&settings);
+    assert!(!plan::skip_admitted_static_preset_build(
+        &effective, &resolved
+    ));
+    assert_eq!(
+        resolve_build_command(None, &project, &effective).as_deref(),
+        Some("npm run build")
+    );
 }
 
 #[test]

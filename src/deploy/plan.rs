@@ -24,7 +24,7 @@ use crate::artifact::{
 use crate::build;
 use crate::build::manifest as build_manifest;
 use crate::cli::{BuildArgs, DeployArgs};
-use crate::detect::types::ComputeType;
+use crate::detect::types::{ComputeType, PackageManagerType};
 use crate::output;
 
 #[cfg(test)]
@@ -46,7 +46,7 @@ pub(super) struct DeployPlanRequest<'a> {
     pub(super) admitted_local: bool,
 }
 
-pub(super) fn skip_admitted_static_preset_install(
+fn admitted_static_source_without_package(
     effective: &EffectiveProjectConfig,
     resolved: &SourceBuildContext,
 ) -> bool {
@@ -66,10 +66,42 @@ pub(super) fn skip_admitted_static_preset_install(
             resolved.build_toolchain.family,
             BuildToolchainFamily::Node | BuildToolchainFamily::Bun
         )
-        && effective
-            .install_command()
-            .is_some_and(|setting| setting.source == Some(BuildSettingSource::Preset))
         && !effective.project_dir().join("package.json").exists()
+}
+
+pub(super) fn skip_admitted_static_preset_install(
+    effective: &EffectiveProjectConfig,
+    resolved: &SourceBuildContext,
+) -> bool {
+    effective
+        .install_command()
+        .is_some_and(|setting| setting.source == Some(BuildSettingSource::Preset))
+        && admitted_static_source_without_package(effective, resolved)
+}
+
+pub(super) fn skip_admitted_static_preset_build(
+    effective: &EffectiveProjectConfig,
+    resolved: &SourceBuildContext,
+) -> bool {
+    resolved.build_toolchain.family == BuildToolchainFamily::Node
+        && effective.config().build.command.is_none()
+        && effective.build_command().is_some_and(|setting| {
+            setting.source == Some(BuildSettingSource::Preset)
+                && setting.value().is_some_and(|command| {
+                    command
+                        == crate::detect::package_manager::build_command(
+                            PackageManagerType::Npm,
+                            "build",
+                        )
+                })
+        })
+        && admitted_static_source_without_package(effective, resolved)
+        // npm resolves a package above the command's working directory.
+        && !effective
+            .project_dir()
+            .ancestors()
+            .skip(1)
+            .any(|directory| directory.join("package.json").exists())
 }
 
 /// A typed recipe owns only its generated output, never the project or a symlink target.
@@ -626,6 +658,11 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
     };
     let build_command = if let Some(plan) = &native_plan {
         Some(plan.build.display())
+    } else if request.admitted_local
+        && args.build_command.is_none()
+        && skip_admitted_static_preset_build(&command.effective, &source_build_context)
+    {
+        None
     } else {
         super::resolve_build_command(args.build_command.as_deref(), project_dir, effective)
             .filter(|command| native_recipe.is_none() || !command.trim().is_empty())

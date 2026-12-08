@@ -25,6 +25,7 @@ struct EdgeBuildApiState {
     build_command: Option<String>,
     install_command: Option<String>,
     build_toolchain: Option<serde_json::Value>,
+    commands_are_presets: bool,
     output_directory: Option<String>,
     ignored_build_behavior: &'static str,
 }
@@ -86,9 +87,9 @@ async fn edge_build_runner_context(
             "gitLfsEnabled": false,
             "packageManager": "NPM",
             "installCommand": state.install_command,
-            "installCommandSource": if state.build_command.is_some() || !state.application_runtime.is_null() {"USER"} else {"PRESET"},
+            "installCommandSource": if !state.commands_are_presets && (state.build_command.is_some() || !state.application_runtime.is_null()) {"USER"} else {"PRESET"},
             "buildCommand": state.build_command,
-            "buildCommandSource": if state.build_command.is_some() {"USER"} else {"PRESET"},
+            "buildCommandSource": if !state.commands_are_presets && state.build_command.is_some() {"USER"} else {"PRESET"},
             "outputDirectory": state.output_directory,
             "outputDirectorySource": if state.build_command.is_some() {"USER"} else {"PRESET"},
             "ignoredBuildBehavior": state.ignored_build_behavior,
@@ -238,6 +239,7 @@ fn spawn_edge_build_handoff_mock_with_commands(
         build_command,
         install_command,
         build_toolchain: Some(build_toolchain),
+        commands_are_presets: false,
         output_directory,
         ignored_build_behavior: "AUTOMATIC",
     };
@@ -415,23 +417,31 @@ fn closed_source_v2_admission(mut body: serde_json::Value, retry_count: u32) -> 
 
 #[test]
 fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
-    for scenario in ["complete", "register-error", "prepare-error", "skip"] {
-        let all = scenario == "complete";
+    for scenario in [
+        "complete",
+        "missing-output",
+        "register-error",
+        "prepare-error",
+        "skip",
+    ] {
+        let all = matches!(scenario, "complete" | "missing-output");
         let project = tempfile::tempdir().unwrap();
         let output_dir = if all { "site" } else { "." };
         if all {
-            fs::create_dir(project.path().join(output_dir)).unwrap();
             fs::write(
                 project.path().join("onreza.toml"),
                 "[build]\noutput_directory = \"site\"\n[deploy]\ncompute = \"static\"\n",
             )
             .unwrap();
         }
-        fs::write(
-            project.path().join(output_dir).join("index.html"),
-            "<h1>Local set</h1>",
-        )
-        .unwrap();
+        if scenario != "missing-output" {
+            fs::create_dir_all(project.path().join(output_dir)).unwrap();
+            fs::write(
+                project.path().join(output_dir).join("index.html"),
+                "<h1>Local set</h1>",
+            )
+            .unwrap();
+        }
         let context = edge_build_execution_context();
         let deployment = uuid::Uuid::now_v7();
         let operation = uuid::Uuid::now_v7();
@@ -470,13 +480,18 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             retry_count: 1,
             requests: Arc::clone(&requests),
             application_runtime: serde_json::Value::Null,
-            build_command: (!all).then(String::new),
+            build_command: Some(if all {
+                "npm run build".into()
+            } else {
+                String::new()
+            }),
             install_command: Some(if all {
                 "npm install --include=dev".into()
             } else {
                 String::new()
             }),
             build_toolchain: (!all).then(|| json!({"family":"NODE"})),
+            commands_are_presets: all,
             output_directory: Some(output_dir.into()),
             ignored_build_behavior: if scenario == "skip" {
                 "NEVER"
@@ -581,13 +596,14 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 .iter()
                 .any(|call| call == &format!("POST /v1/deployments/{deployment}/{path}"))
         };
+        if all {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!stderr.contains("Installing dependencies: npm install --include=dev"));
+            assert!(!stderr.contains("Building: npm run build"));
+        }
         if scenario == "complete" {
             assert_eq!(terminal["status"], "live");
             assert_eq!(terminal["operation"]["operationId"], operation.to_string());
-            assert!(
-                !String::from_utf8_lossy(&output.stderr)
-                    .contains("Installing dependencies: npm install --include=dev")
-            );
             assert!(called("source-v2/metadata") && called("static-source-v2/admit"));
             assert!(!called("source") && !called("prepare-upload") && !called("upload-complete"));
             let sequence = [
@@ -609,6 +625,12 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 receipt.to_string_lossy().as_ref()
             );
             match scenario {
+                "missing-output" => {
+                    assert_eq!(terminal["code"], "MISSING_BUILD_OUTPUT");
+                    assert!(terminal["error"].as_str().unwrap().contains("site"));
+                    assert!(called("execution-context/fail-before-source"));
+                    assert!(!called("source-v2/metadata"));
+                }
                 "register-error" => {
                     assert_eq!(terminal["code"], "EDGE_RULES_DIVERGED");
                     assert_eq!(terminal["details"]["field"], "edgeRules.remote-7");
