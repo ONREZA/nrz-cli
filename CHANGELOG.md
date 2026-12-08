@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.5] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- **deploy:** expose deploy-set environment ([43b9224](https://github.com/ONREZA/nrz-cli/commit/43b9224e36453c1ade3cb15be9b7e2c6f1cb119d))
+
 ## [0.57.4] - 2026-12-08
 
 ### 🐛 Bug Fixes
