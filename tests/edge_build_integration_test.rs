@@ -24,7 +24,7 @@ struct EdgeBuildApiState {
     application_runtime: serde_json::Value,
     build_command: Option<String>,
     install_command: Option<String>,
-    build_toolchain: serde_json::Value,
+    build_toolchain: Option<serde_json::Value>,
     output_directory: Option<String>,
     ignored_build_behavior: &'static str,
 }
@@ -76,7 +76,11 @@ async fn edge_build_runner_context(
         },
         "settings": {
             "nodeVersion": "NODE_24",
-            "sourceBuildContext": {"schemaVersion":1,"buildToolchain":state.build_toolchain,"applicationRuntime": state.application_runtime},
+            "sourceBuildContext": state.build_toolchain.as_ref().map(|toolchain| json!({
+                "schemaVersion": 1,
+                "buildToolchain": toolchain,
+                "applicationRuntime": state.application_runtime,
+            })),
             "frameworkPreset": null,
             "rootDirectory": ".",
             "gitLfsEnabled": false,
@@ -233,7 +237,7 @@ fn spawn_edge_build_handoff_mock_with_commands(
         application_runtime,
         build_command,
         install_command,
-        build_toolchain,
+        build_toolchain: Some(build_toolchain),
         output_directory,
         ignored_build_behavior: "AUTOMATIC",
     };
@@ -412,8 +416,22 @@ fn closed_source_v2_admission(mut body: serde_json::Value, retry_count: u32) -> 
 #[test]
 fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
     for scenario in ["complete", "register-error", "prepare-error", "skip"] {
+        let all = scenario == "complete";
         let project = tempfile::tempdir().unwrap();
-        fs::write(project.path().join("index.html"), "<h1>Local set</h1>").unwrap();
+        let output_dir = if all { "site" } else { "." };
+        if all {
+            fs::create_dir(project.path().join(output_dir)).unwrap();
+            fs::write(
+                project.path().join("onreza.toml"),
+                "[build]\noutput_directory = \"site\"\n[deploy]\ncompute = \"static\"\n",
+            )
+            .unwrap();
+        }
+        fs::write(
+            project.path().join(output_dir).join("index.html"),
+            "<h1>Local set</h1>",
+        )
+        .unwrap();
         let context = edge_build_execution_context();
         let deployment = uuid::Uuid::now_v7();
         let operation = uuid::Uuid::now_v7();
@@ -437,10 +455,11 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         .collect();
         fs::write(&receipt, json!({
             "projectId":context["projectId"], "environmentId":context["environmentId"],
-            "environmentSelector":"preview", "local":{service:project.path()}, "all":false,
+            "environmentSelector":"preview", "local":{service:project.path()}, "all":all,
             "selectedServices":[service], "request":{
                 "protocolVersion":"execution-context-v3", "environmentId":context["environmentId"],
-                "expectedGeneration":"7", "idempotencyKey":key, "selection":{"kind":"SERVICES"},
+                "expectedGeneration":"7", "idempotencyKey":key,
+                "selection":{"kind": if all { "ALL" } else { "SERVICES" }},
                 "services":[{"mode":"LOCAL", "serviceId":service, "branch":"main",
                     "commitSha":"0123456789abcdef0123456789abcdef01234567", "expectedContext":expected_context}]
             }
@@ -451,10 +470,14 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             retry_count: 1,
             requests: Arc::clone(&requests),
             application_runtime: serde_json::Value::Null,
-            build_command: Some(String::new()),
-            install_command: Some(String::new()),
-            build_toolchain: json!({"family":"NODE"}),
-            output_directory: Some(".".into()),
+            build_command: (!all).then(String::new),
+            install_command: Some(if all {
+                "npm install --include=dev".into()
+            } else {
+                String::new()
+            }),
+            build_toolchain: (!all).then(|| json!({"family":"NODE"})),
+            output_directory: Some(output_dir.into()),
             ignored_build_behavior: if scenario == "skip" {
                 "NEVER"
             } else {
@@ -512,7 +535,8 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             .fallback(reject_unexpected_edge_build_request)
             .with_state(state);
         let api = support::api_mock::spawn(app);
-        let output = nrz()
+        let mut command = nrz();
+        command
             .timeout(std::time::Duration::from_secs(20))
             .current_dir(project.path())
             .env("NRZ_API_URL", api)
@@ -531,17 +555,19 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 context["projectId"].as_str().unwrap(),
                 "--environment",
                 "preview",
-                "--service-id",
-                service,
                 "--local",
                 &format!("{service}={}", project.path().display()),
                 "--idempotency-key",
                 &key.to_string(),
                 "--wait-timeout",
                 "1",
-            ])
-            .output()
-            .unwrap();
+            ]);
+        if all {
+            command.arg("--all");
+        } else {
+            command.args(["--service-id", service]);
+        }
+        let output = command.output().unwrap();
         let terminal = stdout_json(&output);
         assert_eq!(
             output.status.success(),
@@ -558,6 +584,10 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         if scenario == "complete" {
             assert_eq!(terminal["status"], "live");
             assert_eq!(terminal["operation"]["operationId"], operation.to_string());
+            assert!(
+                !String::from_utf8_lossy(&output.stderr)
+                    .contains("Installing dependencies: npm install --include=dev")
+            );
             assert!(called("source-v2/metadata") && called("static-source-v2/admit"));
             assert!(!called("source") && !called("prepare-upload") && !called("upload-complete"));
             let sequence = [

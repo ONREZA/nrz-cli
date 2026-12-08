@@ -590,18 +590,71 @@ fn install_command_detected_source_uses_local_package_manager() {
 }
 
 #[test]
-fn platform_runner_install_command_uses_the_immutable_snapshot() {
-    let dir = node_command_project("{}", Some("pnpm-lock.yaml"));
+fn admitted_static_install_checks_the_manifest_and_frozen_authority() {
+    let dir = tempdir().unwrap();
     let mut effective = effective_config(dir.path(), nrz::config::ProjectConfig::default());
-    effective.apply_platform_runner_settings(&server_install_settings(
-        Some("npm ci"),
+    let mut settings = server_install_settings(
+        Some("npm install --include=dev"),
         Some(nrz::config::BuildSettingSource::Preset),
+    );
+    let resolved = nrz_source_bundle::SourceBuildContext {
+        schema_version: nrz_source_bundle::SOURCE_BUILD_CONTEXT_SCHEMA_VERSION,
+        build_toolchain: nrz_source_bundle::BuildToolchainDeclaration {
+            family: nrz_source_bundle::BuildToolchainFamily::Node,
+            python_version: None,
+        },
+        application_runtime: None,
+    };
+    effective.apply_platform_runner_settings(&settings);
+    effective.bind_resolved_platform_context(resolved.clone(), None, None);
+    assert!(!plan::skip_admitted_static_preset_install(
+        &effective, &resolved
     ));
 
+    let mut config = nrz::config::ProjectConfig::default();
+    config.deploy.compute = Some("static".into());
+    let mut effective = effective_config(dir.path(), config);
+    effective.apply_platform_runner_settings(&settings);
+    assert!(plan::skip_admitted_static_preset_install(
+        &effective, &resolved
+    ));
+
+    fs::write(dir.path().join("package.json"), "{}").unwrap();
+    fs::write(dir.path().join("pnpm-lock.yaml"), "").unwrap();
+    assert!(!plan::skip_admitted_static_preset_install(
+        &effective, &resolved
+    ));
     assert_eq!(
         resolve_install_command(dir.path(), &effective).as_deref(),
-        Some("npm ci")
+        Some("npm install --include=dev")
     );
+
+    fs::remove_file(dir.path().join("package.json")).unwrap();
+    settings.install_command_source = Some(nrz::config::BuildSettingSource::User);
+    effective.apply_platform_runner_settings(&settings);
+    assert!(!plan::skip_admitted_static_preset_install(
+        &effective, &resolved
+    ));
+    assert_eq!(
+        resolve_install_command(dir.path(), &effective).as_deref(),
+        Some("npm install --include=dev")
+    );
+
+    settings.install_command_source = Some(nrz::config::BuildSettingSource::Preset);
+    settings.source_build_context = Some(nrz_source_bundle::SourceBuildContext {
+        application_runtime: Some(nrz_source_bundle::ApplicationRuntimeDeclaration {
+            family: nrz_source_bundle::ApplicationRuntimeFamily::Node,
+            python_version: None,
+            entry: Some("server.js".into()),
+            args: vec![],
+        }),
+        ..resolved.clone()
+    });
+    effective.apply_platform_runner_settings(&settings);
+    effective.bind_resolved_platform_context(resolved.clone(), None, None);
+    assert!(!plan::skip_admitted_static_preset_install(
+        &effective, &resolved
+    ));
 }
 
 #[test]

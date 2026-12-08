@@ -1372,6 +1372,7 @@ async fn real_mkdocs_static_builds_publish_without_process_runtime() {
         execution_env: &[],
         target_production: None,
         platform_runner,
+        admitted_local: false,
     })
     .await
     .unwrap();

@@ -41,6 +41,7 @@ pub(super) async fn build_plan(
         execution_env,
         target_production: None,
         platform_runner: false,
+        admitted_local: false,
     })
     .await
 }

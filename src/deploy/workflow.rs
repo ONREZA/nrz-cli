@@ -249,6 +249,7 @@ async fn run_mode(
             execution_env: &[],
             target_production,
             platform_runner: edge_build_handoff.is_some(),
+            admitted_local: false,
         })
         .await?;
         deploy_plan.apply_endpoint_declarations(&command_context.config, service_id)?;
@@ -555,6 +556,7 @@ async fn run_mode(
             execution_env: &execution_env,
             target_production,
             platform_runner: edge_build_handoff.is_some(),
+            admitted_local: admitted_id.is_some(),
         })
         .await?;
         if let Some(emitter) = build_log_session

@@ -3,6 +3,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::Context;
+use nrz::config::{BuildSettingSource, EffectiveProjectConfig};
 use serde::Serialize;
 
 use crate::artifact::source_bundle_v1::{
@@ -14,6 +15,7 @@ use nrz_contract::application_package_v1::APPLICATION_EROFS_PROFILE_V1;
 use nrz_source_bundle::source_bundle_v2::{
     SourceBundleV2ManifestSummary, VerifiedSourceBundleV2Manifest,
 };
+use nrz_source_bundle::{BuildToolchainFamily, SourceBuildContext};
 
 use crate::artifact::{
     ArtifactFileCollection, ArtifactRootScope, BuildArtifact, BuildManifestSource, FileEntry,
@@ -41,6 +43,33 @@ pub(super) struct DeployPlanRequest<'a> {
     pub(super) execution_env: &'a [(String, String)],
     pub(super) target_production: Option<bool>,
     pub(super) platform_runner: bool,
+    pub(super) admitted_local: bool,
+}
+
+pub(super) fn skip_admitted_static_preset_install(
+    effective: &EffectiveProjectConfig,
+    resolved: &SourceBuildContext,
+) -> bool {
+    // A selected local build may have only the checkout's declared compute type.
+    let static_source = match effective.requested_source_build_context() {
+        Some(frozen) => frozen == resolved,
+        None => effective
+            .config()
+            .deploy
+            .compute
+            .as_deref()
+            .is_some_and(|compute| compute.eq_ignore_ascii_case("static")),
+    };
+    static_source
+        && resolved.application_runtime.is_none()
+        && matches!(
+            resolved.build_toolchain.family,
+            BuildToolchainFamily::Node | BuildToolchainFamily::Bun
+        )
+        && effective
+            .install_command()
+            .is_some_and(|setting| setting.source == Some(BuildSettingSource::Preset))
+        && !effective.project_dir().join("package.json").exists()
 }
 
 /// A typed recipe owns only its generated output, never the project or a symlink target.
@@ -545,7 +574,9 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
     }
     let effective = &resolved_effective;
     let retained_context = command.effective.platform_source_build_context();
-    let install = if !args.skip_build && !args.skip_install {
+    let skip_admitted_install = request.admitted_local
+        && skip_admitted_static_preset_install(&command.effective, &source_build_context);
+    let install = if !args.skip_build && !args.skip_install && !skip_admitted_install {
         super::run_install_step(
             project_dir,
             json,
