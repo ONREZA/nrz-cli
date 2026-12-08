@@ -540,22 +540,46 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
 
     super::validate_prebuild_compute_intent(project_dir, request.explicit_compute)?;
 
-    let mut detection =
-        crate::detect::detect_with_framework_override(project_dir, effective.framework_override());
+    // The hosted snapshot is derived from pinned source by `nrz detect`.
+    // Service presets select a recipe independently of that snapshot.
+    let serving_framework_override = if request.platform_runner {
+        nrz::config::normalize_authoritative_framework(
+            effective.config().project.framework.as_deref(),
+        )
+    } else {
+        effective.framework_override()
+    };
+    let fs = crate::detect::fs::LocalFs::new(project_dir);
+    let mut detection = if request.platform_runner {
+        crate::detect::detect_with_fs(&fs)
+    } else {
+        crate::detect::detect_with_framework_override(project_dir, serving_framework_override)
+    };
     let mut source_build_context =
         crate::detect::application_runtime::resolve_and_bind_source_build_context(
-            &crate::detect::fs::LocalFs::new(project_dir),
+            &fs,
             &mut detection,
             effective.config(),
-            effective.framework_override(),
-            request.explicit_compute,
+            serving_framework_override,
+            if request.platform_runner {
+                None
+            } else {
+                request.explicit_compute
+            },
         )
         .map_err(|error| {
             output::coded_error("APPLICATION_RUNTIME_INVALID", format!("{error:#}"))
         })?;
-    let native_recipe = (source_build_context.build_toolchain.family
-        == nrz_source_bundle::BuildToolchainFamily::Native)
-        .then(|| crate::detect::native::native_recipe(&detection.framework))
+    let native_compiler =
+        source_build_context.build_toolchain.family == BuildToolchainFamily::Native;
+    let recipe_detection = (request.platform_runner && native_compiler)
+        .then(|| {
+            crate::detect::detect_recipe_override(&fs, effective.framework_override(), &detection)
+        })
+        .flatten();
+    let recipe_framework = &recipe_detection.as_ref().unwrap_or(&detection).framework;
+    let native_recipe = native_compiler
+        .then(|| crate::detect::native::native_recipe(recipe_framework))
         .flatten();
     if !args.skip_build
         && let Some(recipe) = native_recipe
@@ -573,7 +597,7 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
     {
         anyhow::bail!(
             "build.output_directory '{output}' differs from the default {} recipe output '{}'; use that output or set build.command for a custom output directory",
-            detection.framework,
+            recipe_framework,
             recipe.output_directory(),
         );
     }
@@ -594,11 +618,11 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         );
         source_build_context = resolved.context;
         crate::detect::application_runtime::bind_source_build_context(
-            &crate::detect::fs::LocalFs::new(project_dir),
+            &fs,
             &mut detection,
             &source_build_context,
             resolved_effective.config(),
-            resolved_effective.framework_override(),
+            serving_framework_override,
             request.explicit_compute,
         )?;
     } else {
@@ -743,13 +767,13 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
     }
 
     detection =
-        crate::detect::detect_with_framework_override(project_dir, effective.framework_override());
+        crate::detect::detect_with_framework_override(project_dir, serving_framework_override);
     crate::detect::application_runtime::bind_source_build_context(
-        &crate::detect::fs::LocalFs::new(project_dir),
+        &fs,
         &mut detection,
         &source_build_context,
         effective.config(),
-        effective.framework_override(),
+        serving_framework_override,
         request.explicit_compute,
     )
     .map_err(|error| output::coded_error("APPLICATION_RUNTIME_INVALID", format!("{error:#}")))?;
@@ -765,7 +789,13 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         publication_effective.mark_primary_runtime_rebuilt();
     }
     let effective = &publication_effective;
-    let build_result = build::run_with_effective_config(
+    let recipe_detection = request
+        .platform_runner
+        .then(|| {
+            crate::detect::detect_recipe_override(&fs, effective.framework_override(), &detection)
+        })
+        .flatten();
+    let build_result = build::run_with_recipe_detection(
         BuildArgs {
             dir: project_dir.to_string_lossy().into_owned(),
             skip_validation: false,
@@ -773,6 +803,7 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         json,
         effective,
         Some(&detection),
+        recipe_detection.as_ref(),
         false,
         &command.root_dir,
         request.explicit_compute,

@@ -25,6 +25,8 @@ struct EdgeBuildApiState {
     build_command: Option<String>,
     install_command: Option<String>,
     build_toolchain: Option<serde_json::Value>,
+    framework_preset: Option<&'static str>,
+    package_manager: &'static str,
     commands_are_presets: bool,
     output_directory: Option<String>,
     ignored_build_behavior: &'static str,
@@ -82,10 +84,10 @@ async fn edge_build_runner_context(
                 "buildToolchain": toolchain,
                 "applicationRuntime": state.application_runtime,
             })),
-            "frameworkPreset": null,
+            "frameworkPreset": state.framework_preset,
             "rootDirectory": ".",
             "gitLfsEnabled": false,
-            "packageManager": "NPM",
+            "packageManager": state.package_manager,
             "installCommand": state.install_command,
             "installCommandSource": if !state.commands_are_presets && (state.build_command.is_some() || !state.application_runtime.is_null()) {"USER"} else {"PRESET"},
             "buildCommand": state.build_command,
@@ -239,10 +241,16 @@ fn spawn_edge_build_handoff_mock_with_commands(
         build_command,
         install_command,
         build_toolchain: Some(build_toolchain),
+        framework_preset: None,
+        package_manager: "NPM",
         commands_are_presets: false,
         output_directory,
         ignored_build_behavior: "AUTOMATIC",
     };
+    (spawn_edge_build_api(state), requests)
+}
+
+fn spawn_edge_build_api(state: EdgeBuildApiState) -> String {
     let app = Router::new()
         .route(
             "/v1/deployments/{deployment_id}/runner-context",
@@ -279,7 +287,7 @@ fn spawn_edge_build_handoff_mock_with_commands(
         }))
         .fallback(reject_unexpected_edge_build_request)
         .with_state(state);
-    (support::api_mock::spawn(app), requests)
+    support::api_mock::spawn(app)
 }
 
 fn edge_build_command(
@@ -491,6 +499,8 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 String::new()
             }),
             build_toolchain: (!all).then(|| json!({"family":"NODE"})),
+            framework_preset: None,
+            package_manager: "NPM",
             commands_are_presets: all,
             output_directory: Some(output_dir.into()),
             ignored_build_behavior: if scenario == "skip" {
@@ -662,6 +672,171 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             }
         }
     }
+}
+
+#[test]
+fn hosted_python_preset_keeps_inferred_node_compiler_for_static_source() {
+    for (config, package) in [
+        (
+            "[build]\noutput_directory='site'\n[deploy]\ncompute='static'\n",
+            None,
+        ),
+        (
+            "[project]\nframework='vite'\n[build]\noutput_directory='site'\n",
+            Some(r#"{"scripts":{"start":"node server.js"}}"#),
+        ),
+    ] {
+        assert_hosted_static_source_with_python_preset(config, package);
+    }
+}
+
+fn assert_hosted_static_source_with_python_preset(config: &str, package: Option<&str>) {
+    let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
+    let api_url = spawn_edge_build_api(EdgeBuildApiState {
+        deployment_id: deployment_id.into(),
+        retry_count: 1,
+        requests: Arc::default(),
+        application_runtime: serde_json::Value::Null,
+        build_command: Some(
+            "mkdir -p site && printf '<h1>Hosted build</h1>' > site/index.html".into(),
+        ),
+        install_command: Some("touch installer-started".into()),
+        build_toolchain: Some(json!({"family":"NODE"})),
+        framework_preset: Some("python"),
+        package_manager: "PIP",
+        commands_are_presets: false,
+        output_directory: Some("site".into()),
+        ignored_build_behavior: "AUTOMATIC",
+    });
+    let project = tempfile::tempdir().unwrap();
+    let output_dir = tempfile::tempdir().unwrap();
+    fs::write(project.path().join("onreza.toml"), config).unwrap();
+    if let Some(package) = package {
+        fs::write(project.path().join("package.json"), package).unwrap();
+        fs::write(project.path().join("server.js"), "console.log('server')").unwrap();
+    }
+    let output = edge_build_command(
+        project.path(),
+        output_dir.path(),
+        &api_url,
+        deployment_id,
+        true,
+    )
+    .output()
+    .unwrap();
+    let manifest = source_bundle_manifest(output_dir.path(), &output, "PIP with Node compiler");
+    assert!(project.path().join("installer-started").is_file());
+    assert!(manifest.layers.iter().all(|layer| layer.target == "STATIC"));
+    assert!(
+        manifest
+            .files
+            .iter()
+            .any(|file| file.path == "index.html" && file.role == "static")
+    );
+}
+
+#[test]
+fn hosted_vite_preset_serves_static_output_for_generic_preview_script() {
+    let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
+    let api_url = spawn_edge_build_api(EdgeBuildApiState {
+        deployment_id: deployment_id.into(),
+        retry_count: 1,
+        requests: Arc::default(),
+        application_runtime: serde_json::Value::Null,
+        build_command: Some(
+            "mkdir -p dist && printf '<h1>Vite output</h1>' > dist/index.html".into(),
+        ),
+        install_command: None,
+        build_toolchain: Some(json!({"family":"NODE"})),
+        framework_preset: Some("vite"),
+        package_manager: "NPM",
+        commands_are_presets: false,
+        output_directory: None,
+        ignored_build_behavior: "AUTOMATIC",
+    });
+    let project = tempfile::tempdir().unwrap();
+    let output_dir = tempfile::tempdir().unwrap();
+    fs::write(
+        project.path().join("package.json"),
+        r#"{"scripts":{"start":"vite preview"}}"#,
+    )
+    .unwrap();
+    let output = edge_build_command(
+        project.path(),
+        output_dir.path(),
+        &api_url,
+        deployment_id,
+        true,
+    )
+    .output()
+    .unwrap();
+    let manifest = source_bundle_manifest(output_dir.path(), &output, "Vite static output");
+    assert_eq!(manifest.layers.len(), 1);
+    assert_eq!(manifest.layers[0].target, "STATIC");
+    assert!(
+        manifest
+            .files
+            .iter()
+            .any(|file| file.path == "index.html" && file.role == "static")
+    );
+}
+
+#[test]
+fn hosted_nextjs_preset_hydrates_standalone_with_no_primary_runtime() {
+    let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
+    let api_url = spawn_edge_build_api(EdgeBuildApiState {
+        deployment_id: deployment_id.into(),
+        retry_count: 1,
+        requests: Arc::default(),
+        application_runtime: serde_json::Value::Null,
+        build_command: Some(
+            "mkdir -p .next/standalone .next/static/chunks && cp fixture-server.js .next/standalone/server.js && printf 'chunk' > .next/static/chunks/main.js"
+                .into(),
+        ),
+        install_command: None,
+        build_toolchain: Some(json!({"family":"NODE"})),
+        framework_preset: Some("nextjs"),
+        package_manager: "NPM",
+        commands_are_presets: false,
+        output_directory: None,
+        ignored_build_behavior: "AUTOMATIC",
+    });
+    let project = tempfile::tempdir().unwrap();
+    let output_dir = tempfile::tempdir().unwrap();
+    fs::write(
+        project.path().join("next.config.js"),
+        "module.exports = { output: 'standalone' }",
+    )
+    .unwrap();
+    fs::write(
+        project.path().join("fixture-server.js"),
+        "console.log('standalone server')",
+    )
+    .unwrap();
+    let output = edge_build_command(
+        project.path(),
+        output_dir.path(),
+        &api_url,
+        deployment_id,
+        true,
+    )
+    .output()
+    .unwrap();
+    let manifest = source_bundle_manifest(output_dir.path(), &output, "Next.js standalone");
+    assert_eq!(manifest.layers.len(), 2);
+    assert!(manifest.layers.iter().any(|layer| {
+        layer.target == "COMPUTE"
+            && layer
+                .entrypoint
+                .as_deref()
+                .is_some_and(|entry| entry.ends_with("/server.js"))
+    }));
+    assert!(manifest.files.iter().any(|file| {
+        file.path.ends_with("_static/_next/static/chunks/main.js") && file.role == "static"
+    }));
+    assert!(manifest.files.iter().any(|file| {
+        file.path.ends_with(".next/static/chunks/main.js") && file.role == "compute"
+    }));
 }
 
 #[test]

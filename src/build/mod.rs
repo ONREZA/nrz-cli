@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::artifact::BuildManifestSource;
 use crate::cli::BuildArgs;
+use crate::detect::types::ComputeType;
 use crate::output;
 pub(crate) use nrz::config::BuildSettingSource;
 use nrz::config::{EffectiveProjectConfig, ProjectConfig};
@@ -168,7 +169,33 @@ pub(crate) async fn run_with_effective_config(
     detection: Option<&crate::detect::types::DetectionResult>,
     emit_json_result: bool,
     workspace_root: &Path,
-    explicit_compute: Option<crate::detect::types::ComputeType>,
+    explicit_compute: Option<ComputeType>,
+    execution_env: &[(String, String)],
+) -> anyhow::Result<BuildResult> {
+    run_with_recipe_detection(
+        args,
+        json,
+        effective,
+        detection,
+        None,
+        emit_json_result,
+        workspace_root,
+        explicit_compute,
+        execution_env,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_with_recipe_detection(
+    args: BuildArgs,
+    json: bool,
+    effective: &EffectiveProjectConfig,
+    detection: Option<&crate::detect::types::DetectionResult>,
+    recipe_detection: Option<&crate::detect::types::DetectionResult>,
+    emit_json_result: bool,
+    workspace_root: &Path,
+    explicit_compute: Option<ComputeType>,
     execution_env: &[(String, String)],
 ) -> anyhow::Result<BuildResult> {
     let project_dir = effective.project_dir();
@@ -203,9 +230,23 @@ pub(crate) async fn run_with_effective_config(
         .map(crate::deploy::parse_compute_type)
         .transpose()?;
     let authored_compute = explicit_compute.or(configured_compute);
-    let explicit_static = authored_compute == Some(crate::detect::types::ComputeType::Static);
-    let selected_compute = authored_compute.unwrap_or(detection.suggested_compute);
-    let fw_dirs = crate::frameworks::compute_aware_output_dirs(detection);
+    let explicit_static = authored_compute == Some(ComputeType::Static);
+    // A hosted static recipe can supply the fallback when the source has no launch contract.
+    let recipe_static = recipe_detection
+        .is_some_and(|recipe| recipe.suggested_compute == ComputeType::Static)
+        && application_runtime.is_none()
+        && effective.deploy_entry().is_none()
+        && nrz::config::normalize_authoritative_framework(
+            effective.config().project.framework.as_deref(),
+        )
+        .is_none();
+    let selected_compute = authored_compute.unwrap_or(if recipe_static {
+        ComputeType::Static
+    } else {
+        detection.suggested_compute
+    });
+    let output_detection = recipe_detection.unwrap_or(detection);
+    let fw_dirs = crate::frameworks::compute_aware_output_dirs(output_detection);
     let output_directory_hint = effective
         .output_directory()
         .and_then(|setting| setting.value())
@@ -216,13 +257,13 @@ pub(crate) async fn run_with_effective_config(
                 .map(|setting| setting.source_or_preset())
                 .unwrap_or(BuildSettingSource::Preset),
         })
-        .or_else(|| detected_output_directory_hint(detection));
+        .or_else(|| detected_output_directory_hint(output_detection));
     let (output_dir, has_manifest) = detect_output_dir_for_framework(
         project_dir,
         &effective.output_dirs(),
         &fw_dirs,
         output_directory_hint,
-        &detection.framework,
+        &output_detection.framework,
     )?;
     tracing::info!(?output_dir, has_manifest, "found output directory");
 
@@ -242,7 +283,7 @@ pub(crate) async fn run_with_effective_config(
             workspace_root,
             project_dir,
             &output_dir,
-            detection,
+            output_detection,
             json,
         )?
     {
@@ -252,8 +293,8 @@ pub(crate) async fn run_with_effective_config(
         }
         (Some(auto), BuildManifestSource::Generated)
     } else if !explicit_static
-        && is_nextjs_standalone_framework(&detection.framework)
-        && (detection
+        && is_nextjs_standalone_framework(&output_detection.framework)
+        && (output_detection
             .metadata
             .ssr_analysis
             .as_ref()
@@ -297,14 +338,15 @@ pub(crate) async fn run_with_effective_config(
                 .map_err(|e| output::with_default_code(e, "MISSING_BUILD_OUTPUT"))?;
         }
         (Some(auto), BuildManifestSource::Generated)
-    } else if !explicit_static && let Some(auto) = try_generate_ssr_manifest(detection, &output_dir)
+    } else if !explicit_static
+        && let Some(auto) = try_generate_ssr_manifest(output_detection, &output_dir)
     {
         output::status(
             json,
             "~",
             format!(
                 "Auto-generated {} SSR manifest (STATIC + COMPUTE)",
-                detection.name
+                output_detection.name
             ),
             output::Phase::Build,
         );
@@ -313,7 +355,7 @@ pub(crate) async fn run_with_effective_config(
                 .map_err(|e| output::with_default_code(e, "MISSING_BUILD_OUTPUT"))?;
         }
         (Some(auto), BuildManifestSource::Generated)
-    } else if selected_compute == crate::detect::types::ComputeType::Static {
+    } else if selected_compute == ComputeType::Static {
         let auto = manifest::generate_static_manifest();
         output::status(
             json,

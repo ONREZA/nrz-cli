@@ -229,6 +229,17 @@ fn apply_framework_override(
     framework_override: Option<&str>,
     detected: &mut DetectionResult,
 ) {
+    if let Some(configured) = detect_recipe_override(fs, framework_override, detected) {
+        *detected = configured;
+    }
+}
+
+/// Infer a configured build recipe from existing source detection.
+pub fn detect_recipe_override(
+    fs: &dyn Fs,
+    framework_override: Option<&str>,
+    detected: &DetectionResult,
+) -> Option<DetectionResult> {
     let Some(slug) = accepted_framework_override(framework_override) else {
         if let Some(slug) = normalize_framework_slug(framework_override) {
             tracing::warn!(
@@ -237,25 +248,23 @@ fn apply_framework_override(
                 "configured framework preset is unknown to this CLI; using autodetection"
             );
         }
-        return;
+        return None;
     };
 
     if detected.framework == slug {
-        return;
+        return None;
     }
 
     if python::is_python_framework(&slug) {
-        *detected = python::detect_configured_python_framework(fs, &slug);
-        return;
+        return Some(python::detect_configured_python_framework(fs, &slug));
     }
     if let Some(result) = native::detect_configured_native(fs, &slug) {
-        *detected = result;
-        return;
+        return Some(result);
     }
 
     let preset = preset_for_slug(&slug).expect("accepted non-language framework has a preset");
 
-    *detected = detection_from_configured_preset(fs, preset, detected);
+    Some(detection_from_configured_preset(fs, preset, detected))
 }
 
 fn normalize_framework_slug(framework_override: Option<&str>) -> Option<String> {
