@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.3] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- **deploy:** skip static preset installation ([04af8a7](https://github.com/ONREZA/nrz-cli/commit/04af8a77134f6643b761f91520b320f797277dc4))
+
 ## [0.57.2] - 2026-12-08
 
 ### 🐛 Bug Fixes
