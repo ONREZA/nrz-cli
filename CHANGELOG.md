@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.6] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- **deploy:** preserve hosted source intent ([2d0f8f3](https://github.com/ONREZA/nrz-cli/commit/2d0f8f3e3a5baf31b26ddbf25e84ad250ae26261))
+
 ## [0.57.5] - 2026-12-08
 
 ### 🐛 Bug Fixes
