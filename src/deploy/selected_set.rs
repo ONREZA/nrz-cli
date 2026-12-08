@@ -134,9 +134,12 @@ pub(crate) async fn run(
         )
         .await?;
         if json_mode {
-            output::json_output(
-                &json!({ "operation": admitted, "status": state.status, "receipt": receipt }),
-            );
+            output::json_output(&json!({
+                "operation": admitted,
+                "status": state.status,
+                "receipt": receipt,
+                "environmentId": pending.environment_id,
+            }));
         } else {
             output::success(
                 false,

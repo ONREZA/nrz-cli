@@ -169,6 +169,12 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz workspace ...` | Локальный список/switch сохраненных workspaces. | Не ходит в API. |
 | `nrz upgrade` | Self-update из GitHub releases `onreza/nrz-cli`. | `--force`, `--version`, `--channel stable|beta`. |
 
+В успешном выводе `nrz deploy-set --json` поле `environmentId` содержит UUID
+выбранного Environment, `status` — результат ожидания активации, а `receipt` —
+путь к сохранённому запросу. Поле `operation` сохраняет ответ приёма для данного
+вызова. Вложенные статусы отражают момент этого ответа и могут показывать
+`PENDING` или `BUILDING`, когда итоговый `status` уже `live`.
+
 В `services create` и `services update` флаги `--source-ref` и `--root-directory`
 необязательны и передаются только при явном указании. На создании сервер выбирает
 действительную default branch Git Source (для CLI Source — `main`) и корень `.`;

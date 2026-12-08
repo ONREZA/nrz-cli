@@ -194,9 +194,10 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
             let admissions = bodies.clone();
             let runner_calls = Arc::new(AtomicUsize::new(0));
             let runner = runner_calls.clone();
-            let admission = json!({"operationId":operation,"generation":"42","status":"ACCEPTED","replayed":false,
+            let admission = json!({"operationId":operation,"generation":"42","status":"PENDING","replayed":false,
                 "deployments": membership.iter().map(|id| json!({"serviceId":id,"id":if *id==first {first_job} else {second_job},
-                    "status":if local && *id==second {"BUILDING"} else {"LIVE"}})).collect::<Vec<_>>()});
+                    "status":"BUILDING"})).collect::<Vec<_>>()});
+            let submitted = admission.clone();
             let app = Router::new()
                 .route("/v1/projects/{id}/services", get(move || {
                     let services=services.clone();
@@ -276,14 +277,26 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
                 }
                 command.output().unwrap()
             };
+            let assert_success = |result: &std::process::Output, replayed| {
+                assert!(result.status.success(), "{result:?}");
+                let terminal = stdout_json(result);
+                let mut expected_operation = submitted.clone();
+                expected_operation["replayed"] = json!(replayed);
+                assert_eq!(
+                    terminal,
+                    json!({
+                        "operation": expected_operation,
+                        "environmentId": environment,
+                        "status": "live",
+                        "receipt": root.path().join(format!(".onreza/deployment-sets/{key}.json")),
+                    }),
+                );
+            };
             let original = run(all, &membership);
-            let terminal = stdout_json(&original);
             if local {
-                assert_eq!(terminal["code"], "FORBIDDEN", "{original:?}");
+                assert_eq!(stdout_json(&original)["code"], "FORBIDDEN", "{original:?}");
             } else {
-                assert!(original.status.success(), "{original:?}");
-                assert_eq!(terminal["status"], "live");
-                assert_eq!(terminal["operation"]["operationId"], operation.to_string());
+                assert_success(&original, false);
             }
             let expected = if local {
                 json!({"protocolVersion":"execution-context-v3","environmentId":environment,"expectedGeneration":"41","idempotencyKey":key,
@@ -308,7 +321,7 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
             if local {
                 assert_eq!(stdout_json(&retry)["code"], "FORBIDDEN");
             } else {
-                assert!(retry.status.success(), "{retry:?}");
+                assert_success(&retry, true);
             }
             assert_eq!(
                 bodies.lock().unwrap().as_slice(),
