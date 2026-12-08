@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.2] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- **deploy:** reduce activation wait latency ([b011e20](https://github.com/ONREZA/nrz-cli/commit/b011e20a837470926ae170ce7844390de2f82052))
+
 ## [0.57.1] - 2026-12-07
 
 ### 🐛 Bug Fixes
