@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.4] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- **deploy:** skip static npm build preset ([ccbf0a6](https://github.com/ONREZA/nrz-cli/commit/ccbf0a6d2980a39306b79317251f31eb8dfd4f45))
+
 ## [0.57.3] - 2026-12-08
 
 ### 🐛 Bug Fixes
