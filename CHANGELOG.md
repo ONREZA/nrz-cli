@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.7] - 2026-12-10
+
+### 🔧 Changed
+
+- **build:** update native source transport ([d23f9d1](https://github.com/ONREZA/nrz-cli/commit/d23f9d12d91377e053ee0822e07290a8c4199331))
+
 ## [0.57.6] - 2026-12-08
 
 ### 🐛 Bug Fixes
