@@ -12,8 +12,8 @@ test = true
 
 [dependencies]
 tempfile = "3"
-iroh = { git = "https://github.com/ONREZA/iroh", rev = "2cba1a6892f8a79d51e60e53911397fd9e7aaefe", default-features = false, features = ["tls-ring"] }
-iroh-blobs = { git = "https://github.com/ONREZA/iroh-blobs", rev = "8bcf246d6b2f47a71115b1115d0abc2140b26b37", default-features = false }
+iroh = { git = "https://github.com/ONREZA/iroh", rev = "57daad081fd8e47a609af7aebaaf0c24abfcd890", default-features = false, features = ["tls-ring"] }
+iroh-blobs = { git = "https://github.com/ONREZA/iroh-blobs", rev = "980796dc466e71541ff046f13563e08366375ac7", default-features = false }
 bao-tree = { version = "0.17", default-features = false, features = ["fs", "validate"] }
 anyhow = "1"
 bytes = "1"
