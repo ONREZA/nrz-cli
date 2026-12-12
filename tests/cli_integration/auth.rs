@@ -67,7 +67,7 @@ fn write_legacy_context(home: &std::path::Path) -> std::path::PathBuf {
     config_file
 }
 
-fn workspace_page(slug: &str) -> serde_json::Value {
+pub(super) fn workspace_page(slug: &str) -> serde_json::Value {
     let denied = json!({ "allowed": false, "reason": "NOT_OWNER" });
     json!({
         "workspaces": [{

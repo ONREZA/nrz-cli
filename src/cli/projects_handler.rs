@@ -16,8 +16,7 @@ pub async fn run(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let tok = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&tok)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
 
     match args.command {
         ProjectsCommand::List { limit } => list(&client, limit, json).await,

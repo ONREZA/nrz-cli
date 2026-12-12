@@ -19,6 +19,14 @@ impl std::fmt::Debug for WorkspaceContext {
     }
 }
 
+impl WorkspaceContext {
+    pub(crate) async fn connect(&self, json: bool) -> anyhow::Result<crate::api::ApiClient> {
+        let client = crate::api::ApiClient::authenticated(&self.token)?;
+        super::hobby_activity::report(&client, &self.workspace_slug, json).await;
+        Ok(client)
+    }
+}
+
 /// Resolve workspace context.
 ///
 /// Priority: --token → --workspace → .onreza/project.json workspace → default_workspace → only workspace → error

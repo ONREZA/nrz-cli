@@ -11,8 +11,14 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
-    let (client, project_id) =
-        crate::cli::remote::project_client(token, workspace, args.project_id.as_deref(), config)?;
+    let (client, project_id) = crate::cli::remote::project_client(
+        token,
+        workspace,
+        args.project_id.as_deref(),
+        config,
+        json,
+    )
+    .await?;
 
     let resp = client
         .runtime_logs(

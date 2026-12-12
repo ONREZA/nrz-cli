@@ -35,9 +35,7 @@ pub async fn run(
         .with_context(|| format!("directory not found: {}", args.dir))?;
 
     let ctx = auth::workspace::resolve_workspace_context(token, workspace)?;
-    let tok = ctx.token;
-
-    let client = ApiClient::authenticated(&tok)?;
+    let client = ctx.connect(json).await?;
 
     let project = if let Some(pid) = &args.project_id {
         find_project_by_id(&client, pid).await?

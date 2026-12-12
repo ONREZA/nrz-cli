@@ -94,7 +94,22 @@ nrz deploy --prod
 | Local KV | `nrz kv get <key> --env preview`, `nrz kv set <key> <value> --ttl 60 --env preview`, `nrz kv list --prefix app_` |
 | Service environment | `nrz context use <environment> --service <UUID>`, `nrz env list`, `nrz env set`, `nrz env delete`, `nrz env validate`, `nrz env exec -- <command>` |
 | Domains | `nrz domains list`, `nrz domains add example.com`, `nrz domains verify <domain_id>` |
-| Account | `nrz whoami`, `nrz workspace list`, `nrz workspace switch <slug>`, `nrz upgrade` |
+| Account | `nrz whoami`, `nrz workspace list`, `nrz workspace switch <slug>`, `nrz workspace resume --workspace <slug>`, `nrz upgrade` |
+
+Interactive commands that use a saved `nrz login` credential for a Hobby workspace
+count as activity. CI, Builder, JSON mode, commands using `--token`, `NRZ_TOKEN`
+or `NRZ_TOKEN_FILE`, and automatic deployments do not extend the inactivity
+deadline. If the workspace is already suspended, run
+`nrz workspace resume --workspace <slug>` before cleanup starts. This requires
+permission to manage projects in the workspace.
+For machine-readable output, pass `--json --force` to confirm resumption
+without a prompt.
+
+Run `nrz upgrade` if your version lacks `workspace resume`, or open the affected
+workspace in the ONREZA console to record activity or restore service.
+If a workspace was renamed, you can still select its saved profile. The CLI
+resolves the target from its login credential and shows the current workspace
+slug before you confirm. Run `nrz login` again to save its current slug locally.
 
 Use `nrz kv-v2 attachments get` to read the environment's KV attachment,
 its generation and its availability. Pass that generation to

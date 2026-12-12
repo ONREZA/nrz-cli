@@ -108,8 +108,7 @@ pub async fn run(
         (Some(id), Some(name))
     } else if let Some(pid) = &args.project_id {
         // --project-id: link existing project
-        let tok = auth::resolve_token(token, workspace)?;
-        let client = ApiClient::authenticated(&tok)?;
+        let client = auth::connect_workspace(token, workspace, json).await?;
         let selected = link::find_project_by_id(&client, pid).await?;
         config::save_or_update(
             &project_dir,
@@ -239,8 +238,7 @@ async fn interactive_bootstrap(
             Ok((Some(id), Some(name)))
         }
         2 => {
-            let tok = auth::resolve_token(token, workspace)?;
-            let client = ApiClient::authenticated(&tok)?;
+            let client = auth::connect_workspace(token, workspace, false).await?;
             let selected = link::select_project_interactive(&client).await?;
             config::save_or_update(
                 project_dir,
@@ -270,8 +268,7 @@ async fn create_on_platform(
     framework: &Option<String>,
     json: bool,
 ) -> anyhow::Result<(String, String)> {
-    let tok = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&tok)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
 
     output::status(
         json,

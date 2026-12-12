@@ -18,7 +18,8 @@ pub(super) async fn run(
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
     let request = build_request(&args, Path::new(&args.dir))?;
-    let (_, ctx) = prepare_remote_context(&args.dir, token, workspace, config, &args.scope).await?;
+    let (_, ctx) =
+        prepare_remote_context(&args.dir, token, workspace, config, &args.scope, json).await?;
     let result = ctx
         .client
         .explain_edge_rules(ctx.project_id, ctx.environment_id, ctx.service_id, request)

@@ -74,6 +74,7 @@ async fn explain(
         &mut effective,
         args.local,
         args.service_id,
+        json,
         token,
         workspace,
     )
@@ -104,6 +105,7 @@ async fn apply_server_settings_if_needed(
     effective: &mut EffectiveProjectConfig,
     local_only: bool,
     service_id: Option<uuid::Uuid>,
+    json: bool,
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<ServerSettingsOutput> {
@@ -125,8 +127,7 @@ async fn apply_server_settings_if_needed(
         });
     };
 
-    let tok = crate::auth::resolve_token(token, workspace)?;
-    let client = crate::api::ApiClient::authenticated(&tok)?;
+    let client = crate::auth::connect_workspace(token, workspace, json).await?;
     match crate::project_settings::fetch_for_effective_config(&client, &project_id, service_id)
         .await?
     {

@@ -31,6 +31,8 @@ mod fixtures;
 mod functions;
 #[path = "cli_integration/help.rs"]
 mod help;
+#[path = "cli_integration/hobby.rs"]
+mod hobby;
 #[path = "cli_integration/kv.rs"]
 mod kv;
 #[path = "cli_integration/kv_v2.rs"]

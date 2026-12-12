@@ -206,8 +206,7 @@ async fn invoke(
     let project_dir = Path::new(&args.dir)
         .canonicalize()
         .with_context(|| format!("project directory not found: {}", args.dir))?;
-    let tok = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&tok)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
     let context = execution_context::resolve_for_service_mutation(
         &client,

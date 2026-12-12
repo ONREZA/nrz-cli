@@ -21,8 +21,7 @@ pub async fn run(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let value = match args.command {
         KvV2Command::Regions { store } => serde_json::to_value(client.kv2_regions(store).await?)?,
         KvV2Command::Stores { command } => stores(&client, command, json).await?,

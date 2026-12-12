@@ -135,8 +135,7 @@ pub async fn run(
         ContextCommand::Show => {
             let saved = load_saved(Path::new(&args.dir))?
                 .context("no saved environment context; run `nrz context use <environment>`")?;
-            let token = auth::resolve_token(token, workspace)?;
-            let client = ApiClient::authenticated(&token)?;
+            let client = auth::connect_workspace(token, workspace, json).await?;
             let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
             let resolved = resolve_repository_context(
                 &client,
@@ -166,8 +165,7 @@ pub async fn run(
             environment,
             service,
         } => {
-            let token = auth::resolve_token(token, workspace)?;
-            let client = ApiClient::authenticated(&token)?;
+            let client = auth::connect_workspace(token, workspace, json).await?;
             let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
             let service =
                 select_service(&client, &project_id, Path::new(&args.dir), service).await?;

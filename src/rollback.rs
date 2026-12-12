@@ -34,8 +34,7 @@ pub async fn run(
         args.list || args.release_id.is_some() || args.composition_id.is_some(),
         "select --release-id, --composition-id, or --list"
     );
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
     let context = execution_context::resolve_for_service_mutation(
         &client,

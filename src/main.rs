@@ -234,7 +234,7 @@ async fn run_command(
             cli::domains_handler::run(args, json, token, workspace, config).await
         }
         Command::Rollback(args) => rollback::run(args, json, token, workspace, config).await,
-        Command::Workspace(args) => cli::workspace_handler::run(args, json).await,
+        Command::Workspace(args) => cli::workspace_handler::run(args, json, token, workspace).await,
         Command::Init(args) => init::run(args, json, token, workspace, config).await,
         Command::Detect(args) => Ok(cli::detect_handler::run(args, json)?),
         Command::Functions(args) => {

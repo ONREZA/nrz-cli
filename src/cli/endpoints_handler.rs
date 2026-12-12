@@ -1,5 +1,5 @@
 use super::endpoints::{EndpointCommand, EndpointsArgs, Exposure};
-use crate::{api::ApiClient, auth, output};
+use crate::{auth, output};
 use anyhow::Context;
 use nrz_api::*;
 
@@ -9,8 +9,7 @@ pub async fn run(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let value = match args.command {
         EndpointCommand::List => serde_json::to_value(client.endpoint_list(&args.scope).await?)?,
         EndpointCommand::Export {

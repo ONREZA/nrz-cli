@@ -166,7 +166,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz login` | Device flow login или сохранение explicit token. | Если передан `--token`, валидирует `/v1/user`, получает привязанный Workspace через `/v1/workspaces/` и сохраняет контекст под его slug. |
 | `nrz whoami` | Показывает текущего user и workspace context. | Требует token/workspace context. |
 | `nrz logout` | Удаляет saved credentials. | `--all` чистит все workspaces; без `--all` удаляет выбранный/default workspace. |
-| `nrz workspace ...` | Локальный список/switch сохраненных workspaces. | Не ходит в API. |
+| `nrz workspace ...` | Список сохранённых Workspace, смена текущего и возобновление работы приостановленного HOBBY. | Для возобновления требуется вход через `nrz login` и право управлять проектами. |
 | `nrz upgrade` | Self-update из GitHub releases `onreza/nrz-cli`. | `--force`, `--version`, `--channel stable|beta`. |
 
 В успешном выводе `nrz deploy-set --json` поле `environmentId` содержит UUID
@@ -228,6 +228,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz projects delete <ID>` | Удаляет project. | `--force` для non-interactive/JSON. |
 | `nrz workspace list` | Список локально сохраненных workspaces. | Local config only. |
 | `nrz workspace switch <SLUG>` | Меняет default workspace. | Local config only. |
+| `nrz workspace resume` | Возобновляет работу HOBBY после приостановки за неактивность. | `--workspace <SLUG>`, `--force` для подтверждения вне терминала или с `--json`. |
 
 ## Domains, KV, Functions
 

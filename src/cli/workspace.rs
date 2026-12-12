@@ -16,4 +16,11 @@ pub enum WorkspaceCommand {
         /// Workspace slug to switch to
         slug: String,
     },
+
+    /// Resume a Hobby workspace suspended due to inactivity
+    Resume {
+        /// Confirm resumption without an interactive prompt
+        #[arg(long)]
+        force: bool,
+    },
 }

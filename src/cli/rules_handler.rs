@@ -33,12 +33,14 @@ pub async fn run(
         RulesCommand::Publish(args) => publish(args, json, token, workspace, config).await,
         RulesCommand::Pull(args) => {
             let (project_dir, ctx) =
-                prepare_remote_context(&args.dir, token, workspace, config, &args.scope).await?;
+                prepare_remote_context(&args.dir, token, workspace, config, &args.scope, json)
+                    .await?;
             pull(args.force, json, &project_dir, ctx).await
         }
         RulesCommand::Status(args) => {
             let (project_dir, ctx) =
-                prepare_remote_context(&args.dir, token, workspace, config, &args.scope).await?;
+                prepare_remote_context(&args.dir, token, workspace, config, &args.scope, json)
+                    .await?;
             if args.effective {
                 effective_status(json, &ctx).await
             } else {
@@ -155,7 +157,7 @@ async fn publish(
     })?;
     let rule_count = functions::edge_rule_count(&edge_rules);
     let image_source_count = functions::edge_image_source_count(&edge_rules);
-    let ctx = remote_context(token, workspace, config, &project_dir, &args.scope).await?;
+    let ctx = remote_context(token, workspace, config, &project_dir, &args.scope, json).await?;
     let edge_rules = serde_json::from_value(edge_rules)
         .context("Edge Rules do not match the server contract")?;
     let snapshot = get_snapshot(&ctx).await?;
@@ -347,9 +349,10 @@ async fn prepare_remote_context(
     workspace: Option<&str>,
     config: &ProjectConfig,
     scope: &RulesScope,
+    json: bool,
 ) -> anyhow::Result<(PathBuf, RemoteContext)> {
     let project_dir = canonical_project_dir(dir)?;
-    let ctx = remote_context(token, workspace, config, &project_dir, scope).await?;
+    let ctx = remote_context(token, workspace, config, &project_dir, scope, json).await?;
     Ok((project_dir, ctx))
 }
 
@@ -359,6 +362,7 @@ async fn remote_context(
     config: &ProjectConfig,
     project_dir: &Path,
     scope: &RulesScope,
+    json: bool,
 ) -> anyhow::Result<RemoteContext> {
     if scope
         .service_id
@@ -368,7 +372,8 @@ async fn remote_context(
         return Err(invalid_argument("--service-id", "expected a Service UUID"));
     }
     let (client, project_id) =
-        super::remote::project_client(token, workspace, scope.project_id.as_deref(), config)?;
+        super::remote::project_client(token, workspace, scope.project_id.as_deref(), config, json)
+            .await?;
     let project_id = project_id
         .parse::<uuid::Uuid>()
         .context("invalid Project ID")?;

@@ -31,8 +31,9 @@ pub(crate) async fn run(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let resolved_token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&resolved_token)?;
+    let context = auth::workspace::resolve_workspace_context(token, workspace)?;
+    let client = context.connect(json_mode).await?;
+    let resolved_token = context.token;
     let local = local_checkouts(&args.local)?;
     let key = args.idempotency_key.unwrap_or_else(Uuid::now_v7);
     ensure!(

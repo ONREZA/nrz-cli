@@ -18,8 +18,7 @@ pub async fn run(
             force,
         } => remove_service(service_id, project_id, force, json, token, workspace).await,
         command => {
-            let token = auth::resolve_token(token, workspace)?;
-            let client = ApiClient::authenticated(&token)?;
+            let client = auth::connect_workspace(token, workspace, json).await?;
             let value = match command {
                 ServicesCommand::List { project_id } => {
                     serde_json::to_value(client.list_services(project_id).await?)?
@@ -125,8 +124,7 @@ async fn remove_service(
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
     super::remote::confirm_deletion("service", &service_id, force, json)?;
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let result = client
         .remove_service(&project_id, &service_id)
         .await

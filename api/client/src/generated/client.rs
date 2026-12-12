@@ -2278,6 +2278,44 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// Record an interactive HOBBY workspace visit
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
+    pub async fn post_v1workspaces_by_slug_hobby_activity(
+        &self,
+        request: PostV1workspacesBySlugHobbyActivityRequest,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("activity");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1workspacesBySlugHobbyActivityRequest::parse_response(response).await?)
+    }
+    /// Resume a HOBBY workspace suspended for inactivity
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
+    pub async fn post_v1workspaces_by_slug_hobby_resume(
+        &self,
+        request: PostV1workspacesBySlugHobbyResumeRequest,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("resume");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1workspacesBySlugHobbyResumeRequest::parse_response(response).await?)
+    }
 }
 /// Typed operation transport without consuming response status, headers, or body.
 #[derive(Debug, Clone)]
@@ -4385,6 +4423,44 @@ impl PlatformClientRaw {
             .json(&request.body)
             .send()
             .await?;
+        Ok(response)
+    }
+    /// Record an interactive HOBBY workspace visit
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
+    pub async fn post_v1workspaces_by_slug_hobby_activity(
+        &self,
+        request: PostV1workspacesBySlugHobbyActivityRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("activity");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Resume a HOBBY workspace suspended for inactivity
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
+    pub async fn post_v1workspaces_by_slug_hobby_resume(
+        &self,
+        request: PostV1workspacesBySlugHobbyResumeRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("resume");
+        let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
 }

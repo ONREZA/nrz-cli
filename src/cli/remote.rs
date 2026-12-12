@@ -4,14 +4,14 @@ use nrz::config::{self, ProjectConfig};
 
 use crate::{api::ApiClient, auth};
 
-pub(crate) fn project_client(
+pub(crate) async fn project_client(
     token: Option<&str>,
     workspace: Option<&str>,
     project_id: Option<&str>,
     config: &ProjectConfig,
+    json: bool,
 ) -> anyhow::Result<(ApiClient, String)> {
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let project_id = config::resolve_project_id(project_id, config)?;
     Ok((client, project_id))
 }

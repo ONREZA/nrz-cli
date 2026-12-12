@@ -19988,6 +19988,271 @@ pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRul
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
+pub struct ActivityRequestBody {}
+#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyActivityRequestPath {
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+}
+/// Record an interactive HOBBY workspace visit
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyActivityRequest {
+    #[validate(nested)]
+    pub path: PostV1workspacesBySlugHobbyActivityRequestPath,
+    pub body: ActivityRequestBody,
+}
+impl PostV1workspacesBySlugHobbyActivityRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
+                data,
+            ));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
+    }
+}
+#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyResumeRequestPath {
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+}
+/// Resume a HOBBY workspace suspended for inactivity
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyResumeRequest {
+    #[validate(nested)]
+    pub path: PostV1workspacesBySlugHobbyResumeRequestPath,
+    pub body: ActivityRequestBody,
+}
+impl PostV1workspacesBySlugHobbyResumeRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
+                data,
+            ));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
+    }
+}
+/// Response types for postV1WorkspacesBySlugHobbyResume
+#[derive(Debug, Clone)]
+pub enum PostV1workspacesBySlugHobbyResumeResponse {
+    ///200: Response for status 200
+    Ok(Activity200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
 pub struct ApiErrorValidationDetailsField {
     pub field: String,
     pub message: String,
@@ -34408,6 +34673,46 @@ pub struct Attachment200Response {
     #[serialize_always]
     pub revokes_at: Option<chrono::DateTime<chrono::Utc>>,
     pub available: bool,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Activity200ResponseState {
+    #[serde(rename = "inactive")]
+    #[default]
+    Inactive,
+    #[serde(rename = "active")]
+    Active,
+    #[serde(rename = "warning")]
+    Warning,
+    #[serde(rename = "suspended")]
+    Suspended,
+    #[serde(rename = "resuming")]
+    Resuming,
+    #[serde(rename = "cleaning")]
+    Cleaning,
+}
+impl core::fmt::Display for Activity200ResponseState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Inactive => write!(f, "inactive"),
+            Self::Active => write!(f, "active"),
+            Self::Warning => write!(f, "warning"),
+            Self::Suspended => write!(f, "suspended"),
+            Self::Resuming => write!(f, "resuming"),
+            Self::Cleaning => write!(f, "cleaning"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Activity200Response {
+    pub state: Activity200ResponseState,
+    #[serde(deserialize_with = "Option::deserialize", rename = "deleteAt")]
+    #[serialize_always]
+    pub delete_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

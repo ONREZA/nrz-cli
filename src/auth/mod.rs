@@ -2,6 +2,7 @@ pub mod config;
 mod device_flow;
 #[cfg(test)]
 mod device_flow_tests;
+mod hobby_activity;
 pub mod workspace;
 
 #[cfg(test)]
@@ -44,6 +45,16 @@ struct StatusOutput {
 pub fn resolve_token(token: Option<&str>, ws: Option<&str>) -> anyhow::Result<String> {
     let ctx = workspace::resolve_workspace_context(token, ws)?;
     Ok(ctx.token)
+}
+
+pub(crate) async fn connect_workspace(
+    token: Option<&str>,
+    workspace: Option<&str>,
+    json: bool,
+) -> anyhow::Result<ApiClient> {
+    workspace::resolve_workspace_context(token, workspace)?
+        .connect(json)
+        .await
 }
 
 const MAX_TOKEN_FILE_BYTES: u64 = 16 * 1024;
@@ -238,7 +249,10 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
         workspace_name,
         ..
     } = token_resp?;
-    save_workspace_credential(&workspace_slug, access_token, &workspace_name, json)?;
+    save_workspace_credential(&workspace_slug, access_token.clone(), &workspace_name, json)?;
+    if let Ok(client) = ApiClient::authenticated(&access_token) {
+        hobby_activity::report(&client, &workspace_slug, json).await;
+    }
     if json {
         output::json_output(&LoginOutput {
             workspace_slug,
@@ -261,7 +275,7 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
 pub async fn whoami(json: bool, token: Option<&str>, ws: Option<&str>) -> anyhow::Result<()> {
     let ctx = workspace::resolve_workspace_context(token, ws)?;
 
-    let client = ApiClient::authenticated(&ctx.token)?;
+    let client = ctx.connect(json).await?;
     let user = client.user().await.context("failed to fetch user info")?;
 
     let cfg = config::load();

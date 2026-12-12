@@ -29,6 +29,7 @@ mod releases;
 mod runtime_logs;
 mod service_config;
 mod services;
+mod workspace_hobby;
 
 #[cfg(test)]
 mod client_tests;

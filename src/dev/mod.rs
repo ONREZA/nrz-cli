@@ -10,7 +10,6 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::Context;
 use serde::Serialize;
 
-use crate::api::ApiClient;
 use crate::auth;
 use crate::cli::DevArgs;
 use crate::output;
@@ -72,8 +71,12 @@ pub async fn run(
         std::collections::HashMap::new()
     } else {
         let project_id = config::resolve_project_id(None, config)?;
-        let token = auth::resolve_token(token, workspace.or(config.project.workspace.as_deref()))?;
-        let client = ApiClient::authenticated(&token)?;
+        let client = auth::connect_workspace(
+            token,
+            workspace.or(config.project.workspace.as_deref()),
+            json,
+        )
+        .await?;
         let source_ref = args.db_branch.as_deref().or(config.db_branch());
         let context = crate::execution_context::resolve_for_mutation(
             &client,

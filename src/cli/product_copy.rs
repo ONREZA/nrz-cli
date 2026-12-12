@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::remote::confirm_deletion;
-use crate::{api::ApiClient, auth, output};
+use crate::{auth, output};
 
 #[derive(Args)]
 pub struct ForkArgs {
@@ -127,8 +127,7 @@ pub async fn fork(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     let id = args.product_id;
     let result = match args.action {
         ForkAction::Plan { spec } => {
@@ -193,8 +192,7 @@ pub async fn publish(
     token: Option<&str>,
     workspace: Option<&str>,
 ) -> anyhow::Result<()> {
-    let token = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&token)?;
+    let client = auth::connect_workspace(token, workspace, json).await?;
     if args.preview {
         let plan = client
             .preview_service_publication(

@@ -97,6 +97,8 @@
   "postV1ProjectsByIdSources",
   "postV1WorkspaceDomainsDomainsByZoneIdHostnames",
   "postV1WorkspaceDomainsDomainsByZoneIdVerify",
+  "postV1WorkspacesBySlugHobbyActivity",
+  "postV1WorkspacesBySlugHobbyResume",
   "putV1ComputeConfigByProjectId",
   "putV1KvBrowserByProjectIdAttachment",
   "putV1ProductForkPoliciesByProductIdBySourceId",

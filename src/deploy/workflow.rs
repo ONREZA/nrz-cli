@@ -105,8 +105,13 @@ async fn run_mode(
     }
 
     // Verify auth early to avoid wasting time on build if token is invalid
-    let tok = auth::resolve_token(token, workspace)?;
-    let client = ApiClient::authenticated(&tok)?;
+    let context = auth::workspace::resolve_workspace_context(token, workspace)?;
+    let client = if runner_resume_deployment_id.is_some() {
+        ApiClient::authenticated(&context.token)?
+    } else {
+        context.connect(json).await?
+    };
+    let tok = context.token;
     let edge_build_handoff = edge_handoff::EdgeBuildHandoffOutput::from_process_environment(
         runner_resume_deployment_id,
     )?;
