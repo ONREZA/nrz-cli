@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.59.1] - 2026-12-12
+
+### 🐛 Bug Fixes
+
+- **cli:** pin the signed functions runtime ([b976e56](https://github.com/ONREZA/nrz-cli/commit/b976e56eb0e7ba26dfb2dc8f9bf4fe28bacc2fe0))
+
 ## [0.59.0] - 2026-12-12
 
 ### ✨ Features
