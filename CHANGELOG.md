@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.58.0] - 2026-12-12
+
+### ✨ Features
+
+- **cli:** explain and publish scoped edge rules ([2304780](https://github.com/ONREZA/nrz-cli/commit/2304780d5e4f0ba038f004be376e9d1488f3f9d1))
+
 ## [0.57.8] - 2026-12-12
 
 ### 🐛 Bug Fixes
