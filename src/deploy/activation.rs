@@ -38,6 +38,23 @@ pub(super) async fn read_activation_status(
     Ok(status)
 }
 
+pub(crate) async fn wait_for_deployment(
+    client: &ApiClient,
+    deployment_id: &str,
+    timeout: Duration,
+    on_status: impl FnMut(&str),
+) -> anyhow::Result<DeploymentStatusResponse> {
+    wait_for_activation(
+        ActivationWait {
+            deployment_id,
+            timeout,
+        },
+        |wait| read_activation_status(client, deployment_id, wait),
+        on_status,
+    )
+    .await
+}
+
 /// Observes an existing deployment; never creates, cancels, or fails it.
 /// The deadline bounds both polling delays and in-flight status requests.
 pub(super) async fn wait_for_activation<F, Fut, O>(
@@ -178,10 +195,10 @@ fn status_read_error(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct DeploymentStatusResponse {
-    pub(super) id: String,
-    pub(super) status: String,
-    pub(super) url: Option<String>,
+pub(crate) struct DeploymentStatusResponse {
+    pub(crate) id: String,
+    pub(crate) status: String,
+    pub(crate) url: Option<String>,
     pub(super) preview_protected: Option<bool>,
     #[serde(skip)]
     pub(super) server_wait_supported: bool,

@@ -6,6 +6,7 @@ mod collect;
 mod payload;
 mod rules;
 mod rules_authoring;
+mod rules_diagnostics;
 
 #[cfg(test)]
 mod collect_tests;

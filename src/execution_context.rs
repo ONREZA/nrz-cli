@@ -89,7 +89,16 @@ pub(crate) async fn select_service(
     if let Some(service) = explicit {
         return Ok(service);
     }
-    if let Some(service) = saved_service_id(project_dir)? {
+    let saved_service = saved_service_id(project_dir)?;
+    select_saved_or_single_service(client, project_id, saved_service.as_deref()).await
+}
+
+async fn select_saved_or_single_service(
+    client: &ApiClient,
+    project_id: &str,
+    saved_service: Option<&str>,
+) -> anyhow::Result<uuid::Uuid> {
+    if let Some(service) = saved_service {
         return service.parse().context("invalid saved Service ID");
     }
     let services = client
@@ -111,7 +120,7 @@ fn select_single_service(
     }
     Err(output::coded_error(
         "SERVICE_SELECTION_REQUIRED",
-        "Select a Service with --service <ID> or `nrz context use <environment> --service <ID>`; this Product does not have exactly one available Service",
+        "This Product does not have exactly one available Service. Select a Service with `nrz context use <environment> --service <ID>`.",
     ))
 }
 
@@ -292,6 +301,38 @@ pub async fn resolve_for_service_mutation(
     resolve_selection(client, project_id, source_ref, selection, service_id).await
 }
 
+pub(crate) async fn resolve_for_selected_service(
+    client: &ApiClient,
+    project_id: &str,
+    project_dir: &Path,
+    environment: Option<&str>,
+    service_id: Option<&str>,
+) -> anyhow::Result<ExecutionContext> {
+    let saved = load_saved(project_dir)?;
+    let process_environment = std::env::var("NRZ_ENVIRONMENT").ok();
+    let selection =
+        select_environment(environment, process_environment.as_deref(), saved.as_ref())?;
+    let service_id = match service_id {
+        Some(id) => id.parse::<uuid::Uuid>().context("invalid Service ID")?,
+        None => {
+            select_saved_or_single_service(
+                client,
+                project_id,
+                saved.as_ref().and_then(|saved| saved.service_id.as_deref()),
+            )
+            .await?
+        }
+    };
+    resolve_selection(
+        client,
+        project_id,
+        None,
+        selection,
+        Some(&service_id.to_string()),
+    )
+    .await
+}
+
 async fn resolve_service(
     client: &ApiClient,
     project_id: &str,
@@ -300,12 +341,18 @@ async fn resolve_service(
     selection_source: &str,
     service_id: Option<&str>,
 ) -> anyhow::Result<ExecutionContext> {
+    let selector = if selector.len() == 36 {
+        selector.parse::<uuid::Uuid>().ok()
+    } else {
+        None
+    }
+    .map_or_else(|| selector.to_owned(), |id| id.to_string());
     let response = client
         .resolve_execution_context(
             project_id,
             nrz_api::ResolveRequestBody {
                 additional_properties: Default::default(),
-                environment: selector.to_owned(),
+                environment: selector,
                 service_id: service_id
                     .map(str::parse)
                     .transpose()

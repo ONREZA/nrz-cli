@@ -196,3 +196,135 @@ action.use = "missing"
         "unexpected error: {error}"
     );
 }
+
+#[test]
+fn rejects_invalid_hosts_and_deny_status_with_rule_and_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    for (fields, field) in [
+        (
+            "when.host = \"https://site.test\"\naction.log = {}",
+            "condition.host",
+        ),
+        (
+            "when.any = [{ host = \"not a host\" }]\naction.log = {}",
+            "condition.any[0].host",
+        ),
+        (
+            "when.not = { host = \"192.0.2.1\" }\naction.log = {}",
+            "condition.not.host",
+        ),
+        ("action.deny = { status_code = 303 }", "action.statusCode"),
+    ] {
+        write_rules(
+            tmp.path(),
+            &format!("schema = \"EDGE_RULE_SET_V1\"\n[[rule]]\nid = \"bad\"\n{fields}\n"),
+        );
+        let error = super::check_edge_rules(tmp.path()).unwrap_err();
+        let structured = crate::errors::find_cli_error(&error).unwrap();
+        assert_eq!(structured.code, "INVALID_EDGE_RULE");
+        let details = structured.details.as_ref().unwrap();
+        assert_eq!(details["ruleId"], "bad");
+        assert_eq!(details["field"], field);
+    }
+    write_rules(
+        tmp.path(),
+        r#"
+schema = "EDGE_RULE_SET_V1"
+[[rule]]
+id = "valid"
+when.host = "ПРИМЕР.РФ"
+when.any = [{ host = " sub.example.test " }]
+action.deny = { status_code = 451 }
+"#,
+    );
+    assert!(super::check_edge_rules(tmp.path()).unwrap().is_some());
+}
+
+#[test]
+fn warns_with_stable_rule_ids_without_changing_normalization() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_rules(
+        tmp.path(),
+        r#"
+schema = "EDGE_RULE_SET_V1"
+[[rule]]
+id = "same"
+when.path = { exact = "/start", prefix = "/other/" }
+action.redirect = { target = "/start" }
+[[rule]]
+id = "shadow"
+action.deny = { mode = "shadow" }
+[[rule]]
+id = "terminal"
+action.redirect = { target = "/away" }
+[[rule]]
+id = "disabled"
+enabled = false
+action.log = {}
+[[rule]]
+id = "later"
+action.log = {}
+"#,
+    );
+    let report = super::check_edge_rules(tmp.path()).unwrap().unwrap();
+    let warnings = report
+        .warnings
+        .iter()
+        .map(|warning| {
+            (
+                warning.code,
+                warning.rule_id.as_str(),
+                warning.field.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        warnings,
+        [
+            ("AMBIGUOUS_PATH", "same", "condition.path"),
+            ("POSSIBLE_REDIRECT_LOOP", "same", "action.target"),
+            ("UNREACHABLE_RULE", "later", "condition"),
+        ]
+    );
+    let value = load_edge_rules(tmp.path()).unwrap().unwrap();
+    assert_eq!(value["rules"][0]["condition"]["path"]["value"], "/start");
+}
+
+#[test]
+fn warns_when_a_relative_redirect_resolves_to_the_exact_match_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cases = [
+        ("relative", "start", true),
+        ("query", "start?next=1", true),
+        ("fragment", " start#intro ", true),
+        ("absolute-path", "/start?next=1#intro", true),
+        ("elsewhere", "other?next=/start#intro", false),
+    ];
+    let mut contents = "schema = \"EDGE_RULE_SET_V1\"\n".to_string();
+    for (id, target, _) in cases {
+        use std::fmt::Write as _;
+
+        writeln!(
+            contents,
+            r#"[[rule]]
+id = "{id}"
+when.path = {{ exact = "/start" }}
+action.redirect = {{ target = "{target}", if_no_file = false }}"#,
+        )
+        .unwrap();
+    }
+    write_rules(tmp.path(), &contents);
+
+    let report = super::check_edge_rules(tmp.path()).unwrap().unwrap();
+    let value = load_edge_rules(tmp.path()).unwrap().unwrap();
+    for (index, (id, target, warns)) in cases.into_iter().enumerate() {
+        assert_eq!(
+            report.warnings.iter().any(|warning| {
+                warning.rule_id == id && warning.code == "POSSIBLE_REDIRECT_LOOP"
+            }),
+            warns,
+            "{id}"
+        );
+        assert_eq!(value["rules"][index]["action"]["target"], target);
+    }
+}

@@ -88,6 +88,7 @@ nrz deploy --prod
 | Product copies | `nrz fork --product-id <UUID> plan --spec <file>`, `create --spec <file>`, `show <fork-id>`, `usage <fork-id>` |
 | Selective releases | `nrz publish --source-environment <UUID> --source-composition <UUID> --target-environment <UUID> --service <UUID> --preview` |
 | Runtime | `nrz deployments`, `nrz logs` |
+| Edge Rules | `nrz rules check`, `nrz rules status --effective`, `nrz rules explain <url>`, `nrz rules pull`, `nrz rules publish --wait` |
 | Database | `nrz db list`, `nrz db query "SELECT 1"`, `nrz db schema`, `nrz db branches` |
 | Remote KV v2 | `nrz kv-v2 stores list`, `nrz kv-v2 branches --store <UUID> list`, `nrz kv-v2 attachments get --project-id <UUID> --environment-id <UUID>`, `nrz kv-v2 data --store <UUID> --branch <UUID> get <key>` |
 | Local KV | `nrz kv get <key> --env preview`, `nrz kv set <key> <value> --ttl 60 --env preview`, `nrz kv list --prefix app_` |
@@ -132,6 +133,35 @@ For a Product with several Services, pass `--service <UUID>` to `nrz env`
 or select the Service once with `nrz context use`. A single Service is selected
 automatically. Use `--all` to set or delete its default and `--environment`
 to set or delete an override. Deleting the default preserves existing overrides.
+
+## Edit Edge Rules
+
+Select the Service and Environment with `nrz context use` or pass
+`--service-id <UUID> --environment <name-or-id>` to remote `nrz rules` commands.
+Without a Service flag or saved context, the CLI selects the sole available
+Service. For Projects with several Services, select one explicitly.
+Use `status --json` to compare the local file with the active USER rules,
+`status --effective --json` to inspect the serving release and adapter rules,
+and `pull --json` to export the user-authored rules to `onreza.rules.toml`.
+
+Use `nrz rules check --json` to validate the file and read diagnostics.
+`nrz rules explain <url> --local --json` evaluates the local rules with the
+active adapter rules. It sends a synthetic request to the platform's evaluator.
+It leaves domain routing and effects that depend on a live request for separate
+verification. Use synthetic values for request headers and query parameters.
+
+With approval to publish, run `nrz rules publish --wait --json`. Pass
+`--expected-user-id <UUID>` with `userId` from pull or `active.id` from status
+to compare against the state you started editing. If status confirms an absent
+USER contribution, use `--expected-user-id absent`. Review changes again if the
+server reports a conflict. Use `--force-rules` to replace dashboard-authored
+content that differs from the file. Publishing identical content transfers
+ownership to the file without the flag. Publication without `--wait` returns the queued
+deployment ID. Check the first response at the expected live URL after activation.
+
+For a domain-wide www redirect when attaching the apex of a connected zone, run
+`nrz domains add example.com --redirect-from-www`. The same Service selection
+applies.
 
 ## Test a change in a Product copy
 

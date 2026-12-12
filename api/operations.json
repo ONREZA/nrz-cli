@@ -89,6 +89,7 @@
   "postV1ProjectsByIdDetection",
   "postV1ProjectsByIdExecutionContextMaterialize",
   "postV1ProjectsByIdExecutionContextResolve",
+  "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain",
   "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatus",
   "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsByFunctionIdRevisionsByRevisionIdTestInvoke",
   "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublish",

@@ -29,19 +29,26 @@ impl ApiClient {
     }
     pub async fn publish_edge_rules(
         &self,
-        project_id: &str,
-        environment_id: &str,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
         body: PublishRequestBody,
     ) -> anyhow::Result<FunctionsPublishResponse> {
-        let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_functions_publish(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishRequest { path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishRequestPath { id: project_id.parse().context("invalid project ID")?, environment_id: environment_id.parse().context("invalid environment ID")? }, body,}).await?;
+        let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_functions_publish(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishRequest {
+            path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishRequestPath { id: project_id, environment_id },
+            body,
+        }).await?;
         api_success!(response, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishRequest, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsPublishResponse::Ok)
     }
     pub async fn active_edge_rules(
         &self,
-        project_id: &str,
-        environment_id: &str,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
+        service_id: uuid::Uuid,
     ) -> anyhow::Result<ActiveEdgeRulesResponse> {
-        let response = self.platform()?.get_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules(GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest { path: GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestPath { id: project_id.parse().context("invalid project ID")?, environment_id: environment_id.parse().context("invalid environment ID")? },}).await?;
+        let response = self.platform()?.get_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules(GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest {
+            path: GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestPath { id: project_id, environment_id },
+            query: GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestQuery { service_id: Some(service_id) },
+        }).await?;
         api_success!(
             response,
             GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest,
@@ -50,11 +57,31 @@ impl ApiClient {
     }
     pub async fn edge_rules_status(
         &self,
-        project_id: &str,
-        environment_id: &str,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
+        service_id: uuid::Uuid,
         body: StatusRequestBody,
     ) -> anyhow::Result<EdgeRulesStatusResponse> {
-        let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_status(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequest { path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestPath { id: project_id.parse().context("invalid project ID")?, environment_id: environment_id.parse().context("invalid environment ID")? }, body,}).await?;
+        let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_status(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequest {
+            path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestPath { id: project_id, environment_id },
+            query: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestQuery { service_id: Some(service_id) },
+            body,
+        }).await?;
         api_success!(response, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequest, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusResponse::Ok)
+    }
+
+    pub async fn explain_edge_rules(
+        &self,
+        project_id: uuid::Uuid,
+        environment_id: uuid::Uuid,
+        service_id: uuid::Uuid,
+        body: ExplainRequestBody,
+    ) -> anyhow::Result<EdgeRulesExplainResponse> {
+        let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
+            path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath { id: project_id, environment_id },
+            query: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery { service_id: Some(service_id) },
+            body,
+        }).await?;
+        api_success!(response, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest, PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Ok)
     }
 }

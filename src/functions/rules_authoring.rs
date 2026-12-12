@@ -1,5 +1,7 @@
 use serde_json::{Map, Value};
 
+use super::rules_diagnostics::EdgeRuleWarning;
+
 /// Action kinds expressible as `action.<kind>` sugar. The canonical `type` tag
 /// value is the kind name verbatim (snake_case), so this list doubles as the
 /// allowed discriminant set.
@@ -30,7 +32,10 @@ const OPAQUE_MAP_KEYS: &[&str] = &["headers", "query", "cookies"];
 /// `action.<kind>`/tagged path/named actions) is expanded, then every schema key
 /// is mechanically rewritten snake_case→camelCase. The transform is idempotent on
 /// already-canonical input, so hand-written canonical files keep round-tripping.
-pub fn normalize_authoring_value(raw: &Value) -> anyhow::Result<Value> {
+pub fn normalize_authoring_value(
+    raw: &Value,
+    warnings: &mut Vec<EdgeRuleWarning>,
+) -> anyhow::Result<Value> {
     let Some(root) = raw.as_object() else {
         return Ok(raw.clone());
     };
@@ -51,7 +56,7 @@ pub fn normalize_authoring_value(raw: &Value) -> anyhow::Result<Value> {
     if let Some(rules) = out.get_mut("rules").and_then(Value::as_array_mut) {
         for rule in rules.iter_mut() {
             if let Some(rule) = rule.as_object_mut() {
-                normalize_rule(rule, &named_actions)?;
+                normalize_rule(rule, &named_actions, warnings)?;
             }
         }
     }
@@ -79,7 +84,11 @@ fn extract_named_actions(root: &mut Map<String, Value>) -> anyhow::Result<Map<St
     Ok(resolved)
 }
 
-fn normalize_rule(rule: &mut Map<String, Value>, named: &Map<String, Value>) -> anyhow::Result<()> {
+fn normalize_rule(
+    rule: &mut Map<String, Value>,
+    named: &Map<String, Value>,
+    warnings: &mut Vec<EdgeRuleWarning>,
+) -> anyhow::Result<()> {
     let rule_id = rule
         .get("id")
         .and_then(Value::as_str)
@@ -92,7 +101,7 @@ fn normalize_rule(rule: &mut Map<String, Value>, named: &Map<String, Value>) -> 
         rule.insert("condition".to_string(), when);
     }
     if let Some(condition) = rule.get_mut("condition").and_then(Value::as_object_mut) {
-        normalize_condition(condition);
+        normalize_condition(condition, &rule_id, warnings);
     }
 
     if let Some(action) = rule.get("action").and_then(Value::as_object) {
@@ -103,40 +112,61 @@ fn normalize_rule(rule: &mut Map<String, Value>, named: &Map<String, Value>) -> 
     Ok(())
 }
 
-fn normalize_condition(condition: &mut Map<String, Value>) {
-    normalize_path_in_leaf(condition);
+fn normalize_condition(
+    condition: &mut Map<String, Value>,
+    rule_id: &str,
+    warnings: &mut Vec<EdgeRuleWarning>,
+) {
+    normalize_path_in_leaf(condition, rule_id, "condition.path", warnings);
     if let Some(branches) = condition.get_mut("any").and_then(Value::as_array_mut) {
-        for branch in branches.iter_mut() {
+        for (index, branch) in branches.iter_mut().enumerate() {
             if let Some(branch) = branch.as_object_mut() {
-                normalize_path_in_leaf(branch);
+                normalize_path_in_leaf(
+                    branch,
+                    rule_id,
+                    &format!("condition.any[{index}].path"),
+                    warnings,
+                );
             }
         }
     }
     if let Some(not) = condition.get_mut("not").and_then(Value::as_object_mut) {
-        normalize_path_in_leaf(not);
+        normalize_path_in_leaf(not, rule_id, "condition.not.path", warnings);
     }
 }
 
-fn normalize_path_in_leaf(leaf: &mut Map<String, Value>) {
-    let canonical = {
-        let Some(path) = leaf.get("path").and_then(Value::as_object) else {
-            return;
-        };
-        if path.contains_key("type") {
-            return;
-        }
-        let mut found = None;
-        for variant in PATH_VARIANTS {
-            if let Some(value) = path.get(*variant) {
-                found = Some(serde_json::json!({ "type": variant, "value": value.clone() }));
-                break;
-            }
-        }
-        match found {
-            Some(canonical) => canonical,
-            None => return,
-        }
+fn normalize_path_in_leaf(
+    leaf: &mut Map<String, Value>,
+    rule_id: &str,
+    field: &str,
+    warnings: &mut Vec<EdgeRuleWarning>,
+) {
+    let Some(path) = leaf.get("path").and_then(Value::as_object) else {
+        return;
     };
+    if path.contains_key("type") {
+        return;
+    }
+    let mut variants = PATH_VARIANTS
+        .iter()
+        .copied()
+        .filter(|variant| path.contains_key(*variant));
+    let Some(selected) = variants.next() else {
+        return;
+    };
+    let ignored = variants.collect::<Vec<_>>();
+    if !ignored.is_empty() {
+        warnings.push(EdgeRuleWarning::new(
+            "AMBIGUOUS_PATH",
+            rule_id,
+            field,
+            format!(
+                "Using {selected}; ignoring {}. Use condition.any to match alternatives.",
+                ignored.join(", ")
+            ),
+        ));
+    }
+    let canonical = serde_json::json!({ "type": selected, "value": path[selected] });
     leaf.insert("path".to_string(), canonical);
 }
 

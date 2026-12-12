@@ -30,14 +30,17 @@ async fn functions_and_rules_use_typed_requests_and_responses() {
                 Json(json!({"invocation":{"invocationId":"request","ok":true,"response":{"status":200,"headers":[["content-type","application/json"]],"bodyBase64":"e30="}},
                     "debugTrace":{"serverTiming":null}, "revision":{"id":REVISION,"functionId":FUNCTION,"sourceSnapshotId":REVISION}}))
             }))
-        .route(&format!("{prefix}/functions/publish"), post(|Json(body):Json<Value>| async move {
-            assert_eq!(body, json!({"origin":"CLI","edgeRulesForce":true,"edgeRules":{"schemaVersion":"EDGE_RULE_SET_V1","rules":[]}}));
+        .route(&format!("{prefix}/functions/publish"), post(|Query(query): Query<HashMap<String, String>>, Json(body):Json<Value>| async move {
+            assert!(query.is_empty());
+            assert_eq!(body, json!({"origin":"CLI","serviceId":SERVICE,"expectedUserId":"absent","edgeRulesForce":true,"edgeRules":{"schemaVersion":"EDGE_RULE_SET_V1","rules":[]}}));
             Json(json!({"projectId":PROJECT,"environmentId":ENVIRONMENT,"deploymentId":RULES_DEPLOYMENT,"activationStatus":"QUEUED","functionCount":0,"edgeRuleSetPublished":false,"warnings":[]}))
         }))
-        .route(&format!("{prefix}/edge-rules"), get(|| async {
+        .route(&format!("{prefix}/edge-rules"), get(|Query(query): Query<HashMap<String, String>>| async move {
+            assert_eq!(query.get("serviceId").map(String::as_str), Some(SERVICE));
             Json(json!({"ruleSet":null,"generatedRuleSets":[],"effectiveImageSources":[]}))
         }))
-        .route(&format!("{prefix}/edge-rules/status"), post(|Json(body):Json<Value>| async move {
+        .route(&format!("{prefix}/edge-rules/status"), post(|Query(query): Query<HashMap<String, String>>, Json(body):Json<Value>| async move {
+            assert_eq!(query.get("serviceId").map(String::as_str), Some(SERVICE));
             assert_eq!(body, json!({}));
             Json(json!({"environmentId":ENVIRONMENT,"status":"absent","active":{"present":false},"local":{"present":false}}))
         }));
@@ -59,9 +62,9 @@ async fn functions_and_rules_use_typed_requests_and_responses() {
     );
     let rules_deployment = client
         .publish_edge_rules(
-            PROJECT,
-            ENVIRONMENT,
-            serde_json::from_value(json!({"origin":"CLI","edgeRulesForce":true,"edgeRules":{"schemaVersion":"EDGE_RULE_SET_V1","rules":[]}})).unwrap()
+            PROJECT.parse().unwrap(),
+            ENVIRONMENT.parse().unwrap(),
+            serde_json::from_value(json!({"origin":"CLI","serviceId":SERVICE,"expectedUserId":"absent","edgeRulesForce":true,"edgeRules":{"schemaVersion":"EDGE_RULE_SET_V1","rules":[]}})).unwrap()
         )
         .await
         .unwrap();
@@ -70,7 +73,11 @@ async fn functions_and_rules_use_typed_requests_and_responses() {
     assert!(!rules_deployment.edge_rule_set_published);
     assert!(
         client
-            .active_edge_rules(PROJECT, ENVIRONMENT)
+            .active_edge_rules(
+                PROJECT.parse().unwrap(),
+                ENVIRONMENT.parse().unwrap(),
+                SERVICE.parse().unwrap()
+            )
             .await
             .unwrap()
             .rule_set
@@ -78,8 +85,9 @@ async fn functions_and_rules_use_typed_requests_and_responses() {
     );
     let status = client
         .edge_rules_status(
-            PROJECT,
-            ENVIRONMENT,
+            PROJECT.parse().unwrap(),
+            ENVIRONMENT.parse().unwrap(),
+            SERVICE.parse().unwrap(),
             nrz_api::StatusRequestBody {
                 edge_rules: None,
                 local_invalid: None,

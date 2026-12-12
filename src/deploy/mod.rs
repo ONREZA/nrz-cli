@@ -10,6 +10,7 @@ mod wire;
 // and wait deadlines. Public command entrypoints remain re-exported here.
 mod access;
 mod activation;
+pub(crate) use activation::wait_for_deployment;
 #[cfg(test)]
 mod activation_tests;
 mod runtime_diagnostics;

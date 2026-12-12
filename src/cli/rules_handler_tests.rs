@@ -267,3 +267,24 @@ fn rules_replacement_preserves_symlink_targets_and_restores_links_on_failure() {
         );
     }
 }
+
+#[test]
+fn empty_user_rules_pull_round_trips_with_or_without_image_sources() {
+    for sources in [
+        json!([]),
+        json!([{"id":"images","protocol":"https","hostname":"cdn.example.test","pathname":"/**"}]),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let local = json!({"schemaVersion":"EDGE_RULE_SET_V1","rules":[],"imageSources":sources});
+        let toml = edge_rule_set_authoring_to_toml(&local).unwrap();
+        std::fs::write(project.path().join("onreza.rules.toml"), toml).unwrap();
+        let loaded = crate::functions::load_edge_rules(project.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded["rules"], json!([]));
+        assert_eq!(loaded["schemaVersion"], local["schemaVersion"]);
+        if local["imageSources"] != json!([]) {
+            assert_eq!(loaded["imageSources"], local["imageSources"]);
+        }
+    }
+}

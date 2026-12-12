@@ -45,6 +45,8 @@ static REGEX_ENDPOINT200RESPONSE_ENDPOINT_NETWORK_PORT_NAME: std::sync::LazyLock
 static REGEX_EXPECTED_GENERATION_REQUEST_BODY_EXPECTED_GENERATION: std::sync::LazyLock<
     regex::Regex,
 > = std::sync::LazyLock::new(|| regex::Regex::new("^(0|[1-9][0-9]*)$").expect("invalid regex"));
+static REGEX_EXPLAIN_REQUEST_BODY_COUNTRY: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new("^[A-Z]{2}$").expect("invalid regex"));
 static REGEX_FAIL_BEFORE_SOURCE_REQUEST_BODY_DIAGNOSTIC_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[A-Z][A-Z0-9_]*$").expect("invalid regex"));
 static REGEX_FUNCTION_DECLARATION_NAME: std::sync::LazyLock<regex::Regex> =
@@ -2819,6 +2821,29 @@ impl FunctionsPublishResponse {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct ActiveEdgeRulesResponse {
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+    #[serde(rename = "activeKnown")]
+    pub active_known: Option<bool>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "runtimeReleaseId"
+    )]
+    pub runtime_release_id: Option<Option<uuid::Uuid>>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "deploymentId"
+    )]
+    pub deployment_id: Option<Option<uuid::Uuid>>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "effectiveRuleSet"
+    )]
+    #[validate(nested)]
+    pub effective_rule_set: Option<Option<ActiveEdgeRulesResponseEffectiveRuleSet>>,
     #[serde(deserialize_with = "Option::deserialize", rename = "ruleSet")]
     #[serialize_always]
     #[validate(nested)]
@@ -2837,21 +2862,21 @@ pub struct ActiveEdgeRulesResponse {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleSetAuthoring2 {
+pub struct EdgeRuleSetAuthoring3 {
     #[serde(rename = "schemaVersion")]
-    #[serde(deserialize_with = "EdgeRuleSetAuthoring2::deserialize_const_schema_version")]
-    #[serde(serialize_with = "EdgeRuleSetAuthoring2::serialize_const_schema_version")]
+    #[serde(deserialize_with = "EdgeRuleSetAuthoring3::deserialize_const_schema_version")]
+    #[serde(serialize_with = "EdgeRuleSetAuthoring3::serialize_const_schema_version")]
     #[default("EDGE_RULE_SET_V1".to_string())]
     pub schema_version: String,
     #[validate(nested)]
-    pub rules: Vec<EdgeRuleAuthoring2>,
+    pub rules: Vec<EdgeRuleAuthoring3>,
     #[serde(rename = "imageSources")]
     #[validate(length(max = 128u64), nested)]
-    pub image_sources: Option<Vec<RemoteImageSourceAuthoring2>>,
+    pub image_sources: Option<Vec<RemoteImageSourceAuthoring3>>,
     #[validate(nested)]
     pub source: Option<EdgeRuleSetAuthoringSource>,
 }
-impl EdgeRuleSetAuthoring2 {
+impl EdgeRuleSetAuthoring3 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -2897,7 +2922,7 @@ impl EdgeRuleSetAuthoring2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleAuthoring2 {
+pub struct EdgeRuleAuthoring3 {
     #[validate(length(min = 1u64))]
     pub id: String,
     #[validate(length(min = 1u64))]
@@ -2905,11 +2930,11 @@ pub struct EdgeRuleAuthoring2 {
     pub enabled: Option<bool>,
     #[validate(nested)]
     pub condition: Option<EdgeRuleAuthoringCondition>,
-    pub action: EdgeRuleActionAuthoring2,
+    pub action: EdgeRuleActionAuthoring3,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(untagged)]
-pub enum EdgeRuleActionAuthoring2 {
+pub enum EdgeRuleActionAuthoring3 {
     #[default]
     Type(EdgeRuleActionAuthoringType),
     Type2(EdgeRuleActionAuthoringType2),
@@ -2920,10 +2945,10 @@ pub enum EdgeRuleActionAuthoring2 {
     Object4(EdgeRuleActionAuthoringObject4),
     Object5(EdgeRuleActionAuthoringObject5),
     Type4(EdgeRuleActionAuthoringType4),
-    Object6(EdgeRuleActionAuthoring2Object6),
+    Object6(EdgeRuleActionAuthoring3Object6),
     Object7(EdgeRuleActionAuthoringObject7),
 }
-impl EdgeRuleActionAuthoring2 {
+impl EdgeRuleActionAuthoring3 {
     pub fn r#type(r#type: String) -> Self {
         Self::Type(EdgeRuleActionAuthoringType {
             r#type,
@@ -2976,7 +3001,7 @@ impl EdgeRuleActionAuthoring2 {
         })
     }
     pub fn object6(steps: Vec<StepKind2>) -> Self {
-        Self::Object6(EdgeRuleActionAuthoring2Object6 {
+        Self::Object6(EdgeRuleActionAuthoring3Object6 {
             steps,
             ..Default::default()
         })
@@ -2986,7 +3011,7 @@ impl EdgeRuleActionAuthoring2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct PipelineHandleStep2 {
+pub struct PipelineHandleStep3 {
     #[validate(length(min = 1u64, max = 64u64))]
     pub handle: String,
 }
@@ -2995,7 +3020,7 @@ pub struct PipelineHandleStep2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct RemoteImageSourceAuthoring2 {
+pub struct RemoteImageSourceAuthoring3 {
     #[validate(
         length(min = 1u64, max = 128u64),
         regex(path = "REGEX_REMOTE_IMAGE_SOURCE_AUTHORING_ID")
@@ -3003,8 +3028,8 @@ pub struct RemoteImageSourceAuthoring2 {
     pub id: String,
     #[validate(length(min = 1u64, max = 255u64))]
     pub name: Option<String>,
-    #[serde(deserialize_with = "RemoteImageSourceAuthoring2::deserialize_const_protocol")]
-    #[serde(serialize_with = "RemoteImageSourceAuthoring2::serialize_const_protocol")]
+    #[serde(deserialize_with = "RemoteImageSourceAuthoring3::deserialize_const_protocol")]
+    #[serde(serialize_with = "RemoteImageSourceAuthoring3::serialize_const_protocol")]
     #[default("https".to_string())]
     pub protocol: String,
     #[validate(length(min = 1u64, max = 256u64))]
@@ -3015,7 +3040,7 @@ pub struct RemoteImageSourceAuthoring2 {
     pub search: Option<String>,
     pub enabled: Option<bool>,
 }
-impl RemoteImageSourceAuthoring2 {
+impl RemoteImageSourceAuthoring3 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -3056,11 +3081,28 @@ impl RemoteImageSourceAuthoring2 {
         serde::Serialize::serialize(value, serializer)
     }
 }
+#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
 pub struct EdgeRulesStatusResponse {
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+    #[serde(rename = "activeKnown")]
+    pub active_known: Option<bool>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "runtimeReleaseId"
+    )]
+    pub runtime_release_id: Option<Option<uuid::Uuid>>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "deploymentId"
+    )]
+    pub deployment_id: Option<Option<uuid::Uuid>>,
     #[serde(rename = "environmentId")]
     pub environment_id: uuid::Uuid,
     pub status: EdgeRulesStatusResponseStatus,
@@ -3243,21 +3285,21 @@ impl core::fmt::Display for FunctionHandler2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleSetAuthoring3 {
+pub struct EdgeRuleSetAuthoring2 {
     #[serde(rename = "schemaVersion")]
-    #[serde(deserialize_with = "EdgeRuleSetAuthoring3::deserialize_const_schema_version")]
-    #[serde(serialize_with = "EdgeRuleSetAuthoring3::serialize_const_schema_version")]
+    #[serde(deserialize_with = "EdgeRuleSetAuthoring2::deserialize_const_schema_version")]
+    #[serde(serialize_with = "EdgeRuleSetAuthoring2::serialize_const_schema_version")]
     #[default("EDGE_RULE_SET_V1".to_string())]
     pub schema_version: String,
     #[validate(nested)]
-    pub rules: Vec<EdgeRuleAuthoring3>,
+    pub rules: Vec<EdgeRuleAuthoring2>,
     #[serde(rename = "imageSources")]
     #[validate(length(max = 128u64), nested)]
-    pub image_sources: Option<Vec<RemoteImageSourceAuthoring3>>,
+    pub image_sources: Option<Vec<RemoteImageSourceAuthoring2>>,
     #[validate(nested)]
     pub source: Option<EdgeRuleSetAuthoringSource>,
 }
-impl EdgeRuleSetAuthoring3 {
+impl EdgeRuleSetAuthoring2 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -3303,7 +3345,7 @@ impl EdgeRuleSetAuthoring3 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleAuthoring3 {
+pub struct EdgeRuleAuthoring2 {
     #[validate(length(min = 1u64))]
     pub id: String,
     #[validate(length(min = 1u64))]
@@ -3311,11 +3353,11 @@ pub struct EdgeRuleAuthoring3 {
     pub enabled: Option<bool>,
     #[validate(nested)]
     pub condition: Option<EdgeRuleAuthoringCondition>,
-    pub action: EdgeRuleActionAuthoring3,
+    pub action: EdgeRuleActionAuthoring2,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(untagged)]
-pub enum EdgeRuleActionAuthoring3 {
+pub enum EdgeRuleActionAuthoring2 {
     #[default]
     Type(EdgeRuleActionAuthoringType),
     Type2(EdgeRuleActionAuthoringType2),
@@ -3326,10 +3368,10 @@ pub enum EdgeRuleActionAuthoring3 {
     Object4(EdgeRuleActionAuthoringObject4),
     Object5(EdgeRuleActionAuthoringObject5),
     Type4(EdgeRuleActionAuthoringType4),
-    Object6(EdgeRuleActionAuthoring3Object6),
+    Object6(EdgeRuleActionAuthoring2Object6),
     Object7(EdgeRuleActionAuthoringObject7),
 }
-impl EdgeRuleActionAuthoring3 {
+impl EdgeRuleActionAuthoring2 {
     pub fn r#type(r#type: String) -> Self {
         Self::Type(EdgeRuleActionAuthoringType {
             r#type,
@@ -3382,7 +3424,7 @@ impl EdgeRuleActionAuthoring3 {
         })
     }
     pub fn object6(steps: Vec<StepKind3>) -> Self {
-        Self::Object6(EdgeRuleActionAuthoring3Object6 {
+        Self::Object6(EdgeRuleActionAuthoring2Object6 {
             steps,
             ..Default::default()
         })
@@ -3392,7 +3434,7 @@ impl EdgeRuleActionAuthoring3 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct PipelineHandleStep3 {
+pub struct PipelineHandleStep2 {
     #[validate(length(min = 1u64, max = 64u64))]
     pub handle: String,
 }
@@ -3401,7 +3443,7 @@ pub struct PipelineHandleStep3 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct RemoteImageSourceAuthoring3 {
+pub struct RemoteImageSourceAuthoring2 {
     #[validate(
         length(min = 1u64, max = 128u64),
         regex(path = "REGEX_REMOTE_IMAGE_SOURCE_AUTHORING_ID")
@@ -3409,8 +3451,8 @@ pub struct RemoteImageSourceAuthoring3 {
     pub id: String,
     #[validate(length(min = 1u64, max = 255u64))]
     pub name: Option<String>,
-    #[serde(deserialize_with = "RemoteImageSourceAuthoring3::deserialize_const_protocol")]
-    #[serde(serialize_with = "RemoteImageSourceAuthoring3::serialize_const_protocol")]
+    #[serde(deserialize_with = "RemoteImageSourceAuthoring2::deserialize_const_protocol")]
+    #[serde(serialize_with = "RemoteImageSourceAuthoring2::serialize_const_protocol")]
     #[default("https".to_string())]
     pub protocol: String,
     #[validate(length(min = 1u64, max = 256u64))]
@@ -3421,7 +3463,7 @@ pub struct RemoteImageSourceAuthoring3 {
     pub search: Option<String>,
     pub enabled: Option<bool>,
 }
-impl RemoteImageSourceAuthoring3 {
+impl RemoteImageSourceAuthoring2 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -3461,6 +3503,26 @@ impl RemoteImageSourceAuthoring3 {
         }
         serde::Serialize::serialize(value, serializer)
     }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct EdgeRulesExplainResponse {
+    #[serde(rename = "serviceId")]
+    pub service_id: uuid::Uuid,
+    #[serde(deserialize_with = "Option::deserialize", rename = "runtimeReleaseId")]
+    #[serialize_always]
+    pub runtime_release_id: Option<uuid::Uuid>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "deploymentId")]
+    #[serialize_always]
+    pub deployment_id: Option<uuid::Uuid>,
+    #[validate(nested)]
+    pub explanation: EdgeRulesExplainResponseExplanation,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
 pub struct GetV1projectsByIdServicesByServiceIdEnvironmentsByEnvironmentIdEndpointsRequestPath {
@@ -11333,16 +11395,22 @@ pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctio
 #[serde(deny_unknown_fields)]
 pub struct PublishRequestBody {
     pub origin: PublishRequestBodyOrigin,
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+    #[serde(rename = "expectedUserId")]
+    pub expected_user_id: Option<String>,
     #[validate(length(max = 0u64), nested)]
+    #[default(Some(Default::default()))]
     pub functions: Option<Vec<FunctionPublishSpec>>,
     #[serde(rename = "edgeRules")]
     #[validate(nested)]
-    pub edge_rules: Option<EdgeRuleSetAuthoring>,
+    pub edge_rules: EdgeRuleSetAuthoring,
     #[serde(rename = "edgeRulesForce")]
     #[default(Some(false))]
     pub edge_rules_force: Option<bool>,
     #[serde(rename = "generatedEdgeRuleSets")]
     #[validate(length(max = 0u64), nested)]
+    #[default(Some(Default::default()))]
     pub generated_edge_rule_sets: Option<Vec<PublishRequestBodyGeneratedEdgeRuleSet>>,
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
@@ -11551,9 +11619,16 @@ pub struct GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRu
     pub id: uuid::Uuid,
     pub environment_id: uuid::Uuid,
 }
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestQuery {
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+}
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest {
     pub path: GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestPath,
+    pub query: GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequestQuery,
 }
 impl GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest {
     /// Parse the HTTP response into the response enum.
@@ -11751,7 +11826,7 @@ pub enum GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRule
 pub struct StatusRequestBody {
     #[serde(rename = "edgeRules")]
     #[validate(nested)]
-    pub edge_rules: Option<EdgeRuleSetAuthoring2>,
+    pub edge_rules: Option<EdgeRuleSetAuthoring3>,
     #[serde(rename = "localInvalid")]
     #[serde(deserialize_with = "StatusRequestBody::deserialize_const_local_invalid")]
     #[serde(default)]
@@ -11806,10 +11881,19 @@ pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeR
     pub id: uuid::Uuid,
     pub environment_id: uuid::Uuid,
 }
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestQuery
+{
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+}
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequest {
     pub path:
         PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestPath,
+    pub query:
+        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequestQuery,
     #[validate(nested)]
     pub body: StatusRequestBody,
 }
@@ -19674,6 +19758,234 @@ impl DeleteV1kvBrowserByProjectIdAttachmentRequest {
         return Ok(DeleteV1kvV2storesByStoreIdResponse::Unknown);
     }
 }
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ExplainRequestBody {
+    #[validate(url, length(max = 8_192u64))]
+    pub url: String,
+    pub method: Option<EdgeRuleAuthoringConditionMethod>,
+    #[serde(rename = "edgeRules")]
+    #[validate(nested)]
+    pub edge_rules: Option<EdgeRuleSetAuthoring2>,
+    pub headers: Option<std::collections::HashMap<String, String>>,
+    #[validate(regex(path = "REGEX_EXPLAIN_REQUEST_BODY_COUNTRY"))]
+    pub country: Option<String>,
+    #[validate(range(min = 1i64, max = 4_294_967_295i64))]
+    pub asn: Option<i64>,
+    #[serde(rename = "clientIp")]
+    pub client_ip: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath
+{
+    pub id: uuid::Uuid,
+    pub environment_id: uuid::Uuid,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery
+{
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+}
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
+    pub path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath,
+    pub query: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery,
+    #[validate(nested)]
+    pub body: ExplainRequestBody,
+}
+impl PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<
+        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
+    > {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<EdgeRulesExplainResponse>::json_with_diagnostics(
+                    req,
+                )
+                .await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Ok(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::BadRequest(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unauthorized(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::PaymentRequired(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Forbidden(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::NotFound(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::RequestTimeout(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Conflict(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Gone(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ContentTooLarge(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UnprocessableEntity(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UpgradeRequired(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::TooManyRequests(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::InternalServerError(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ServiceUnavailable(
+                    data,
+                ),
+            );
+        }
+        let _ = req.bytes().await?;
+        return Ok(
+            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unknown,
+        );
+    }
+}
+/// Response types for postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain
+#[derive(Debug, Clone)]
+pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse {
+    ///200: Response for status 200
+    Ok(EdgeRulesExplainResponse),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorValidationDetailsField {
@@ -21392,6 +21704,29 @@ pub struct FunctionsPublishResponseWarning {
     pub code: String,
     pub message: String,
 }
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct ActiveEdgeRulesResponseEffectiveRuleSetRule {
+    pub producer: String,
+    pub rule: serde_json::Value,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct ActiveEdgeRulesResponseEffectiveRuleSet {
+    pub id: uuid::Uuid,
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub version: i64,
+    pub checksum: String,
+    pub rules: Vec<ActiveEdgeRulesResponseEffectiveRuleSetRule>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum EdgeRulesStatusResponseActiveSource {
     #[serde(rename = "BUILD")]
@@ -21485,11 +21820,11 @@ pub struct ActiveEdgeRulesResponseGeneratedRuleSet {
 pub enum StepKind2 {
     #[default]
     Object(StepKindObject),
-    PipelineHandleStep2(PipelineHandleStep2),
+    PipelineHandleStep3(PipelineHandleStep3),
 }
 impl StepKind2 {
-    pub fn pipeline_handle_step2(handle: String) -> Self {
-        Self::PipelineHandleStep2(PipelineHandleStep2 {
+    pub fn pipeline_handle_step3(handle: String) -> Self {
+        Self::PipelineHandleStep3(PipelineHandleStep3 {
             handle,
             ..Default::default()
         })
@@ -21500,10 +21835,10 @@ impl StepKind2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleActionAuthoring2Object6 {
+pub struct EdgeRuleActionAuthoring3Object6 {
     #[serde(rename = "type")]
-    #[serde(deserialize_with = "EdgeRuleActionAuthoring2Object6::deserialize_const_type")]
-    #[serde(serialize_with = "EdgeRuleActionAuthoring2Object6::serialize_const_type")]
+    #[serde(deserialize_with = "EdgeRuleActionAuthoring3Object6::deserialize_const_type")]
+    #[serde(serialize_with = "EdgeRuleActionAuthoring3Object6::serialize_const_type")]
     #[default("pipeline".to_string())]
     pub r#type: String,
     #[serde(rename = "override")]
@@ -21513,7 +21848,7 @@ pub struct EdgeRuleActionAuthoring2Object6 {
     #[validate(length(min = 1u64))]
     pub steps: Vec<StepKind2>,
 }
-impl EdgeRuleActionAuthoring2Object6 {
+impl EdgeRuleActionAuthoring3Object6 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -21687,11 +22022,11 @@ impl core::fmt::Display for ManagedDatabaseBranchListItemStatus {
 pub enum StepKind3 {
     #[default]
     Object(StepKindObject),
-    PipelineHandleStep3(PipelineHandleStep3),
+    PipelineHandleStep2(PipelineHandleStep2),
 }
 impl StepKind3 {
-    pub fn pipeline_handle_step3(handle: String) -> Self {
-        Self::PipelineHandleStep3(PipelineHandleStep3 {
+    pub fn pipeline_handle_step2(handle: String) -> Self {
+        Self::PipelineHandleStep2(PipelineHandleStep2 {
             handle,
             ..Default::default()
         })
@@ -21702,10 +22037,10 @@ impl StepKind3 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleActionAuthoring3Object6 {
+pub struct EdgeRuleActionAuthoring2Object6 {
     #[serde(rename = "type")]
-    #[serde(deserialize_with = "EdgeRuleActionAuthoring3Object6::deserialize_const_type")]
-    #[serde(serialize_with = "EdgeRuleActionAuthoring3Object6::serialize_const_type")]
+    #[serde(deserialize_with = "EdgeRuleActionAuthoring2Object6::deserialize_const_type")]
+    #[serde(serialize_with = "EdgeRuleActionAuthoring2Object6::serialize_const_type")]
     #[default("pipeline".to_string())]
     pub r#type: String,
     #[serde(rename = "override")]
@@ -21715,7 +22050,7 @@ pub struct EdgeRuleActionAuthoring3Object6 {
     #[validate(length(min = 1u64))]
     pub steps: Vec<StepKind3>,
 }
-impl EdgeRuleActionAuthoring3Object6 {
+impl EdgeRuleActionAuthoring2Object6 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -21755,6 +22090,62 @@ impl EdgeRuleActionAuthoring3Object6 {
         }
         serde::Serialize::serialize(value, serializer)
     }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum EdgeRulesExplainResponseExplanationStepOutcome {
+    #[serde(rename = "disabled")]
+    #[default]
+    Disabled,
+    #[serde(rename = "miss")]
+    Miss,
+    #[serde(rename = "continue")]
+    Continue,
+    #[serde(rename = "stop")]
+    Stop,
+    #[serde(rename = "unknown")]
+    Unknown,
+    #[serde(rename = "skipped")]
+    Skipped,
+}
+impl core::fmt::Display for EdgeRulesExplainResponseExplanationStepOutcome {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Disabled => write!(f, "disabled"),
+            Self::Miss => write!(f, "miss"),
+            Self::Continue => write!(f, "continue"),
+            Self::Stop => write!(f, "stop"),
+            Self::Unknown => write!(f, "unknown"),
+            Self::Skipped => write!(f, "skipped"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct EdgeRulesExplainResponseExplanationStep {
+    pub id: String,
+    pub producer: String,
+    pub action: String,
+    pub outcome: EdgeRulesExplainResponseExplanationStepOutcome,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct EdgeRulesExplainResponseExplanation {
+    pub steps: Vec<EdgeRulesExplainResponseExplanationStep>,
+    pub unresolved: Vec<String>,
+    pub location: Option<String>,
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub status: Option<i64>,
+    pub rewrite: Option<String>,
+    pub handler: Option<String>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Endpoint200ResponseContext {
@@ -26798,6 +27189,8 @@ pub struct Domain200ResponseHostnameEnvironment {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Domain200ResponseHostname {
+    #[serde(rename = "redirectFromWww")]
+    pub redirect_from_www: bool,
     pub id: uuid::Uuid,
     #[validate(
         length(min = 4u64, max = 253u64),
@@ -26850,8 +27243,6 @@ pub struct Domain200ResponseHostname {
     #[serde(deserialize_with = "Option::deserialize", rename = "wwwTargetCname")]
     #[serialize_always]
     pub www_target_cname: Option<String>,
-    #[serde(rename = "redirectFromWww")]
-    pub redirect_from_www: bool,
     #[serde(
         deserialize_with = "Option::deserialize",
         rename = "activeDeploymentId"
@@ -26905,10 +27296,13 @@ pub struct Verify200Response {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct HostnameResponseItem {
+    #[serde(rename = "redirectFromWww")]
+    pub redirect_from_www: Option<bool>,
     pub id: uuid::Uuid,
     #[validate(
         length(min = 4u64, max = 253u64),

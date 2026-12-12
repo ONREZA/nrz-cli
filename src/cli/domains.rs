@@ -27,6 +27,10 @@ pub enum DomainsCommand {
         /// Target environment (name or ID)
         #[arg(long)]
         environment: Option<String>,
+
+        /// Redirect www to this hostname when attaching a connected zone apex
+        #[arg(long)]
+        redirect_from_www: bool,
     },
 
     /// Remove a custom domain hostname

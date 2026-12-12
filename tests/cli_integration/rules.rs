@@ -1,11 +1,21 @@
 use super::{stdout_json, support};
-use axum::{Json, Router, body::Bytes, http::HeaderMap, routing::any};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::Query,
+    http::HeaderMap,
+    routing::{any, get},
+};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 
-const PROJECT: &str = "00000000-0000-0000-0000-000000000001";
-const ENVIRONMENT: &str = "00000000-0000-0000-0000-000000000002";
+const PROJECT: &str = "00000000-0000-0000-0000-0000000000a1";
+const ENVIRONMENT: &str = "00000000-0000-0000-0000-0000000000b2";
+const SERVICE: &str = "00000000-0000-0000-0000-0000000000c4";
+const USER: &str = "00000000-0000-0000-0000-000000000005";
+const DEPLOYMENT: &str = "00000000-0000-0000-0000-000000000003";
 const FILE: &str = "onreza.rules.toml";
 const RULES: &str = r#"schemaVersion = "EDGE_RULE_SET_V1"
 source = { origin = "build" }
@@ -22,11 +32,23 @@ fn authoring() -> Value {
 }
 
 fn rules_api(suffix: &str, response: Value) -> (String, Receiver<(String, Value)>) {
+    rules_api_with_publish(suffix, response, USER, "live", false, "preview")
+}
+
+fn rules_api_with_publish(
+    suffix: &str,
+    response: Value,
+    expected_user: &'static str,
+    terminal: &'static str,
+    fail_conflict: bool,
+    selector: &'static str,
+) -> (String, Receiver<(String, Value)>) {
     let (sender, receiver) = channel();
     let resolver = nrz_api::Resolve200Response {
         context: nrz_api::Resolve200ResponseContext {
             project_id: PROJECT.parse().unwrap(),
             environment_id: ENVIRONMENT.parse().unwrap(),
+            service_id: SERVICE.parse().unwrap(),
             environment_name: "preview".into(),
             selection_source: nrz_api::ResolveRequestBodySelectionSource::Explicit,
             ..Default::default()
@@ -34,29 +56,80 @@ fn rules_api(suffix: &str, response: Value) -> (String, Receiver<(String, Value)
         ..Default::default()
     };
     let app = Router::new()
+        .route(
+            &format!("/v1/projects/{PROJECT}/services"),
+            get(|| async { Json(available_services(false)) }),
+        )
         .route(&format!("/v1/projects/{PROJECT}/execution-context/resolve"), axum::routing::post(
             move |headers: HeaderMap, Json(body): Json<Value>| {
                 let resolver = resolver.clone();
                 async move {
                     assert_eq!(headers["X-API-Key"], "test-token");
-                    assert_eq!(body, json!({"environment":"preview", "sourceRef":null, "selectionSource":"EXPLICIT"}));
+                    assert_eq!(body, json!({"environment":selector, "serviceId":SERVICE, "sourceRef":null, "selectionSource":"EXPLICIT"}));
                     Json(resolver)
                 }
             }
         ))
         .route(&format!("/v1/projects/{PROJECT}/function-activations/environments/{ENVIRONMENT}/{suffix}"), any(
-            move |method: axum::http::Method, headers: HeaderMap, body: Bytes| {
+            move |method: axum::http::Method, Query(query): Query<HashMap<String,String>>, headers: HeaderMap, body: Bytes| {
                 let sender = sender.clone();
                 let response = response.clone();
                 async move {
                     assert_eq!(headers["X-API-Key"], "test-token");
                     let body = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).unwrap() };
+                    if response.get("activationStatus").is_some() {
+                        assert!(query.is_empty());
+                        assert_eq!(body["serviceId"], SERVICE);
+                        assert_eq!(body["expectedUserId"], expected_user);
+                    } else {
+                        assert_eq!(query.get("serviceId").map(String::as_str), Some(SERVICE));
+                    }
                     sender.send((method.to_string(), body)).unwrap();
-                    Json(response)
+                    if fail_conflict {
+                        return (axum::http::StatusCode::CONFLICT,
+                            Json(json!({"code":"CONFLICT","message":"Edge Rules changed"})));
+                    }
+                    (axum::http::StatusCode::OK, Json(response))
                 }
             }
         ));
+    let app = if suffix == "functions/publish" {
+        app.route(&format!("/v1/projects/{PROJECT}/function-activations/environments/{ENVIRONMENT}/edge-rules"), get(
+            |Query(query): Query<HashMap<String,String>>| async move {
+                assert_eq!(query.get("serviceId").map(String::as_str), Some(SERVICE));
+                Json(active_rules())
+            }
+        ))
+        .route(&format!("/v1/deployments/{DEPLOYMENT}/status"), get(
+            move || async move {
+                Json(json!({"id":DEPLOYMENT,"status":terminal,"url":"https://example.test","production":false,
+                    "error": if terminal == "failed" { Some("deployment validation failed") } else { None },
+                    "errorCode":null,"errorDetails":null,"runtimeArtifactGraphDigest":null,"runtimeArtifactGraph":null,
+                    "createdAt":"2026-09-12T00:00:00Z","readyAt":null}))
+            }
+        ))
+    } else {
+        app
+    };
     (support::api_mock::spawn(app), receiver)
+}
+
+fn available_services(include_default: bool) -> nrz_api::Service200Response {
+    let mut services = vec![nrz_api::Service200ResponseService {
+        service_id: SERVICE.parse().unwrap(),
+        ..Default::default()
+    }];
+    if include_default {
+        services.push(nrz_api::Service200ResponseService {
+            service_id: uuid::Uuid::from_u128(42),
+            is_default: true,
+            ..Default::default()
+        });
+    }
+    nrz_api::Service200Response {
+        services,
+        ..Default::default()
+    }
 }
 
 fn command(
@@ -66,24 +139,57 @@ fn command(
     subcommand: &str,
     flags: &[&str],
 ) -> std::process::Command {
+    command_in_scope(
+        project,
+        api,
+        mode,
+        subcommand,
+        "preview",
+        Some(&SERVICE.to_ascii_uppercase()),
+        flags,
+    )
+}
+
+fn command_in_scope(
+    project: &Path,
+    api: &str,
+    mode: &str,
+    subcommand: &str,
+    environment: &str,
+    service_id: Option<&str>,
+    flags: &[&str],
+) -> std::process::Command {
     let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin!("nrz"));
     command
         .current_dir(project)
         .env("NRZ_API_URL", api)
         .env("NRZ_HUMAN", "false")
         .env("NRZ_TOKEN", "test-token")
-        .args([mode, "rules", subcommand])
-        .arg(project)
-        .args(flags);
+        .args([mode, "rules", subcommand]);
+    if subcommand == "explain" {
+        command.arg("https://example.test/guide?draft=1");
+    }
+    command.arg(project).args(flags);
     if subcommand != "check" {
-        command.args(["--project-id", PROJECT, "--environment", "preview"]);
+        command.args([
+            "--project-id",
+            &PROJECT.to_ascii_uppercase(),
+            "--environment",
+            environment,
+        ]);
+        if let Some(service_id) = service_id {
+            command.args(["--service-id", service_id]);
+        }
     }
     command
 }
 
 fn active_rules() -> Value {
     serde_json::to_value(nrz_api::ActiveEdgeRulesResponse {
+        service_id: Some(SERVICE.parse().unwrap()),
+        active_known: Some(true),
         rule_set: Some(nrz_api::ActiveEdgeRulesResponseRuleSet {
+            id: USER.parse().unwrap(),
             environment_id: ENVIRONMENT.parse().unwrap(),
             version: 7,
             rules: json!([{"id":"allow-home", "position":0, "enabled":true, "condition":{}, "action":{"type":"allow"}}]),
@@ -120,7 +226,7 @@ fn check_validates_the_selected_directory_without_authentication() {
             assert_eq!(
                 stdout_json(&output),
                 json!({"path":project.path().join(FILE), "ruleCount":1,
-                "imageSourceCount":0, "rules":[{"id":"allow-home", "position":0,"action":"allow","enabled":true}]})
+                "imageSourceCount":0, "rules":[{"id":"allow-home", "position":0,"action":"allow","enabled":true}],"warnings":[]})
             );
         } else {
             assert!(output.stdout.is_empty());
@@ -131,6 +237,57 @@ fn check_validates_the_selected_directory_without_authentication() {
                     && text.contains("rules check passed"),
                 "{text}"
             );
+        }
+    }
+}
+
+#[test]
+fn invalid_rules_parameters_report_json_without_reflecting_input() {
+    let project = tempfile::tempdir().unwrap();
+    let input = "sensitive-fixture-value";
+    for (flag, args) in [
+        (
+            "--expected-user-id",
+            &["publish", "--expected-user-id", input][..],
+        ),
+        (
+            "--wait-timeout",
+            &["publish", "--wait", "--wait-timeout", "-1"][..],
+        ),
+        ("--wait-timeout", &["publish", "--wait-timeout", "10"][..]),
+        (
+            "--asn",
+            &["explain", "https://example.test/", "--asn", "0"][..],
+        ),
+        (
+            "--client-ip",
+            &["explain", "https://example.test/", "--client-ip", input][..],
+        ),
+        ("--service-id", &["status", "--service-id", input][..]),
+    ] {
+        for explicit_json in [true, false] {
+            let mut command = super::nrz();
+            command
+                .current_dir(project.path())
+                .env("NRZ_API_URL", "http://127.0.0.1:1")
+                .env("NRZ_HUMAN", "false")
+                .env("NRZ_JSON", if explicit_json { "false" } else { "1" })
+                .args(["--token", input, "rules"])
+                .args(args);
+            if explicit_json {
+                command.arg("--json");
+            }
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+            let error = stdout_json(&output);
+            assert_eq!(error["code"], "INVALID_ARGUMENT");
+            assert!(
+                error["error"].as_str().unwrap().starts_with(flag),
+                "{error}"
+            );
+            for stream in [&output.stdout, &output.stderr] {
+                assert!(!String::from_utf8_lossy(stream).contains(input));
+            }
         }
     }
 }
@@ -147,7 +304,7 @@ fn pull_creates_missing_files_and_requires_force_to_replace_existing_files() {
     assert!(received(&requests, "GET").is_null());
     assert_eq!(
         stdout_json(&output),
-        json!({"path":path,"environmentId":ENVIRONMENT,
+        json!({"path":path,"projectId":PROJECT,"environmentId":ENVIRONMENT,"serviceId":SERVICE,"userId":USER,
         "ruleCount":1,"imageSourceCount":0,"version":7,"source":"BUILD","checksum":"a".repeat(64)})
     );
     let content = std::fs::read_to_string(&path).unwrap();
@@ -251,14 +408,124 @@ fn publish_sends_authored_rules_and_force_without_other_function_mutations() {
         assert!(output.status.success(), "{output:?}");
         assert_eq!(
             received(&requests, "POST"),
-            json!({"origin":"CLI", "edgeRules":authoring(), "edgeRulesForce":force})
+            json!({"origin":"CLI", "serviceId":SERVICE, "expectedUserId":USER, "edgeRules":authoring(), "edgeRulesForce":force})
         );
         assert_eq!(
             stdout_json(&output),
-            json!({"environmentId":ENVIRONMENT,
+            json!({"environmentId":ENVIRONMENT,"serviceId":SERVICE,
             "ruleCount":1,"imageSourceCount":0,"result":response})
         );
     }
+}
+
+#[test]
+fn publish_compares_scope_uuids_and_preserves_named_selectors() {
+    const HEX_ENVIRONMENT_NAME: &str = "11111111111111111111111111111111";
+    let response = json!({
+        "projectId": PROJECT,
+        "environmentId": ENVIRONMENT.to_ascii_uppercase(),
+        "deploymentId": DEPLOYMENT,
+        "activationStatus": "QUEUED",
+        "functionCount": 0,
+        "edgeRuleSetPublished": true,
+        "warnings": [],
+    });
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    for (argument, selector) in [
+        (ENVIRONMENT.to_ascii_uppercase(), ENVIRONMENT),
+        (HEX_ENVIRONMENT_NAME.to_owned(), HEX_ENVIRONMENT_NAME),
+    ] {
+        let (api, requests) = rules_api_with_publish(
+            "functions/publish",
+            response.clone(),
+            USER,
+            "live",
+            false,
+            selector,
+        );
+        let output = command_in_scope(
+            project.path(),
+            &api,
+            "--json",
+            "publish",
+            &argument,
+            Some(&SERVICE.to_ascii_uppercase()),
+            &[],
+        )
+        .output()
+        .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(received(&requests, "POST")["edgeRules"], authoring());
+        let result = stdout_json(&output);
+        assert_eq!(result["environmentId"], ENVIRONMENT);
+        assert_eq!(result["serviceId"], SERVICE);
+        assert_eq!(result["result"]["activationStatus"], "QUEUED");
+    }
+}
+
+#[test]
+fn publish_without_a_service_selects_the_only_available_service() {
+    let response = json!({"projectId":PROJECT,"environmentId":ENVIRONMENT,
+        "deploymentId":DEPLOYMENT,"activationStatus":"QUEUED","functionCount":0,
+        "edgeRuleSetPublished":true,"warnings":[]});
+    let (api, requests) = rules_api("functions/publish", response);
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    let output = command_in_scope(
+        project.path(),
+        &api,
+        "--json",
+        "publish",
+        "preview",
+        None,
+        &[],
+    )
+    .output()
+    .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(received(&requests, "POST")["edgeRules"], authoring());
+    assert_eq!(stdout_json(&output)["serviceId"], SERVICE);
+}
+
+#[test]
+fn publish_without_a_service_does_not_fall_back_to_the_default_of_several_services() {
+    let unexpected = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = unexpected.clone();
+    let api = support::api_mock::spawn(
+        Router::new()
+            .route(
+                &format!("/v1/projects/{PROJECT}/services"),
+                get(|| async { Json(available_services(true)) }),
+            )
+            .fallback(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }
+            }),
+    );
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    let output = command_in_scope(
+        project.path(),
+        &api,
+        "--json",
+        "publish",
+        "preview",
+        None,
+        &[],
+    )
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let result = stdout_json(&output);
+    assert_eq!(result["code"], "SERVICE_SELECTION_REQUIRED");
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .contains("nrz context use")
+    );
+    assert_eq!(unexpected.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
 #[test]
@@ -295,7 +562,7 @@ fn publish_reports_local_validation_before_rejecting_authentication() {
 #[test]
 fn status_sends_valid_missing_and_invalid_local_rules_and_preserves_both_outputs() {
     for state in ["valid", "missing", "invalid"] {
-        let response = json!({"environmentId":ENVIRONMENT,"status":"diverged",
+        let response = json!({"environmentId":ENVIRONMENT,"serviceId":SERVICE,"activeKnown":true,"status":"diverged",
             "active":{"present":true,"ruleCount":2,"imageSourceCount":0,"version":7,"source":"UI",
                 "checksum":"a".repeat(64),"publishedAt":"2026-10-08T00:00:00Z"},
             "local":if state=="valid" {json!({"present":true,"invalid":false,"ruleCount":1,"imageSourceCount":0,"checksum":"b".repeat(64)})}
@@ -324,7 +591,8 @@ fn status_sends_valid_missing_and_invalid_local_rules_and_preserves_both_outputs
             );
             if mode == "--json" {
                 let result = stdout_json(&output);
-                for key in ["environmentId", "status", "active", "local"] {
+                assert_eq!(result["projectId"], PROJECT);
+                for key in ["environmentId", "serviceId", "status", "active", "local"] {
                     assert_eq!(result[key], response[key]);
                 }
                 assert_eq!(result["localFile"]["path"], json!(path));
@@ -382,5 +650,172 @@ fn status_sends_valid_missing_and_invalid_local_rules_and_preserves_both_outputs
                 }
             }
         }
+    }
+}
+
+#[test]
+fn publish_waits_for_the_queued_deployment_and_reports_the_terminal_result() {
+    let response = json!({"projectId":PROJECT,"environmentId":ENVIRONMENT,
+        "deploymentId":DEPLOYMENT,"activationStatus":"QUEUED","functionCount":0,
+        "edgeRuleSetPublished":true,"warnings":[]});
+    for terminal in ["live", "failed"] {
+        let (api, requests) = rules_api_with_publish(
+            "functions/publish",
+            response.clone(),
+            USER,
+            terminal,
+            false,
+            "preview",
+        );
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join(FILE), RULES).unwrap();
+        let output = command(
+            project.path(),
+            &api,
+            "--json",
+            "publish",
+            &["--wait", "--wait-timeout", "2"],
+        )
+        .output()
+        .unwrap();
+        assert_eq!(output.status.success(), terminal == "live", "{output:?}");
+        assert_eq!(received(&requests, "POST")["edgeRules"], authoring());
+        let result = stdout_json(&output);
+        if terminal == "live" {
+            assert_eq!(result["result"]["activationStatus"], "QUEUED");
+            assert_eq!(
+                result["activation"],
+                json!({"deploymentId":DEPLOYMENT,"status":"LIVE","url":"https://example.test"})
+            );
+        } else {
+            assert_eq!(result["code"], "DEPLOY_FAILED");
+            assert_eq!(result["details"]["deploymentId"], DEPLOYMENT);
+        }
+    }
+}
+
+#[test]
+fn force_does_not_replace_the_explicit_user_baseline() {
+    const STALE_USER: &str = "00000000-0000-0000-0000-000000000033";
+    let response = json!({"projectId":PROJECT,"environmentId":ENVIRONMENT,
+        "deploymentId":DEPLOYMENT,"activationStatus":"QUEUED","functionCount":0,
+        "edgeRuleSetPublished":true,"warnings":[]});
+    let (api, requests) = rules_api_with_publish(
+        "functions/publish",
+        response,
+        STALE_USER,
+        "live",
+        true,
+        "preview",
+    );
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    let output = command(
+        project.path(),
+        &api,
+        "--json",
+        "publish",
+        &["--force-rules", "--expected-user-id", STALE_USER],
+    )
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(received(&requests, "POST")["edgeRulesForce"], true);
+    let result = stdout_json(&output);
+    assert_eq!(result["code"], "CONFLICT");
+    assert!(
+        result["hint"]
+            .as_str()
+            .unwrap()
+            .contains("nrz rules status")
+    );
+    assert!(
+        requests.try_recv().is_err(),
+        "publish repeated after conflict"
+    );
+}
+
+#[test]
+fn effective_and_explain_expose_the_selected_service_snapshot() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    let mut snapshot = active_rules();
+    snapshot["runtimeReleaseId"] = json!(DEPLOYMENT);
+    snapshot["effectiveRuleSet"] = json!({"id":DEPLOYMENT,"version":7,"checksum":"effective",
+        "rules":[{"producer":"nextjs","rule":{"id":"adapter-rule","action":{"type":"log"}}}]});
+    let (api, requests) = rules_api("edge-rules", snapshot.clone());
+    let output = command(project.path(), &api, "--json", "status", &["--effective"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(received(&requests, "GET").is_null());
+    let result = stdout_json(&output);
+    assert_eq!(result["projectId"], PROJECT);
+    assert_eq!(result["environmentId"], ENVIRONMENT);
+    assert_eq!(result["serviceId"], SERVICE);
+    assert_eq!(result["runtimeReleaseId"], DEPLOYMENT);
+    assert_eq!(result["effectiveRuleSet"], snapshot["effectiveRuleSet"]);
+
+    let explanation = json!({"serviceId":SERVICE,"runtimeReleaseId":DEPLOYMENT,"deploymentId":DEPLOYMENT,
+        "explanation":{"steps":[{"id":"adapter-rule","producer":"nextjs","action":"redirect","outcome":"stop"}],
+        "unresolved":["domain","static_file"],"status":301,"location":"/docs"}});
+    let (api, requests) = rules_api("edge-rules/explain", explanation.clone());
+    for flags in [
+        &[][..],
+        &[
+            "--local",
+            "--method",
+            "head",
+            "--header",
+            "Accept: text/html",
+            "--country",
+            "ru",
+            "--asn",
+            "64512",
+            "--client-ip",
+            "192.0.2.1",
+        ][..],
+    ] {
+        let output = command(project.path(), &api, "--json", "explain", flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let mut scoped_explanation = explanation.clone();
+        scoped_explanation["projectId"] = json!(PROJECT);
+        scoped_explanation["environmentId"] = json!(ENVIRONMENT);
+        assert_eq!(stdout_json(&output), scoped_explanation);
+        let body = received(&requests, "POST");
+        if flags.is_empty() {
+            assert_eq!(body, json!({"url":"https://example.test/guide?draft=1"}));
+        } else {
+            assert_eq!(
+                body,
+                json!({"url":"https://example.test/guide?draft=1",
+                "method":"HEAD","edgeRules":authoring(),"headers":{"accept":"text/html"},
+                "country":"RU","asn":64512,"clientIp":"192.0.2.1"})
+            );
+        }
+    }
+}
+
+#[test]
+fn pull_requires_a_confirmed_service_and_serving_snapshot_before_writing() {
+    for (service, known, code) in [
+        (Value::Null, true, "EDGE_RULES_SCOPE_UNCONFIRMED"),
+        (json!(PROJECT), true, "EDGE_RULES_SCOPE_UNCONFIRMED"),
+        (json!(SERVICE), false, "EDGE_RULES_SNAPSHOT_UNAVAILABLE"),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let mut snapshot = active_rules();
+        snapshot["serviceId"] = service;
+        snapshot["activeKnown"] = json!(known);
+        let (api, requests) = rules_api("edge-rules", snapshot);
+        let output = command(project.path(), &api, "--json", "pull", &[])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(stdout_json(&output)["code"], code);
+        assert!(received(&requests, "GET").is_null());
+        assert!(!project.path().join(FILE).exists());
     }
 }

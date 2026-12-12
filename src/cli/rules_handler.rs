@@ -1,16 +1,22 @@
 use std::io::{BufRead, IsTerminal, Write};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::api::ApiClient;
-use crate::cli::rules::{RulesArgs, RulesCheckArgs, RulesCommand, RulesPublishArgs};
+use crate::cli::rules::{RulesArgs, RulesCheckArgs, RulesCommand, RulesPublishArgs, RulesScope};
+use crate::errors::CliError;
 use crate::execution_context;
 use crate::functions;
 use crate::output;
 use nrz::config::ProjectConfig;
+
+#[path = "rules_explain.rs"]
+mod explain;
 
 const RULES_FILENAME: &str = "onreza.rules.toml";
 const EDGE_RULE_SET_SCHEMA_VERSION: &str = "EDGE_RULE_SET_V1";
@@ -26,29 +32,20 @@ pub async fn run(
         RulesCommand::Check(args) => check(args, json),
         RulesCommand::Publish(args) => publish(args, json, token, workspace, config).await,
         RulesCommand::Pull(args) => {
-            let (project_dir, ctx) = prepare_remote_context(
-                &args.dir,
-                token,
-                workspace,
-                config,
-                args.project_id.as_deref(),
-                args.environment.as_deref(),
-            )
-            .await?;
+            let (project_dir, ctx) =
+                prepare_remote_context(&args.dir, token, workspace, config, &args.scope).await?;
             pull(args.force, json, &project_dir, ctx).await
         }
         RulesCommand::Status(args) => {
-            let (project_dir, ctx) = prepare_remote_context(
-                &args.dir,
-                token,
-                workspace,
-                config,
-                args.project_id.as_deref(),
-                args.environment.as_deref(),
-            )
-            .await?;
-            status(json, &project_dir, &ctx).await
+            let (project_dir, ctx) =
+                prepare_remote_context(&args.dir, token, workspace, config, &args.scope).await?;
+            if args.effective {
+                effective_status(json, &ctx).await
+            } else {
+                status(json, &project_dir, &ctx).await
+            }
         }
+        RulesCommand::Explain(args) => explain::run(args, json, token, workspace, config).await,
     }
 }
 
@@ -83,7 +80,7 @@ async fn pull(
     project_dir: &Path,
     ctx: RemoteContext,
 ) -> anyhow::Result<()> {
-    let active = get_active_rule_set(&ctx.client, &ctx.project_id, &ctx.environment_id).await?;
+    let active = get_active_rule_set(&ctx).await?;
     let authoring = active_rule_set_to_authoring_value(&active)?;
     let content = edge_rule_set_authoring_to_toml(&authoring)?;
     let path = project_dir.join(RULES_FILENAME);
@@ -101,7 +98,10 @@ async fn pull(
         .map_or(0, Vec::len);
     let output = RulesPullOutput {
         path: path.display().to_string(),
+        project_id: ctx.project_id,
         environment_id: ctx.environment_id,
+        service_id: ctx.service_id,
+        user_id: active.id,
         rule_count,
         image_source_count,
         version: active.version,
@@ -131,6 +131,21 @@ async fn publish(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
+    let expected_user_id = args
+        .expected_user_id
+        .as_deref()
+        .map(parse_expected_user_id)
+        .transpose()?;
+    let wait_timeout = match args.wait_timeout.as_deref() {
+        Some(value) => {
+            let timeout = parse_positive_u32(value, "--wait-timeout")?;
+            if !args.wait {
+                return Err(invalid_argument("--wait-timeout", "requires --wait"));
+            }
+            timeout
+        }
+        None => 1800,
+    };
     let project_dir = canonical_project_dir(&args.dir)?;
     let edge_rules = functions::load_edge_rules(&project_dir)?.ok_or_else(|| {
         output::coded_error(
@@ -140,36 +155,42 @@ async fn publish(
     })?;
     let rule_count = functions::edge_rule_count(&edge_rules);
     let image_source_count = functions::edge_image_source_count(&edge_rules);
-    let ctx = remote_context(
-        token,
-        workspace,
-        config,
-        &project_dir,
-        args.project_id.as_deref(),
-        args.environment.as_deref(),
-    )
-    .await?;
+    let ctx = remote_context(token, workspace, config, &project_dir, &args.scope).await?;
+    let edge_rules = serde_json::from_value(edge_rules)
+        .context("Edge Rules do not match the server contract")?;
+    let snapshot = get_snapshot(&ctx).await?;
+    require_observed_snapshot(snapshot.active_known, ctx.service_id)?;
+    let observed_user_id = snapshot.rule_set.as_ref().map(|rules| rules.id.to_string());
+    let expected_user_id = expected_user_id
+        .unwrap_or_else(|| observed_user_id.unwrap_or_else(|| "absent".to_string()));
     let body = nrz_api::PublishRequestBody {
         origin: nrz_api::PublishRequestBodyOrigin::Cli,
+        service_id: Some(ctx.service_id),
+        expected_user_id: Some(expected_user_id),
         functions: None,
-        edge_rules: Some(
-            serde_json::from_value(edge_rules)
-                .context("Edge Rules do not match the server contract")?,
-        ),
+        edge_rules,
         edge_rules_force: Some(args.force_rules),
         generated_edge_rule_sets: None,
     };
     let response = match ctx
         .client
-        .publish_edge_rules(&ctx.project_id, &ctx.environment_id, body)
+        .publish_edge_rules(ctx.project_id, ctx.environment_id, body)
         .await
     {
         Ok(response) => response,
         Err(error) => return Err(map_publish_error(error, json)),
     };
+    let response_project = response
+        .project_id
+        .parse::<uuid::Uuid>()
+        .context("invalid Project ID in Edge Rules publication response")?;
+    let response_environment = response
+        .environment_id
+        .parse::<uuid::Uuid>()
+        .context("invalid Environment ID in Edge Rules publication response")?;
     anyhow::ensure!(
-        response.project_id == ctx.project_id && response.environment_id == ctx.environment_id,
-        "Edge Rules publication response belongs to another environment"
+        response_project == ctx.project_id && response_environment == ctx.environment_id,
+        "Edge Rules publication response belongs to another Project or Environment"
     );
     let deployment_id = response.deployment_id;
     anyhow::ensure!(
@@ -179,27 +200,83 @@ async fn publish(
     let queued_message = format!(
         "queued Edge Rules deployment {deployment_id} ({rule_count} rule(s), {image_source_count} image source(s))"
     );
+    let activation = if args.wait {
+        if !json {
+            output::success(false, &queued_message, output::Phase::Rules);
+        }
+        let status = crate::deploy::wait_for_deployment(
+            &ctx.client,
+            &deployment_id.to_string(),
+            Duration::from_secs(wait_timeout.into()),
+            |_| {},
+        )
+        .await?;
+        Some(RulesActivationOutput {
+            deployment_id: status.id,
+            status: "LIVE",
+            url: status.url,
+        })
+    } else {
+        None
+    };
     let response = serde_json::to_value(response)?;
 
     if json {
         output::json_output(&RulesPublishOutput {
             environment_id: ctx.environment_id,
+            service_id: ctx.service_id,
             rule_count,
             image_source_count,
             result: response,
+            activation,
         });
+    } else if let Some(active) = activation {
+        let url = active
+            .url
+            .map(|url| format!(" at {}", output::terminal_line(&url)))
+            .unwrap_or_default();
+        output::success(
+            false,
+            format!("Edge Rules deployment {deployment_id} is live{url}"),
+            output::Phase::Rules,
+        );
     } else {
         output::success(false, queued_message, output::Phase::Rules);
     }
     Ok(())
 }
 
+fn invalid_argument(flag: &str, message: &str) -> anyhow::Error {
+    output::coded_error("INVALID_ARGUMENT", format!("{flag}: {message}"))
+}
+
+fn parse_positive_u32(value: &str, flag: &str) -> anyhow::Result<u32> {
+    value
+        .parse::<NonZeroU32>()
+        .map(NonZeroU32::get)
+        .map_err(|_| invalid_argument(flag, "expected an integer between 1 and 4294967295"))
+}
+
+fn parse_expected_user_id(value: &str) -> anyhow::Result<String> {
+    if value == "absent" {
+        return Ok(value.to_string());
+    }
+    value
+        .parse::<uuid::Uuid>()
+        .map(|id| id.to_string())
+        .map_err(|_| {
+            invalid_argument(
+                "--expected-user-id",
+                "expected a USER contribution UUID or 'absent'",
+            )
+        })
+}
+
 async fn status(json: bool, project_dir: &Path, ctx: &RemoteContext) -> anyhow::Result<()> {
     let local = load_local_rules_for_status(project_dir);
     let request = build_edge_rules_status_request(local.edge_rules, local.local_invalid)?;
-    let response =
-        get_edge_rules_status(&ctx.client, &ctx.project_id, &ctx.environment_id, request).await?;
-    let output = RulesStatusOutput::from_contract(response, local.file)?;
+    let response = get_edge_rules_status(ctx, request).await?;
+    let output = RulesStatusOutput::from_contract(response, ctx.project_id, local.file)?;
 
     if json {
         output::json_output(&output);
@@ -209,10 +286,59 @@ async fn status(json: bool, project_dir: &Path, ctx: &RemoteContext) -> anyhow::
     Ok(())
 }
 
+async fn effective_status(json: bool, ctx: &RemoteContext) -> anyhow::Result<()> {
+    let snapshot = get_snapshot(ctx).await?;
+    if json {
+        let mut output = serde_json::to_value(snapshot)?;
+        output["projectId"] = json!(ctx.project_id);
+        output["environmentId"] = json!(ctx.environment_id);
+        output::json_output(&output);
+    } else {
+        eprintln!(
+            "  Service {} · Environment {}",
+            ctx.service_id, ctx.environment_id
+        );
+        if snapshot.active_known != Some(true) {
+            eprintln!("  The serving release is unknown.");
+            return Ok(());
+        }
+        if let Some(release) = snapshot.runtime_release_id.flatten() {
+            eprintln!("  Runtime release {release}");
+        }
+        if let Some(deployment) = snapshot.deployment_id.flatten() {
+            eprintln!("  Deployment {deployment}");
+        }
+        if let Some(user) = snapshot.rule_set {
+            eprintln!("  USER {} ({})", user.id, user.source);
+        }
+        if let Some(effective) = snapshot.effective_rule_set.flatten() {
+            eprintln!(
+                "  Ordered rules (sha256 {})",
+                output::terminal_line(&effective.checksum)
+            );
+            for (position, item) in effective.rules.iter().enumerate() {
+                let id = item.rule["id"].as_str().unwrap_or("<unknown>");
+                let action = item.rule["action"]["type"].as_str().unwrap_or("<unknown>");
+                eprintln!(
+                    "    {}. {} · {} · {}",
+                    position + 1,
+                    output::terminal_line(&item.producer),
+                    output::terminal_line(id),
+                    output::terminal_line(action)
+                );
+            }
+        } else {
+            eprintln!("  No active ruleset.");
+        }
+    }
+    Ok(())
+}
+
 struct RemoteContext {
     client: ApiClient,
-    project_id: String,
-    environment_id: String,
+    project_id: uuid::Uuid,
+    environment_id: uuid::Uuid,
+    service_id: uuid::Uuid,
 }
 
 async fn prepare_remote_context(
@@ -220,19 +346,10 @@ async fn prepare_remote_context(
     token: Option<&str>,
     workspace: Option<&str>,
     config: &ProjectConfig,
-    project_id: Option<&str>,
-    environment: Option<&str>,
+    scope: &RulesScope,
 ) -> anyhow::Result<(PathBuf, RemoteContext)> {
     let project_dir = canonical_project_dir(dir)?;
-    let ctx = remote_context(
-        token,
-        workspace,
-        config,
-        &project_dir,
-        project_id,
-        environment,
-    )
-    .await?;
+    let ctx = remote_context(token, workspace, config, &project_dir, scope).await?;
     Ok((project_dir, ctx))
 }
 
@@ -241,23 +358,40 @@ async fn remote_context(
     workspace: Option<&str>,
     config: &ProjectConfig,
     project_dir: &Path,
-    project_id: Option<&str>,
-    environment: Option<&str>,
+    scope: &RulesScope,
 ) -> anyhow::Result<RemoteContext> {
-    let (client, project_id) = super::remote::project_client(token, workspace, project_id, config)?;
-    let environment_id = execution_context::resolve_for_mutation(
+    if scope
+        .service_id
+        .as_deref()
+        .is_some_and(|id| id.parse::<uuid::Uuid>().is_err())
+    {
+        return Err(invalid_argument("--service-id", "expected a Service UUID"));
+    }
+    let (client, project_id) =
+        super::remote::project_client(token, workspace, scope.project_id.as_deref(), config)?;
+    let project_id = project_id
+        .parse::<uuid::Uuid>()
+        .context("invalid Project ID")?;
+    let context = execution_context::resolve_for_selected_service(
         &client,
-        &project_id,
+        &project_id.to_string(),
         project_dir,
-        environment,
-        None,
+        scope.environment.as_deref(),
+        scope.service_id.as_deref(),
     )
-    .await?
-    .environment_id;
+    .await?;
+    let service_id = context
+        .service_id
+        .parse()
+        .context("invalid resolved Service ID")?;
     Ok(RemoteContext {
         client,
         project_id,
-        environment_id,
+        environment_id: context
+            .environment_id
+            .parse()
+            .context("invalid resolved Environment ID")?,
+        service_id,
     })
 }
 
@@ -265,6 +399,14 @@ pub(crate) fn map_publish_error(error: anyhow::Error, json: bool) -> anyhow::Err
     let Some(api_error) = error.downcast_ref::<crate::api::StructuredApiError>() else {
         return error.context("failed to publish Edge Rules");
     };
+    if api_error.code == "CONFLICT" {
+        return CliError::new(&api_error.code, &api_error.message)
+            .phase(output::Phase::Rules)
+            .details(api_error.details.clone().unwrap_or(Value::Null))
+            .hint("Read the current state with nrz rules status and reconcile it with your changes before retrying.")
+            .with_source(error)
+            .into_anyhow();
+    }
     if api_error.code != "EDGE_RULES_DIVERGED" {
         return error.context("failed to publish Edge Rules");
     }
@@ -289,29 +431,68 @@ fn format_edge_rules_diverged_failure(error: &crate::api::StructuredApiError) ->
         .and_then(Value::as_str)
         .unwrap_or(error.message.as_str());
     format!(
-        "Edge Rules diverged: {message}. Run `nrz rules pull` to import dashboard-authored rules, or rerun `nrz rules publish --force-rules` to replace them."
+        "Edge Rules diverged: {message}. Run `nrz rules pull` to import dashboard-authored rules. Use `nrz rules publish --force-rules` only if you intend to take ownership after reviewing the active rules."
     )
 }
 
-async fn get_active_rule_set(
-    client: &ApiClient,
-    project_id: &str,
-    environment_id: &str,
-) -> anyhow::Result<ActiveEdgeRuleSet> {
-    let response = client
-        .active_edge_rules(project_id, environment_id)
+async fn get_snapshot(ctx: &RemoteContext) -> anyhow::Result<nrz_api::ActiveEdgeRulesResponse> {
+    let response = ctx
+        .client
+        .active_edge_rules(ctx.project_id, ctx.environment_id, ctx.service_id)
         .await
         .context("failed to fetch active Edge Rules")?;
+    verify_response_service(response.service_id, ctx.service_id)?;
+    if let Some(rule_set) = &response.rule_set {
+        anyhow::ensure!(
+            rule_set.environment_id == ctx.environment_id,
+            "Edge Rules response belongs to another Environment",
+        );
+    }
+    Ok(response)
+}
+
+fn verify_response_service(
+    service: Option<uuid::Uuid>,
+    expected: uuid::Uuid,
+) -> anyhow::Result<()> {
+    if service != Some(expected) {
+        return Err(CliError::new(
+            "EDGE_RULES_SCOPE_UNCONFIRMED",
+            format!("Edge Rules response did not confirm the requested Service {expected}"),
+        )
+        .phase(output::Phase::Rules)
+        .details(json!({ "serviceId": expected, "observedServiceId": service }))
+        .into_anyhow());
+    }
+    Ok(())
+}
+
+fn require_observed_snapshot(
+    active_known: Option<bool>,
+    service: uuid::Uuid,
+) -> anyhow::Result<()> {
+    if active_known != Some(true) {
+        return Err(CliError::new(
+            "EDGE_RULES_SNAPSHOT_UNAVAILABLE",
+            format!("The serving Edge Rules snapshot is unknown for Service {service}"),
+        )
+        .phase(output::Phase::Rules)
+        .details(json!({ "serviceId": service }))
+        .hint("Read the serving state with nrz rules status before retrying.")
+        .into_anyhow());
+    }
+    Ok(())
+}
+
+async fn get_active_rule_set(ctx: &RemoteContext) -> anyhow::Result<ActiveEdgeRuleSet> {
+    let response = get_snapshot(ctx).await?;
+    require_observed_snapshot(response.active_known, ctx.service_id)?;
     let rule_set = response.rule_set.ok_or_else(|| {
         output::coded_error(
             "ONREZA_RULES_NOT_FOUND",
             "no user-authored Edge Rules found for this environment",
         )
     })?;
-    anyhow::ensure!(
-        rule_set.environment_id == environment_id.parse::<uuid::Uuid>()?,
-        "Edge Rules response belongs to another environment"
-    );
     Ok(ActiveEdgeRuleSet {
         id: rule_set.id.to_string(),
         version: rule_set.version,
@@ -325,17 +506,17 @@ async fn get_active_rule_set(
 }
 
 async fn get_edge_rules_status(
-    client: &ApiClient,
-    project_id: &str,
-    environment_id: &str,
+    ctx: &RemoteContext,
     request: nrz_api::StatusRequestBody,
 ) -> anyhow::Result<nrz_api::EdgeRulesStatusResponse> {
-    let response = client
-        .edge_rules_status(project_id, environment_id, request)
+    let response = ctx
+        .client
+        .edge_rules_status(ctx.project_id, ctx.environment_id, ctx.service_id, request)
         .await
         .context("failed to fetch Edge Rules status")?;
+    verify_response_service(response.service_id, ctx.service_id)?;
     anyhow::ensure!(
-        response.environment_id == environment_id.parse::<uuid::Uuid>()?,
+        response.environment_id == ctx.environment_id,
         "Edge Rules status response belongs to another environment"
     );
     Ok(response)
@@ -500,6 +681,15 @@ fn report_check_human(report: &functions::EdgeRulesCheckReport) {
         ),
         output::Phase::Rules,
     );
+    for warning in &report.warnings {
+        eprintln!(
+            "    {} [{}] {}: {}",
+            warning.code,
+            output::terminal_line(&warning.rule_id),
+            output::terminal_line(&warning.field),
+            output::terminal_line(&warning.message),
+        );
+    }
     for rule in &report.rules {
         eprintln!(
             "    {:<24} {:<14} {}",
@@ -566,6 +756,10 @@ pub(crate) fn edge_rule_set_authoring_to_toml(value: &Value) -> anyhow::Result<S
     }
     if let Some(source) = object.get("source") {
         write_assignment(&mut out, "source", source)?;
+    }
+
+    if rules.is_empty() {
+        out.push_str("rules = []\n");
     }
 
     if let Some(image_sources) = object.get("imageSources").and_then(Value::as_array) {
@@ -763,7 +957,6 @@ fn load_local_rules_for_status(project_dir: &Path) -> LocalRulesForStatus {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ActiveEdgeRuleSet {
-    #[allow(dead_code)]
     pub(crate) id: String,
     pub(crate) version: i64,
     pub(crate) schema_version: Option<String>,
@@ -778,7 +971,10 @@ pub(crate) struct ActiveEdgeRuleSet {
 #[serde(rename_all = "camelCase")]
 struct RulesPullOutput {
     path: String,
-    environment_id: String,
+    project_id: uuid::Uuid,
+    environment_id: uuid::Uuid,
+    service_id: uuid::Uuid,
+    user_id: String,
     rule_count: usize,
     image_source_count: usize,
     version: i64,
@@ -789,16 +985,32 @@ struct RulesPullOutput {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RulesPublishOutput {
-    environment_id: String,
+    environment_id: uuid::Uuid,
+    service_id: uuid::Uuid,
     rule_count: usize,
     image_source_count: usize,
     result: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activation: Option<RulesActivationOutput>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RulesActivationOutput {
+    deployment_id: String,
+    status: &'static str,
+    url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RulesStatusOutput {
-    environment_id: String,
+    project_id: uuid::Uuid,
+    environment_id: uuid::Uuid,
+    service_id: uuid::Uuid,
+    active_known: bool,
+    runtime_release_id: Option<uuid::Uuid>,
+    deployment_id: Option<uuid::Uuid>,
     status: String,
     active: Value,
     local: Value,
@@ -808,10 +1020,20 @@ struct RulesStatusOutput {
 impl RulesStatusOutput {
     fn from_contract(
         response: nrz_api::EdgeRulesStatusResponse,
+        project_id: uuid::Uuid,
         local_file: LocalRulesFileStatus,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            environment_id: response.environment_id.to_string(),
+            project_id,
+            environment_id: response.environment_id,
+            service_id: response
+                .service_id
+                .context("missing requested Service ID")?,
+            active_known: response
+                .active_known
+                .context("missing serving observation state")?,
+            runtime_release_id: response.runtime_release_id.flatten(),
+            deployment_id: response.deployment_id.flatten(),
             status: response.status.to_string(),
             active: serde_json::to_value(response.active)
                 .context("failed to serialize Edge Rules active status")?,
@@ -852,10 +1074,17 @@ impl LocalRulesFileStatus {
 }
 
 fn report_status_human(output: &RulesStatusOutput) {
-    eprintln!(
-        "  Environment: {}",
-        output::terminal_line(&output.environment_id)
-    );
+    eprintln!("  Environment: {}", output.environment_id);
+    eprintln!("  Service: {}", output.service_id);
+    if !output.active_known {
+        eprintln!("  The serving release is unknown.");
+    }
+    if let Some(release) = output.runtime_release_id {
+        eprintln!("  Runtime release {release}");
+    }
+    if let Some(deployment) = output.deployment_id {
+        eprintln!("  Deployment {deployment}");
+    }
     eprintln!("  Status: {}", output::terminal_line(&output.status));
     eprintln!(
         "  Active: {}",
@@ -896,6 +1125,9 @@ fn format_status_side(value: &Value, active: bool) -> String {
         parts.push(format!("{image_source_count} image source(s)"));
     }
     if active {
+        if let Some(id) = value.get("id").and_then(Value::as_str) {
+            parts.push(format!("USER {id}"));
+        }
         if let Some(version) = value.get("version").and_then(Value::as_i64) {
             parts.push(format!("v{version}"));
         }

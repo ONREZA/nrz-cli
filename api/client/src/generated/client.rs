@@ -1144,7 +1144,7 @@ impl PlatformClient {
             .push("environments")
             .push(&request.path.environment_id.to_string())
             .push("edge-rules");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(
             GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest::parse_response(
                     response,
@@ -1171,7 +1171,13 @@ impl PlatformClient {
             .push(&request.path.environment_id.to_string())
             .push("edge-rules")
             .push("status");
-        let response = self.client.post(url).json(&request.body).send().await?;
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
         Ok(
             PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesStatusRequest::parse_response(
                     response,
@@ -2239,6 +2245,39 @@ impl PlatformClient {
         let response = self.client.delete(url).query(&request.query).send().await?;
         Ok(DeleteV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
     }
+    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
+    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
+        &self,
+        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
+    ) -> anyhow::Result<
+        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
+    > {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("function-activations")
+            .push("environments")
+            .push(&request.path.environment_id.to_string())
+            .push("edge-rules")
+            .push("explain");
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
+        Ok(
+            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest::parse_response(
+                    response,
+                )
+                .await?,
+        )
+    }
 }
 /// Typed operation transport without consuming response status, headers, or body.
 #[derive(Debug, Clone)]
@@ -3262,7 +3301,7 @@ impl PlatformClientRaw {
             .push("environments")
             .push(&request.path.environment_id.to_string())
             .push("edge-rules");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/status`
@@ -3282,7 +3321,13 @@ impl PlatformClientRaw {
             .push(&request.path.environment_id.to_string())
             .push("edge-rules")
             .push("status");
-        let response = self.client.post(url).json(&request.body).send().await?;
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
         Ok(response)
     }
     /// Upsert project compute config
@@ -4314,6 +4359,32 @@ impl PlatformClientRaw {
             .push(&request.path.project_id.to_string())
             .push("attachment");
         let response = self.client.delete(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
+    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
+        &self,
+        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("function-activations")
+            .push("environments")
+            .push(&request.path.environment_id.to_string())
+            .push("edge-rules")
+            .push("explain");
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
         Ok(response)
     }
 }

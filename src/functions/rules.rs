@@ -5,6 +5,9 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::rules_authoring;
+use super::rules_diagnostics::{EdgeRuleWarning, check_routing_warnings};
+use crate::errors::CliError;
+use crate::output::Phase;
 
 const RULES_FILENAME: &str = "onreza.rules.toml";
 const RATE_LIMIT_MAX_REQUESTS: u64 = 100_000;
@@ -25,14 +28,16 @@ const EXTERNAL_REWRITE_TARGET_MESSAGE: &str =
 /// validates against the `EdgeRuleSetAuthoring` contract (the authoritative trust
 /// boundary), so the CLI does not apply authoring defaults itself.
 pub fn load_edge_rules(project_dir: &Path) -> anyhow::Result<Option<Value>> {
-    Ok(read_edge_rules_value(project_dir)?.map(|(_, value)| value))
+    Ok(read_edge_rules_value(project_dir, &mut Vec::new())?.map(|(_, value)| value))
 }
 
 pub fn check_edge_rules(project_dir: &Path) -> anyhow::Result<Option<EdgeRulesCheckReport>> {
-    let Some((path, value)) = read_edge_rules_value(project_dir)? else {
+    let mut warnings = Vec::new();
+    let Some((path, value)) = read_edge_rules_value(project_dir, &mut warnings)? else {
         return Ok(None);
     };
-    Ok(Some(build_edge_rules_check_report(&path, &value)))
+    check_routing_warnings(&value, &mut warnings);
+    Ok(Some(build_edge_rules_check_report(&path, &value, warnings)))
 }
 
 pub fn edge_rule_count(value: &Value) -> usize {
@@ -56,6 +61,7 @@ pub struct EdgeRulesCheckReport {
     pub rule_count: usize,
     pub image_source_count: usize,
     pub rules: Vec<EdgeRuleCheckItem>,
+    pub warnings: Vec<EdgeRuleWarning>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,7 +73,10 @@ pub struct EdgeRuleCheckItem {
     pub enabled: bool,
 }
 
-fn read_edge_rules_value(project_dir: &Path) -> anyhow::Result<Option<(PathBuf, Value)>> {
+fn read_edge_rules_value(
+    project_dir: &Path,
+    warnings: &mut Vec<EdgeRuleWarning>,
+) -> anyhow::Result<Option<(PathBuf, Value)>> {
     let path = project_dir.join(RULES_FILENAME);
     let content = match std::fs::read_to_string(&path) {
         Ok(content) => content,
@@ -82,7 +91,7 @@ fn read_edge_rules_value(project_dir: &Path) -> anyhow::Result<Option<(PathBuf, 
 
     let raw: Value = toml::from_str(&content)
         .map_err(|error| anyhow::anyhow!("failed to parse {} as TOML: {error}", path.display()))?;
-    let value = rules_authoring::normalize_authoring_value(&raw)
+    let value = rules_authoring::normalize_authoring_value(&raw, warnings)
         .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
     validate_edge_rules_authoring_value(&path, &value)?;
     Ok(Some((path, value)))
@@ -170,12 +179,18 @@ fn validate_edge_rules_refinements(path: &Path, value: &Value) -> anyhow::Result
             ));
         }
 
+        if let Some(condition) = rule.get("condition") {
+            validate_condition_hosts(path, rule_id, condition)?;
+        }
         let Some(action) = rule.get("action").and_then(Value::as_object) else {
             continue;
         };
         let action_type = action.get("type").and_then(Value::as_str);
         if action_type == Some("rate_limit") {
             validate_rate_limit_bounds(path, rule_id, action)?;
+        }
+        if action_type == Some("deny") {
+            validate_deny_status(path, rule_id, action)?;
         }
         if action_type == Some("redirect") {
             validate_redirect_status(path, rule_id, action)?;
@@ -211,6 +226,74 @@ fn validate_edge_rules_refinements(path: &Path, value: &Value) -> anyhow::Result
     validate_pipeline_security_gate_shadowing(path, rules)?;
 
     Ok(())
+}
+
+fn validate_condition_hosts(path: &Path, rule_id: &str, condition: &Value) -> anyhow::Result<()> {
+    validate_host(path, rule_id, "condition.host", condition)?;
+    if let Some(branches) = condition["any"].as_array() {
+        for (index, branch) in branches.iter().enumerate() {
+            validate_host(
+                path,
+                rule_id,
+                &format!("condition.any[{index}].host"),
+                branch,
+            )?;
+        }
+    }
+    validate_host(path, rule_id, "condition.not.host", &condition["not"])
+}
+
+fn validate_host(path: &Path, rule_id: &str, field: &str, leaf: &Value) -> anyhow::Result<()> {
+    if leaf
+        .get("host")
+        .is_some_and(|host| host.as_str().and_then(edge_rule_hostname).is_none())
+    {
+        return Err(rule_field_error(
+            path,
+            rule_id,
+            field,
+            "must be a hostname without scheme, port, path or credentials",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn edge_rule_hostname(host: &str) -> Option<String> {
+    let host = host.trim();
+    let Ok(url::Host::Domain(host)) = url::Host::parse(host) else {
+        return None;
+    };
+    valid_dns_hostname(&host).then_some(host)
+}
+
+fn validate_deny_status(
+    path: &Path,
+    rule_id: &str,
+    action: &Map<String, Value>,
+) -> anyhow::Result<()> {
+    if action.get("statusCode").is_some_and(|status| {
+        !status
+            .as_u64()
+            .is_some_and(|code| (400..=599).contains(&code))
+    }) {
+        return Err(rule_field_error(
+            path,
+            rule_id,
+            "action.statusCode",
+            "must be an integer from 400 to 599",
+        ));
+    }
+    Ok(())
+}
+
+fn rule_field_error(path: &Path, rule_id: &str, field: &str, error: &str) -> anyhow::Error {
+    CliError::new(
+        "INVALID_EDGE_RULE",
+        format!("{} rule '{rule_id}' {field} {error}", path.display()),
+    )
+    .phase(Phase::Rules)
+    .details(serde_json::json!({ "path": path.display().to_string(), "ruleId": rule_id, "field": field }))
+    .into_anyhow()
 }
 
 fn validate_remote_image_sources(path: &Path, value: &Value) -> anyhow::Result<()> {
@@ -305,8 +388,13 @@ fn valid_remote_image_hostname(value: &str) -> bool {
     if hostname != exact {
         return false;
     }
+    valid_dns_hostname(hostname)
+}
+
+fn valid_dns_hostname(hostname: &str) -> bool {
     let labels = hostname.split('.').collect::<Vec<_>>();
-    labels.len() >= 2
+    hostname.len() <= 253
+        && labels.len() >= 2
         && labels.iter().all(|label| {
             !label.is_empty()
                 && label.len() <= 63
@@ -985,7 +1073,11 @@ fn collect_leaf_vary_dimensions(leaf: &Map<String, Value>, dimensions: &mut Vec<
     }
 }
 
-fn build_edge_rules_check_report(path: &Path, value: &Value) -> EdgeRulesCheckReport {
+fn build_edge_rules_check_report(
+    path: &Path,
+    value: &Value,
+    warnings: Vec<EdgeRuleWarning>,
+) -> EdgeRulesCheckReport {
     let normalized = edge_rules_contract_validation_value(value);
     let rules = normalized
         .get("rules")
@@ -1024,5 +1116,6 @@ fn build_edge_rules_check_report(path: &Path, value: &Value) -> EdgeRulesCheckRe
         rule_count: edge_rule_count(value),
         image_source_count: edge_image_source_count(value),
         rules,
+        warnings,
     }
 }

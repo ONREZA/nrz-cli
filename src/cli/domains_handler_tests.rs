@@ -90,3 +90,31 @@ async fn generated_domain_operations_use_project_listing_and_zone_relative_attac
     assert_eq!(attached.hostname.domain, "www.example.com");
     server.abort();
 }
+
+#[test]
+fn canonical_www_option_requires_the_matching_zone_apex() {
+    use clap::Parser;
+
+    let domain = super::domains::DomainsArgs::try_parse_from([
+        "domains",
+        "add",
+        "BÜCHER.example.",
+        "--redirect-from-www",
+    ])
+    .unwrap();
+    let super::domains::DomainsCommand::Add {
+        domain,
+        redirect_from_www,
+        ..
+    } = domain.command
+    else {
+        panic!("expected add");
+    };
+    assert!(redirect_from_www);
+    let zones = [zone(1, "xn--bcher-kva.example")];
+    let (_, label) = hostname_zone(&domain, &zones).unwrap();
+    assert!(super::domains_handler::validate_www_redirect(&label, redirect_from_www).is_ok());
+    let (_, label) = hostname_zone("sub.bücher.example", &zones).unwrap();
+    assert!(super::domains_handler::validate_www_redirect(&label, false).is_ok());
+    assert!(super::domains_handler::validate_www_redirect(&label, redirect_from_www).is_err());
+}

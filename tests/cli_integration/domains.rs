@@ -286,9 +286,29 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
     let zone = Uuid::from_u128(20);
     let environment = Uuid::from_u128(30);
     let attachment = Uuid::from_u128(40);
+    let listing_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let listed = listing_count.clone();
+    let resolved = listing_count.clone();
     let app = Router::new()
-        .route(&format!("/v1/projects/{PROJECT}/execution-context/resolve"), post(move |Json(body): Json<Value>| async move {
-            assert_eq!(body, json!({"environment":"preview","sourceRef":null,"selectionSource":"EXPLICIT"}));
+        .route(&format!("/v1/projects/{PROJECT}/services"), get(move || {
+            listed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            async move {
+                Json(nrz_api::Service200Response {
+                    services: vec![nrz_api::Service200ResponseService {
+                        service_id: Uuid::from_u128(60), ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            }
+        }))
+        .route(&format!("/v1/projects/{PROJECT}/execution-context/resolve"), post(move |Json(body): Json<Value>| {
+            let listing_count = resolved.load(std::sync::atomic::Ordering::Relaxed);
+            async move {
+                let mut expected = json!({"environment":"preview","sourceRef":null,"selectionSource":"EXPLICIT"});
+                if listing_count > 0 {
+                    expected["serviceId"] = json!(Uuid::from_u128(60));
+                }
+                assert_eq!(body, expected);
             Json(json!({"protocolVersion":"execution-context-v3","context":{
                 "workspaceId":Uuid::from_u128(10),"workspaceSlug":"team","projectId":PROJECT,
                 "productId":PROJECT,"productEnvironmentId":environment,"workspaceEnvironmentId":Uuid::from_u128(50),
@@ -296,6 +316,7 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
                 "environmentId":environment,"environmentName":"preview","environmentType":"PREVIEW",
                 "sourceRef":null,"selectionSource":"EXPLICIT"
             }}))
+            }
         }))
         .route("/v1/workspace-domains/domains", get(move || async move {
             Json(nrz_api::DomainResponse2 {
@@ -306,8 +327,10 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
         }))
         .route(&format!("/v1/workspace-domains/domains/{zone}/hostnames"), post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
             assert_eq!(headers["X-API-Key"], "test-token");
-            assert_eq!(body,json!({"name":"www","projectId":PROJECT,"environmentId":environment,"serviceId":Uuid::from_u128(60),"redirectFromWww":false}));
-            Json(json!({"hostname":{"id":attachment,"domain":"www.example.com","dnsMode":"EXTERNAL_DNS"}}))
+            let canonical = body["name"] == "@";
+            let (label, hostname) = if canonical { ("@", "example.com") } else { ("www", "www.example.com") };
+            assert_eq!(body,json!({"name":label,"projectId":PROJECT,"environmentId":environment,"serviceId":Uuid::from_u128(60),"redirectFromWww":canonical}));
+            Json(json!({"hostname":{"id":attachment,"domain":hostname,"dnsMode":"EXTERNAL_DNS","redirectFromWww":canonical}}))
         }));
     let api_url = support::api_mock::spawn(app);
     for mode in ["--json", "--human"] {
@@ -321,7 +344,7 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
         if mode == "--json" {
             assert_eq!(
                 stdout_json(&output),
-                json!({"id":attachment,"domain":"www.example.com","dnsMode":"EXTERNAL_DNS"})
+                json!({"id":attachment,"domain":"www.example.com","dnsMode":"EXTERNAL_DNS","redirectFromWww":false})
             );
             assert!(output.stderr.is_empty());
         } else {
@@ -332,4 +355,88 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
             );
         }
     }
+    assert_eq!(listing_count.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let output = domain_command(
+        &api_url,
+        &[
+            "add",
+            "EXAMPLE.COM.",
+            "--environment",
+            "preview",
+            "--redirect-from-www",
+        ],
+        "--json",
+        false,
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(listing_count.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert_eq!(
+        stdout_json(&output),
+        json!({"id":attachment,"domain":"example.com","dnsMode":"EXTERNAL_DNS","redirectFromWww":true})
+    );
+
+    let output = domain_command(
+        &api_url,
+        &[
+            "add",
+            "WWW.EXAMPLE.COM.",
+            "--environment",
+            "preview",
+            "--redirect-from-www",
+        ],
+        "--json",
+        false,
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        stdout_json(&output)["code"],
+        "DOMAIN_WWW_REDIRECT_REQUIRES_APEX"
+    );
+}
+
+#[test]
+fn domains_add_with_www_redirect_requires_a_service_when_several_are_available() {
+    let unexpected = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = unexpected.clone();
+    let api = support::api_mock::spawn(
+        Router::new()
+            .route(
+                &format!("/v1/projects/{PROJECT}/services"),
+                get(|| async {
+                    Json(nrz_api::Service200Response {
+                        services: vec![
+                            nrz_api::Service200ResponseService {
+                                service_id: Uuid::from_u128(42),
+                                is_default: true,
+                                ..Default::default()
+                            },
+                            nrz_api::Service200ResponseService {
+                                service_id: Uuid::from_u128(43),
+                                ..Default::default()
+                            },
+                        ],
+                        ..Default::default()
+                    })
+                }),
+            )
+            .fallback(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                async { axum::http::StatusCode::INTERNAL_SERVER_ERROR }
+            }),
+    );
+    let output = domain_command(
+        &api,
+        &[
+            "add",
+            "EXAMPLE.COM.",
+            "--environment",
+            "preview",
+            "--redirect-from-www",
+        ],
+        "--json",
+        false,
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout_json(&output)["code"], "SERVICE_SELECTION_REQUIRED");
+    assert_eq!(unexpected.load(std::sync::atomic::Ordering::Relaxed), 0);
 }

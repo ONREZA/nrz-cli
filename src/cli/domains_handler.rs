@@ -24,6 +24,7 @@ pub async fn run(
             domain,
             service_id,
             environment,
+            redirect_from_www,
         } => {
             add(
                 &client,
@@ -31,6 +32,7 @@ pub async fn run(
                 &domain,
                 service_id.as_deref(),
                 environment.as_deref(),
+                redirect_from_www,
                 json,
             )
             .await
@@ -94,17 +96,30 @@ async fn add(
     domain: &str,
     service_id: Option<&str>,
     environment: Option<&str>,
+    redirect_from_www: bool,
     json: bool,
 ) -> anyhow::Result<()> {
-    let context = execution_context::resolve_for_service_mutation(
-        client,
-        project_id,
-        std::path::Path::new("."),
-        environment,
-        None,
-        service_id,
-    )
-    .await?;
+    let project_dir = std::path::Path::new(".");
+    let context = if redirect_from_www {
+        execution_context::resolve_for_selected_service(
+            client,
+            project_id,
+            project_dir,
+            environment,
+            service_id,
+        )
+        .await?
+    } else {
+        execution_context::resolve_for_service_mutation(
+            client,
+            project_id,
+            project_dir,
+            environment,
+            None,
+            service_id,
+        )
+        .await?
+    };
     let env_id = context.environment_id;
 
     let zones = client
@@ -112,13 +127,14 @@ async fn add(
         .await
         .context("failed to list connected domain zones")?;
     let (zone_id, label) = hostname_zone(domain, &zones.domains)?;
+    validate_www_redirect(&label, redirect_from_www)?;
     let body = nrz_api::HostnameRequestBody {
         additional_properties: Default::default(),
         name: label,
         project_id: project_id.parse().context("invalid project ID")?,
         service_id: Some(context.service_id.parse().context("invalid Service ID")?),
         environment_id: env_id.parse().context("invalid environment ID")?,
-        redirect_from_www: Some(false),
+        redirect_from_www: Some(redirect_from_www),
         replace_record_ids: None,
     };
     let resp = client
@@ -126,18 +142,25 @@ async fn add(
         .await
         .context("failed to add domain")?;
 
+    let redirect_from_www = resp.hostname.redirect_from_www.unwrap_or(redirect_from_www);
     if json {
         output::json_output(&serde_json::json!({
             "id": resp.hostname.id,
             "domain": resp.hostname.domain,
             "dnsMode": resp.hostname.dns_mode,
+            "redirectFromWww": redirect_from_www,
         }));
     } else {
         output::success(
             false,
             format!(
-                "Added domain {}",
+                "Added domain {}{}",
                 console::style(&resp.hostname.domain).bold(),
+                if redirect_from_www {
+                    " with www redirect"
+                } else {
+                    ""
+                },
             ),
             output::Phase::Domains,
         );
@@ -263,4 +286,14 @@ pub(crate) fn hostname_zone(
         domain[..domain.len() - zone.zone_name.len() - 1].to_string()
     };
     Ok((zone.id, label))
+}
+
+pub(crate) fn validate_www_redirect(label: &str, redirect_from_www: bool) -> anyhow::Result<()> {
+    if redirect_from_www && label != "@" {
+        return Err(output::coded_error(
+            "DOMAIN_WWW_REDIRECT_REQUIRES_APEX",
+            "--redirect-from-www requires the apex hostname of a connected workspace zone",
+        ));
+    }
+    Ok(())
 }

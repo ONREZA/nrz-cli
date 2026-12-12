@@ -150,6 +150,7 @@ fn config_dir_for_command(command: &Command) -> PathBuf {
             cli::rules::RulesCommand::Pull(args) => Path::new(&args.dir).to_path_buf(),
             cli::rules::RulesCommand::Publish(args) => Path::new(&args.dir).to_path_buf(),
             cli::rules::RulesCommand::Status(args) => Path::new(&args.dir).to_path_buf(),
+            cli::rules::RulesCommand::Explain(args) => Path::new(&args.dir).to_path_buf(),
         },
         _ => std::env::current_dir().unwrap_or_default(),
     }
