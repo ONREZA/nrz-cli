@@ -1,6 +1,6 @@
 {
-  "runtimeReleaseId": "runtime-5bf016e0885b4b70c77b9c12ce84c528aa80b531",
-  "manifestUrl": "https://releases.onreza.ru/releases/runtime-5bf016e0885b4b70c77b9c12ce84c528aa80b531/manifest.json",
-  "manifestSha256": "0b0067caf17506e607410ded04d2f750a19309d71276794425b866e7a4f7fe61",
-  "signatureUrl": "https://releases.onreza.ru/releases/runtime-5bf016e0885b4b70c77b9c12ce84c528aa80b531/manifest.sig"
+  "runtimeReleaseId": "runtime-7f027f3f1fce9f874816c9867dbc401e6d449456",
+  "manifestUrl": "https://releases.onreza.ru/releases/runtime-7f027f3f1fce9f874816c9867dbc401e6d449456/manifest.json",
+  "manifestSha256": "884a413ec6289510fc35e62cdd72c34acd932e1dccb764bff55e62a2cba257d8",
+  "signatureUrl": "https://releases.onreza.ru/releases/runtime-7f027f3f1fce9f874816c9867dbc401e6d449456/manifest.sig"
 }
