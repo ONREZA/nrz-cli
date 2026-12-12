@@ -100,13 +100,69 @@ impl AdapterRouting {
                     .map(|(index, route)| ("fallback", index, route)),
             )
     }
+}
 
-    pub(super) fn has_compute_effect_for_path(&self, pathname: &str, has_middleware: bool) -> bool {
-        self.indexed_routes().any(|(bucket, index, route)| {
-            route.has_effect()
-                && route.to_edge_rule(bucket, index, has_middleware).is_none()
-                && route.may_match_path(pathname)
-        })
+// Lower each rule once for the descriptor. Reporting, publication and file
+// selection must agree on which routes still need the Next.js server.
+#[derive(Debug, Default)]
+pub(super) struct CompiledRoutes {
+    pub(super) edge: Vec<serde_json::Value>,
+    pub(super) compute: Vec<PathMatcher>,
+    pub(super) middleware: Vec<PathMatcher>,
+}
+
+impl CompiledRoutes {
+    pub(super) fn new(descriptor: &AdapterDescriptor) -> Self {
+        let mut routes = Self::default();
+        for (bucket, index, route) in descriptor.routing.indexed_routes() {
+            if !route.has_effect() {
+                continue;
+            }
+            if let Some(rule) = route.to_edge_rule(bucket, index, descriptor.has_middleware()) {
+                routes.edge.push(rule);
+            } else {
+                routes.compute.push(route.path_matcher());
+            }
+        }
+        if let Some(middleware) = &descriptor.outputs.middleware {
+            if let Some(matchers) = middleware.config["matchers"].as_array() {
+                for matcher in matchers {
+                    let pattern = matcher["sourceRegex"]
+                        .as_str()
+                        .map(normalize_next_source_regex_for_rust);
+                    routes
+                        .middleware
+                        .push(pattern.map_or(PathMatcher::Any, PathMatcher::regex));
+                }
+            }
+            if routes.middleware.is_empty() {
+                routes.middleware.push(PathMatcher::Any);
+            }
+        }
+        routes
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum PathMatcher {
+    Any,
+    Regex(Regex),
+    Exact(String),
+    Glob(String),
+}
+
+impl PathMatcher {
+    fn regex(pattern: String) -> Self {
+        Regex::new(&pattern).map_or(Self::Any, Self::Regex)
+    }
+
+    pub(super) fn matches(&self, pathname: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Regex(regex) => regex.is_match(pathname),
+            Self::Exact(path) => path == pathname,
+            Self::Glob(pattern) => edge_glob_may_match_path(pattern, pathname),
+        }
     }
 }
 
@@ -177,24 +233,17 @@ impl AdapterRoute {
             .is_some_and(|path| path == "/_next/static/{path...}")
     }
 
-    fn may_match_path(&self, pathname: &str) -> bool {
-        if let Some(source_regex) = self.source_regex.as_deref() {
-            let source_regex = normalize_next_source_regex_for_matching(source_regex);
-            return Regex::new(&source_regex).map_or(true, |regex| regex.is_match(pathname));
+    fn path_matcher(&self) -> PathMatcher {
+        if let Some(regex) = self.source_regex.as_deref() {
+            return PathMatcher::regex(normalize_next_source_regex_for_matching(regex));
         }
         let Some((condition, _)) = self.edge_rule_path_condition() else {
-            return true;
+            return PathMatcher::Any;
         };
-        let Some(condition_type) = condition.get("type").and_then(serde_json::Value::as_str) else {
-            return true;
-        };
-        let Some(pattern) = condition.get("value").and_then(serde_json::Value::as_str) else {
-            return true;
-        };
-        match condition_type {
-            "exact" => pathname == pattern,
-            "glob" => edge_glob_may_match_path(pattern, pathname),
-            _ => true,
+        match (condition["type"].as_str(), condition["value"].as_str()) {
+            (Some("exact"), Some(path)) => PathMatcher::Exact(path.to_owned()),
+            (Some("glob"), Some(path)) => PathMatcher::Glob(path.to_owned()),
+            _ => PathMatcher::Any,
         }
     }
 

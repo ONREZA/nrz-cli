@@ -611,8 +611,7 @@ fn static_prerender_mapping_keeps_only_static_html_pages() {
         "blocked_ppr_runtime"
     );
     assert!(
-        descriptor
-            .compatibility_report_line()
+        format_nextjs_adapter_report(&summary)
             .contains("ISR cache 1 candidates/0 blocked (report_only_candidates)")
     );
 }
@@ -790,10 +789,9 @@ fn static_prerender_mapping_uses_trailing_slash_canonical_pathname() {
         .static_prerender_mappings_for_static_layer(dir.path())
         .unwrap();
 
-    assert_eq!(mappings.len(), 2);
+    assert_eq!(mappings.len(), 1, "file URLs stay in Compute");
     assert_eq!(mappings[0].pathname, "/docs/");
     assert_eq!(mappings[0].target, "docs/index.html");
-    assert_eq!(mappings[1].pathname, "/docs/favicon.ico");
 }
 
 #[test]
@@ -966,11 +964,7 @@ fn compatibility_summary_reports_next_config_and_routing_metadata() {
     assert_eq!(summary["config"]["i18n"]["defaultLocale"], "en");
     assert_eq!(summary["routing"]["shouldNormalizeNextData"], true);
     assert_eq!(summary["routing"]["hasRscRouting"], true);
-    assert!(
-        descriptor
-            .compatibility_report_line()
-            .contains("Next.js adapter report: STATIC 1")
-    );
+    assert!(format_nextjs_adapter_report(&summary).contains("Next.js adapter report: STATIC 1"));
 }
 
 #[test]
@@ -1010,11 +1004,7 @@ fn compatibility_summary_reports_onreza_image_optimizer() {
         summary["config"]["images"]["loaderFile"],
         "./.onreza/cache/next-adapter/onreza-image-loader.mjs"
     );
-    assert!(
-        descriptor
-            .compatibility_report_line()
-            .contains("image optimizer onreza_optimizer")
-    );
+    assert!(format_nextjs_adapter_report(&summary).contains("image optimizer onreza_optimizer"));
 }
 
 #[test]
@@ -1264,11 +1254,7 @@ fn compatibility_summary_classifies_route_handlers_for_compute_fallback() {
         summary["platform"]["routeHandlers"]["routes"][1]["status"],
         "compute_fallback_edge_runtime"
     );
-    assert!(
-        descriptor
-            .compatibility_report_line()
-            .contains("route handlers 2 (compute_fallback)")
-    );
+    assert!(format_nextjs_adapter_report(&summary).contains("route handlers 2 (compute_fallback)"));
 }
 
 #[test]
@@ -1839,4 +1825,44 @@ async function descriptorFor(pathApi, literalBackslash = false, outside = false,
         assert_eq!(pathname, result[name]["original"].as_str().unwrap());
         assert!(outputs::pathname_to_relative_archive_path(pathname).is_err());
     }
+}
+
+#[test]
+fn static_selection_respects_hints_unknown_matchers_and_compute_rules() {
+    let descriptor: AdapterDescriptor = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "adapter": {"name": "@onreza/nrz-next-adapter"},
+        "outputs": {"middleware":{"config":{"matchers":[{"sourceRegex":"["}]}}},
+        "deploymentHints": {"middleware":{"publicFiles":{
+            "safeForStaticLayer":["/safe","/blocked","/conflict"], "requiresCompute":["/conflict"]
+        }}},
+        "routing": {"afterFiles":[{"sourceRegex":"^/blocked$","destination":"/other"}]}
+    }))
+    .unwrap();
+    assert!(descriptor.pathname_safe_for_public_layer("/safe"));
+    for path in ["/blocked", "/conflict", "/unknown"] {
+        assert!(!descriptor.pathname_safe_for_public_layer(path), "{path}");
+    }
+    assert_eq!(descriptor.edge_rule_lowering_counts().unsupported, 1);
+    assert!(descriptor.generated_edge_rules().is_none());
+}
+
+#[test]
+fn static_selection_does_not_expose_directory_indexes_as_pages() {
+    let descriptor: AdapterDescriptor = serde_json::from_value(serde_json::json!({
+        "version": 1,
+        "adapter": {"name": "@onreza/nrz-next-adapter"},
+        "outputs": {"staticFiles":[{"pathname":"/docs/index.html", "filePath":"page.html"}]}
+    }))
+    .unwrap();
+    assert!(!descriptor.pathname_safe_for_static_file_layer("/index.html"));
+    assert!(descriptor.pathname_safe_for_static_file_layer("/docs/other.html"));
+    let summary = descriptor.manifest_compatibility_summary();
+    assert_eq!(summary["platform"]["staticFiles"]["staticLayerCount"], 0);
+    assert!(
+        summary["platform"]["staticFiles"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("index.html")
+    );
 }

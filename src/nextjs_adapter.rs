@@ -2,8 +2,9 @@
 // entry points, and compatibility aggregation together. Routing and output
 // mechanics live in focused submodules so this contract remains navigable
 // without scattering its cross-domain report assembly.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::Context as _;
 use regex::Regex;
@@ -44,6 +45,8 @@ pub(crate) struct AdapterDescriptor {
     pub outputs: AdapterOutputs,
     #[serde(default)]
     pub deployment_hints: AdapterDeploymentHints,
+    #[serde(skip)]
+    routes: OnceLock<CompiledRoutes>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -100,9 +103,9 @@ pub(crate) struct AdapterMiddlewareDeploymentHints {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AdapterPathnamePartition {
     #[serde(default)]
-    pub safe_for_static_layer: Vec<String>,
+    pub safe_for_static_layer: BTreeSet<String>,
     #[serde(default)]
-    pub requires_compute: Vec<String>,
+    pub requires_compute: BTreeSet<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -168,6 +171,7 @@ pub(crate) struct RuntimeOutput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PrerenderOutput {
+    pub route_type: Option<String>,
     pub id: Option<String>,
     pub pathname: Option<String>,
     pub parent_output_id: Option<String>,
@@ -339,21 +343,19 @@ impl AdapterDescriptor {
     }
 
     pub(crate) fn pathname_safe_for_static_file_layer(&self, pathname: &str) -> bool {
-        self.pathname_safe_for_static_layer(
-            pathname,
-            &self.deployment_hints.middleware.static_files,
-        ) && !self
-            .routing
-            .has_compute_effect_for_path(pathname, self.has_middleware())
+        pathname != "index.html"
+            && !pathname.ends_with("/index.html")
+            && self.pathname_safe_for_static_layer(
+                pathname,
+                &self.deployment_hints.middleware.static_files,
+            )
     }
 
     pub(crate) fn pathname_safe_for_public_layer(&self, pathname: &str) -> bool {
         self.pathname_safe_for_static_layer(
             pathname,
             &self.deployment_hints.middleware.public_files,
-        ) && !self
-            .routing
-            .has_compute_effect_for_path(pathname, self.has_middleware())
+        )
     }
 
     fn pathname_safe_for_prerender_layer(&self, pathname: &str) -> bool {
@@ -366,8 +368,10 @@ impl AdapterDescriptor {
     }
 
     fn pathname_has_compute_routing_effect(&self, pathname: &str) -> bool {
-        self.routing
-            .has_compute_effect_for_path(pathname, self.has_middleware())
+        self.compiled_routes()
+            .compute
+            .iter()
+            .any(|rule| rule.matches(pathname))
     }
 
     fn static_prerender_pathname_safe(&self, pathname: &str) -> bool {
@@ -401,57 +405,22 @@ impl AdapterDescriptor {
         pathname: &str,
         hints: &AdapterPathnamePartition,
     ) -> bool {
-        if !self.has_middleware() {
-            return true;
-        }
-        if hints
-            .requires_compute
-            .iter()
-            .any(|candidate| candidate == pathname)
-        {
-            return false;
-        }
-        if hints
-            .safe_for_static_layer
-            .iter()
-            .any(|candidate| candidate == pathname)
-        {
-            return true;
-        }
-        !self.middleware_may_match_path(pathname)
+        let middleware_safe = !self.has_middleware()
+            || (!hints.requires_compute.contains(pathname)
+                && (hints.safe_for_static_layer.contains(pathname)
+                    || !self.middleware_may_match_path(pathname)));
+        middleware_safe && !self.pathname_has_compute_routing_effect(pathname)
+    }
+
+    fn compiled_routes(&self) -> &CompiledRoutes {
+        self.routes.get_or_init(|| CompiledRoutes::new(self))
     }
 
     pub(crate) fn middleware_may_match_path(&self, pathname: &str) -> bool {
-        let Some(middleware) = &self.outputs.middleware else {
-            return false;
-        };
-        let Some(matchers) = middleware
-            .config
-            .get("matchers")
-            .and_then(|value| value.as_array())
-        else {
-            return true;
-        };
-        if matchers.is_empty() {
-            return true;
-        }
-
-        for matcher in matchers {
-            let Some(source_regex) = matcher
-                .get("sourceRegex")
-                .and_then(serde_json::Value::as_str)
-            else {
-                return true;
-            };
-            let source_regex = normalize_next_source_regex_for_rust(source_regex);
-            let Ok(regex) = Regex::new(&source_regex) else {
-                return true;
-            };
-            if regex.is_match(pathname) {
-                return true;
-            }
-        }
-        false
+        self.compiled_routes()
+            .middleware
+            .iter()
+            .any(|rule| rule.matches(pathname))
     }
 
     pub(crate) fn compatibility_summary(&self) -> serde_json::Value {
@@ -741,10 +710,6 @@ impl AdapterDescriptor {
         })
     }
 
-    pub(crate) fn compatibility_report_line(&self) -> String {
-        format_nextjs_adapter_report(&self.compatibility_summary())
-    }
-
     fn image_config_object(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
         self.config
             .images
@@ -986,7 +951,7 @@ impl AdapterDescriptor {
     }
 
     pub(crate) fn generated_edge_rules(&self) -> Option<serde_json::Value> {
-        let rules = self.generated_edge_rule_items();
+        let rules = &self.compiled_routes().edge;
         if rules.is_empty() {
             return None;
         }
@@ -997,34 +962,11 @@ impl AdapterDescriptor {
     }
 
     pub(crate) fn edge_rule_lowering_counts(&self) -> AdapterEdgeRuleLoweringCounts {
-        let mut generated = 0usize;
-        let mut unsupported = 0usize;
-        for (bucket, index, route) in self.routing.indexed_routes() {
-            if !route.has_effect() {
-                continue;
-            }
-            if route
-                .to_edge_rule(bucket, index, self.has_middleware())
-                .is_some()
-            {
-                generated += 1;
-            } else {
-                unsupported += 1;
-            }
-        }
+        let routes = self.compiled_routes();
         AdapterEdgeRuleLoweringCounts {
-            generated,
-            unsupported,
+            generated: routes.edge.len(),
+            unsupported: routes.compute.len(),
         }
-    }
-
-    fn generated_edge_rule_items(&self) -> Vec<serde_json::Value> {
-        self.routing
-            .indexed_routes()
-            .filter_map(|(bucket, index, route)| {
-                route.to_edge_rule(bucket, index, self.has_middleware())
-            })
-            .collect()
     }
 }
 
@@ -1036,6 +978,9 @@ fn static_files_status_reason(
 ) -> serde_json::Value {
     if safe_static_files == total_static_files && !middleware {
         return serde_json::Value::Null;
+    }
+    if !middleware && !routing_guarded {
+        return "index.html may also match a parent URL on Edge".into();
     }
     if routing_guarded && middleware {
         return serde_json::Value::String(

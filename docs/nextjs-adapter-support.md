@@ -26,7 +26,7 @@ Adapter implementation and conformance fixtures are included in this repository:
 | Standalone Node server | Compute | Supported | This remains the correctness fallback for framework runtime behavior. |
 | Static export | Generic STATIC deployment | Supported | Next.js 16.2.10 emits an adapter descriptor for `output: 'export'`, but no standalone server; `nrz` therefore follows the generic static build path and does not publish adapter Compute compatibility metadata. |
 | `.next/static` files | STATIC + Compute fallthrough | Supported | With middleware/proxy, only matcher-disjoint assets are split into STATIC. |
-| `public/` assets | STATIC + Compute fallthrough | Supported | With middleware/proxy, only matcher-disjoint assets are split into STATIC. |
+| `public/` assets | STATIC + Compute fallthrough | Supported | The entire directory stays in Compute if middleware or a Compute-only routing rule can affect any public file. |
 | Fully static prerenders | STATIC + Compute fallthrough | Supported | Requires static HTML fallback, `initialRevalidate=false`, safe pathname, no matching middleware, and no exact Next redirect on the same pathname. Exact redirect conflicts stay in Compute to preserve Next routing semantics. |
 | ISR prerenders | Compute fallback, report-only cache candidate classification | Classification supported | `compatibility.platform.nextCache` reports edge-cache candidates and blockers. Regeneration, cache key, bypass, and revalidation ownership are not implemented on ONREZA cache primitives yet. |
 | PPR prerenders | Compute fallback, classified | Classification supported | Resume/rendering, partial shell upgrade, and PPR cache semantics stay in the Next.js Compute runtime. |
@@ -34,13 +34,43 @@ Adapter implementation and conformance fixtures are included in this repository:
 | `trailingSlash` | Edge Rules + Compute fallback | Supported | Canonical redirect rules are generated. Static prerenders that would shadow an exact slash redirect are kept in Compute. |
 | `i18n` | Pages Router + STATIC/Compute routing | Supported | Build-validated with locale prerenders and `pages/api` fallback on Next.js 16.2.10; the last stage runtime smoke used 16.2.9. |
 | Image optimizer | ONREZA image optimizer or Compute fallback | Partial native support | For Next.js Adapter API builds with default image config, the adapter installs a generated custom loader that emits `/_onreza/image?...` URLs. Representable HTTPS `images.remotePatterns` with exact default port (`port: ""`, including `URL` objects) are published as GENERATED Edge Rules `imageSources`; omitted `search` allows any query while an explicit value matches exactly. Deprecated `images.domains` cannot restrict protocol/port/path, so mapping it to HTTPS:443 would silently narrow behavior and remains on Compute. Custom loaders/paths, `unoptimized`, non-HTTPS or non-representable remote patterns, custom `localPatterns`, non-WebP format negotiation, SVG/local-IP policy overrides, cache/fetch/response policy overrides, and `assetPrefix` stay on the Next Compute fallback or user-configured path. |
-| Metadata routes | STATIC public copy + Compute fallback | Supported | Static App Router metadata `.body` outputs such as `robots.txt` and `sitemap.xml` are copied into `public/`; dynamic metadata routes stay in Compute. |
+| Metadata routes | STATIC + Compute fallback | Supported | Static metadata such as `robots.txt` and `sitemap.xml` can come from adapter `staticFiles` or the standalone public directory. Next.js handles dynamic metadata in Compute. |
 | Redirects, rewrites, headers | Edge Rules + Compute fallback | Phase-safe native subset | Lowers equivalent `beforeMiddleware` redirects/headers, `beforeFiles` rules only without middleware using `ifNoFile=false`, and immutable Next static cache headers. `afterFiles`, `dynamicRoutes`, `fallback`, invalid targets, generic regex, and unsupported conditions remain in Compute; affected STATIC outputs are withheld so they cannot shadow framework routing. |
 | Generated adapter Edge Rules | Server-owned Edge Rule contributions | Supported in deploy contract | Adapter rules are published as a generated contribution keyed by producer; they are not merged into `onreza.rules.toml`. |
 | Middleware/proxy | Compute fallback | Classified | Matchers are used for safe STATIC splitting, but arbitrary middleware code is not lowered into Edge Rules or Functions. |
 | `pages/api` handlers | Compute fallback, classified | Classification supported | Next emits framework artifacts with traced assets/runtime protocol; ONREZA Functions v1 only accepts self-contained source files. |
 | `app` route handlers | Compute fallback, classified | Classification supported | Same limitation as `pages/api`; edge-runtime handlers are additionally blocked by edge bundle semantics. |
 | Next edge runtime outputs | Compute fallback | Classified | Edge runtime outputs are framework bundles/chunks, not ONREZA Functions v1 source files. |
+
+## Standalone assets
+
+Next.js tracing may include only part of `public/` or `.next/static/`.
+Legacy and adapter packaging add missing files beside the selected `server.js`,
+including nested applications. Existing build entries win file and directory
+conflicts. The project can link `public/` to a shared directory inside the
+workspace outside the standalone bundle. The CLI skips nested source symlinks.
+Run a clean Next.js build to pick up replacements or deletions.
+
+App Route `.body` files belong to the Next.js response cache. Copying them
+to `public/` loses status, headers and revalidation. Next.js serves these
+responses in Compute. The adapter can explicitly list static metadata in
+`staticFiles`.
+
+Generated STATIC routes accept GET and HEAD. Other methods reach Next.js.
+Both paths leave `public/` in Compute when Next uses a `basePath` or any
+directory contains an `index.html`. Edge mounts this layer at `/` and can serve
+a directory index at its parent URL, shadowing a Next.js route. The adapter
+excludes such indexes from `staticFiles` and checks the merged public files
+against middleware and routing rules. The prerender layer only matches paths
+without dots or percent escapes. This keeps explicit requests for files such
+as `/docs/index.html` out of the prerender for `/docs`.
+If `_static/` or `_prerender/`
+contains files outside the current descriptor mappings, the affected layer
+stays in Compute until a clean build.
+
+Legacy packaging also adds missing chunks under `_static/_next/static/`.
+Without per-file classification, a base path, middleware, custom redirects,
+headers or before-files rewrites keep both legacy asset directories in Compute.
 
 ## Image Sources
 

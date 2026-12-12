@@ -99,6 +99,15 @@ fn run_nrz_build_json(project: &Path) -> serde_json::Value {
 }
 
 fn request_standalone_server(server_dir: &Path, request_path: &str) -> String {
+    let response = standalone_response(server_dir, request_path);
+    assert!(
+        response.starts_with("HTTP/1.1 200 "),
+        "{request_path}: {response}"
+    );
+    response
+}
+
+fn standalone_response(server_dir: &Path, request_path: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
@@ -129,8 +138,7 @@ fn request_standalone_server(server_dir: &Path, request_path: &str) -> String {
             )
             .unwrap();
             let mut received = String::new();
-            if stream.read_to_string(&mut received).is_ok() && received.starts_with("HTTP/1.1 200")
-            {
+            if stream.read_to_string(&mut received).is_ok() && received.starts_with("HTTP/1.1 ") {
                 response = Some(received);
                 break;
             }
@@ -213,29 +221,6 @@ fn has_route_with_source(routes: &serde_json::Value, bucket: &str, source: &str)
                 route.get("source").and_then(serde_json::Value::as_str) == Some(source)
             })
         })
-}
-
-fn contains_file_named(root: &Path, name: &str) -> bool {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                stack.push(path);
-            } else if file_type.is_file()
-                && path.file_name().and_then(|value| value.to_str()) == Some(name)
-            {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 #[test]
@@ -503,28 +488,25 @@ export const config = {
                 .as_str()
                 .is_some_and(|pathname| pathname.starts_with("/docs/_next/static/"))))
     );
+    let home = descriptor["outputs"]["prerenders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|output| output["pathname"] == "/docs")
+        .expect("home prerender");
+    let html = fs::read_to_string(
+        project
+            .path()
+            .join(home["fallback"]["filePath"].as_str().unwrap()),
+    )
+    .unwrap();
+    assert!(html.contains("/_onreza/image?url=%2Fdocs%2Fpixel.png&amp;source=route"));
     assert!(
-        descriptor["outputs"]["prerenders"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|output| output["pathname"] == "/docs"))
+        html.contains(
+            "/_onreza/image?url=%2Fdocs%2Fapi%2Fimage%3Fvariant%3Dfixture&amp;source=route"
+        )
     );
-    assert!(
-        fs::read_to_string(project.path().join(".next/server/app/index.html"))
-            .unwrap()
-            .contains("/_onreza/image?url=%2Fdocs%2Fpixel.png&amp;source=route")
-    );
-    assert!(
-        fs::read_to_string(project.path().join(".next/server/app/index.html"))
-            .unwrap()
-            .contains(
-                "/_onreza/image?url=%2Fdocs%2Fapi%2Fimage%3Fvariant%3Dfixture&amp;source=route"
-            )
-    );
-    assert!(
-        fs::read_to_string(project.path().join(".next/server/app/index.html"))
-            .unwrap()
-            .contains("url=https%3A%2F%2Fcdn.example.com%2Ftenants%2Facme%2Fhero.png")
-    );
+    assert!(html.contains("url=https%3A%2F%2Fcdn.example.com%2Ftenants%2Facme%2Fhero.png"));
 
     let output = run_nrz_build_json(project.path());
     assert_eq!(output["compatibility"]["config"]["basePath"], "/docs");
@@ -563,14 +545,18 @@ export const config = {
         }))
         .unwrap()
     );
-    assert!(contains_file_named(
-        &project.path().join(".next/standalone"),
-        "robots.txt"
-    ));
-    assert!(contains_file_named(
-        &project.path().join(".next/standalone"),
-        "sitemap.xml"
-    ));
+    let server = project.path().join(".next/standalone");
+    assert!(
+        output["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|layer| layer["directory"] != "public")
+    );
+    assert!(request_standalone_server(&server, "/docs/robots.txt").contains("User-Agent: *"));
+    assert!(
+        request_standalone_server(&server, "/docs/sitemap.xml").contains("https://example.com/")
+    );
 }
 
 #[test]
@@ -612,6 +598,15 @@ export default function Page() {
 "#,
     );
 
+    write(
+        &project.join("app/feed/route.js"),
+        r#"
+export const dynamic = "force-static"
+export function GET() {
+  return new Response("<p>feed</p>", { status: 201, headers: { "X-Handler": "feed", "Content-Type": "text/html" } })
+}
+"#,
+    );
     npm_install(&project);
     run_next_build_with_adapter(&project, &adapter_path);
 
@@ -623,8 +618,29 @@ export default function Page() {
             .is_file(),
         "standalone closure must contain the entry declared by next/package.json"
     );
+    // Model a partial trace independently of which files this Next version traces.
+    write(&server_dir.join("public/traced.txt"), "traced");
+    write(
+        &project.join("public/images/asset.txt"),
+        "nested public asset",
+    );
+    let output = run_nrz_build_json(&project);
+    assert!(output["compatibility"].is_object());
     let response = request_standalone_server(&server_dir, "/");
     assert!(response.contains("standalone closure is executable"));
+    let asset = request_standalone_server(&server_dir, "/images/asset.txt");
+    assert!(asset.ends_with("nested public asset"));
+    assert!(
+        !project
+            .join(".next/standalone/_prerender/feed/index.html")
+            .exists()
+    );
+    let feed = standalone_response(&server_dir, "/feed");
+    assert!(feed.starts_with("HTTP/1.1 201 "), "{feed}");
+    assert!(
+        feed.to_ascii_lowercase().contains("x-handler: feed"),
+        "{feed}"
+    );
 }
 
 #[test]

@@ -2303,7 +2303,7 @@ fn generated_terminal_routes_preserve_the_wire_contract() {
         (generate_static_manifest(), "site"),
         (generate_compute_manifest("server.js"), "server"),
         (
-            generate_nextjs_standalone_manifest_for_server(true, "", "server.js"),
+            generate_nextjs_standalone_manifest_for_server(true, true, "", "server.js"),
             "server",
         ),
         (
@@ -2464,7 +2464,7 @@ fn legacy_is_precompressed_is_rejected() {
 
 #[test]
 fn nextjs_standalone_manifest_with_public_is_valid() {
-    let m = generate_nextjs_standalone_manifest_for_server(true, "", "server.js");
+    let m = generate_nextjs_standalone_manifest_for_server(true, true, "", "server.js");
     validate(&m).unwrap();
     assert_eq!(m.layers.len(), 3);
     assert_eq!(m.routes.len(), 3);
@@ -2478,7 +2478,7 @@ fn nextjs_standalone_manifest_with_public_is_valid() {
 
 #[test]
 fn nextjs_standalone_manifest_without_public_is_valid() {
-    let m = generate_nextjs_standalone_manifest_for_server(false, "", "server.js");
+    let m = generate_nextjs_standalone_manifest_for_server(true, false, "", "server.js");
     validate(&m).unwrap();
     assert_eq!(m.layers.len(), 2);
     assert_eq!(m.routes.len(), 2);
@@ -2488,7 +2488,7 @@ fn nextjs_standalone_manifest_without_public_is_valid() {
 
 #[test]
 fn nextjs_standalone_manifest_directories() {
-    let m = generate_nextjs_standalone_manifest_for_server(true, "", "server.js");
+    let m = generate_nextjs_standalone_manifest_for_server(true, true, "", "server.js");
     assert_eq!(m.layers[0].directory, "_static");
     assert_eq!(m.layers[1].directory, "public");
     assert_eq!(m.layers[2].directory, ".");
@@ -2497,8 +2497,12 @@ fn nextjs_standalone_manifest_directories() {
 
 #[test]
 fn nextjs_standalone_manifest_nested_server_keeps_compute_root() {
-    let m =
-        generate_nextjs_standalone_manifest_for_server(true, "peerpulse", "peerpulse/server.js");
+    let m = generate_nextjs_standalone_manifest_for_server(
+        true,
+        true,
+        "peerpulse",
+        "peerpulse/server.js",
+    );
     validate(&m).unwrap();
 
     assert_eq!(m.layers[0].directory, "peerpulse/_static");
@@ -2509,7 +2513,7 @@ fn nextjs_standalone_manifest_nested_server_keeps_compute_root() {
 
 #[test]
 fn nextjs_standalone_manifest_route_priorities() {
-    let m = generate_nextjs_standalone_manifest_for_server(true, "", "server.js");
+    let m = generate_nextjs_standalone_manifest_for_server(true, true, "", "server.js");
     assert_eq!(m.routes[0].priority, Some(100));
     assert_eq!(m.routes[0].pattern, "^/_next/static/.*$");
     assert_eq!(m.routes[1].priority, Some(50));
@@ -2524,6 +2528,10 @@ fn nextjs_standalone_manifest_route_priorities() {
         serde_json::from_value(serde_json::to_value(contract).unwrap()).unwrap();
     for manifest in [serialized, serde_json::to_value(frozen).unwrap()] {
         assert_eq!(manifest["routes"][1]["fallthrough"], true);
+        for route in &manifest["routes"].as_array().unwrap()[..2] {
+            assert_eq!(route["methods"], serde_json::json!(["GET", "HEAD"]));
+        }
+        assert!(manifest["routes"][2]["methods"].is_null());
         assert!(manifest["routes"][0].get("fallthrough").is_none());
         assert!(manifest["routes"][2].get("fallthrough").is_none());
     }
@@ -2545,6 +2553,12 @@ fn nextjs_adapter_manifest_with_static_files_is_valid() {
     assert_eq!(m.layers.len(), 4);
     assert_eq!(m.layers[0].name, "static-assets");
     assert_eq!(m.layers[0].directory, "_static");
+    assert!(
+        m.routes[..3]
+            .iter()
+            .all(|route| route.methods.as_ref().unwrap() == &["GET", "HEAD"])
+    );
+    assert!(m.routes[3].methods.is_none());
     assert_eq!(m.layers[1].name, "prerendered");
     assert_eq!(m.layers[1].directory, "_prerender");
     assert_eq!(m.layers[2].name, "public-assets");
@@ -2553,7 +2567,18 @@ fn nextjs_adapter_manifest_with_static_files_is_valid() {
     assert_eq!(m.routes[0].pattern, "^/.*$");
     assert_eq!(m.routes[0].priority, Some(100));
     assert_eq!(m.routes[0].fallthrough, Some(true));
-    assert_eq!(m.routes[1].pattern, "^/.*$");
+    let pattern = regex::Regex::new(&m.routes[1].pattern).unwrap();
+    for path in ["/", "/about", "/docs/about", "/docs/about/"] {
+        assert!(pattern.is_match(path), "{path}");
+    }
+    for path in [
+        "/index.html",
+        "/docs/about/index.html",
+        "/about/index%2Ehtml",
+        "/api.json",
+    ] {
+        assert!(!pattern.is_match(path), "{path}");
+    }
     assert_eq!(m.routes[1].priority, Some(75));
     assert_eq!(m.routes[1].fallthrough, Some(true));
     assert_eq!(

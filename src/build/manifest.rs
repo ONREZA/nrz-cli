@@ -666,17 +666,7 @@ pub fn generate_static_manifest() -> Manifest {
 pub fn generate_compute_manifest(entry: &str) -> Manifest {
     Manifest {
         version: 2,
-        layers: vec![Layer {
-            name: "server".to_string(),
-            target: LayerTarget::Compute,
-            directory: ".".to_string(),
-            entry: Some(entry.to_string()),
-            export_format: None,
-            runtime: Some(RuntimeConfig {
-                network: Some(nrz_source_bundle::ComputeNetwork::public_default()),
-                ..Default::default()
-            }),
-        }],
+        layers: vec![generated_server_layer(entry)],
         routes: vec![terminal_catch_all_route("server")],
         prerender: None,
         middleware: None,
@@ -699,86 +689,20 @@ fn generated_server_layer(server_entry: &str) -> Layer {
     }
 }
 
-/// Auto-generate a Next.js standalone manifest with STATIC + COMPUTE layers.
-///
-/// - `_static/` layer serves `/_next/static/*` via CDN with correct URL nesting
-/// - `public/` layer (optional) serves root-level assets; lower-priority server route handles misses
-/// - COMPUTE layer runs `server.js`
-///
-/// Auto-generate a Next.js standalone manifest for a server entry that may live
-/// below the standalone bundle root in monorepos.
-///
-/// Routes use priority-based routing: static(100) > public(50) > server(0).
 pub fn generate_nextjs_standalone_manifest_for_server(
+    has_static: bool,
     has_public: bool,
     server_dir: &str,
     server_entry: &str,
 ) -> Manifest {
-    let static_dir = join_manifest_path(server_dir, "_static");
-    let public_dir = join_manifest_path(server_dir, "public");
-
-    let mut layers = vec![Layer {
-        name: "static-assets".to_string(),
-        target: LayerTarget::Static,
-        directory: static_dir,
-        entry: None,
-        export_format: None,
-        runtime: None,
-    }];
-
-    if has_public {
-        layers.push(Layer {
-            name: "public-assets".to_string(),
-            target: LayerTarget::Static,
-            directory: public_dir,
-            entry: None,
-            export_format: None,
-            runtime: None,
-        });
-    }
-
-    layers.push(generated_server_layer(server_entry));
-
-    let mut routes = vec![Route {
-        pattern: "^/_next/static/.*$".to_string(),
-        layer: "static-assets".to_string(),
-        priority: Some(100),
-        revalidate: None,
-        methods: None,
-        headers: None,
-        fallthrough: None,
-        fallthrough_when: None,
-    }];
-
-    if has_public {
-        routes.push(Route {
-            pattern: "^/.*$".to_string(),
-            layer: "public-assets".to_string(),
-            priority: Some(50),
-            revalidate: None,
-            methods: None,
-            headers: None,
-            fallthrough: Some(true),
-            fallthrough_when: None,
-        });
-    }
-
-    routes.push(terminal_catch_all_route("server"));
-
-    Manifest {
-        version: 2,
-        layers,
-        routes,
-        prerender: None,
-        middleware: None,
-        edge_rules: None,
-        meta: None,
-    }
+    nextjs_manifest(
+        server_entry,
+        has_static.then(|| NextStatic::Legacy(super::join_manifest_path(server_dir, "_static"))),
+        has_public.then(|| super::join_manifest_path(server_dir, "public")),
+        Vec::new(),
+    )
 }
 
-/// Auto-generate a Next.js adapter manifest from the official Adapter API
-/// outputs. Static files are staged into a single STATIC layer that falls
-/// through to the Next.js COMPUTE server for misses.
 pub fn generate_nextjs_adapter_manifest_for_server(
     has_static_files: bool,
     has_public: bool,
@@ -786,72 +710,77 @@ pub fn generate_nextjs_adapter_manifest_for_server(
     server_entry: &str,
     prerender_pages: Vec<NextjsAdapterPrerenderPage>,
 ) -> Manifest {
+    nextjs_manifest(
+        server_entry,
+        has_static_files.then_some(NextStatic::Adapter),
+        has_public.then(|| public_dir.to_owned()),
+        prerender_pages,
+    )
+}
+
+enum NextStatic {
+    Legacy(String),
+    Adapter,
+}
+
+fn nextjs_manifest(
+    server_entry: &str,
+    assets: Option<NextStatic>,
+    public_dir: Option<String>,
+    prerender_pages: Vec<NextjsAdapterPrerenderPage>,
+) -> Manifest {
     let mut layers = Vec::new();
     let mut routes = Vec::new();
-
-    if has_static_files {
-        layers.push(Layer {
-            name: "static-assets".to_string(),
-            target: LayerTarget::Static,
-            directory: "_static".to_string(),
-            entry: None,
-            export_format: None,
-            runtime: None,
-        });
-        routes.push(Route {
-            pattern: "^/.*$".to_string(),
-            layer: "static-assets".to_string(),
-            priority: Some(100),
-            revalidate: None,
-            methods: None,
-            headers: None,
-            fallthrough: Some(true),
-            fallthrough_when: None,
-        });
+    let mut add_static =
+        |name: &str, directory, priority, pattern: &str, fallthrough, fallthrough_when| {
+            layers.push(Layer {
+                name: name.into(),
+                target: LayerTarget::Static,
+                directory,
+                entry: None,
+                export_format: None,
+                runtime: None,
+            });
+            routes.push(Route {
+                pattern: pattern.into(),
+                layer: name.into(),
+                priority: Some(priority),
+                revalidate: None,
+                methods: Some(vec!["GET".into(), "HEAD".into()]),
+                headers: None,
+                fallthrough,
+                fallthrough_when,
+            });
+        };
+    match assets {
+        Some(NextStatic::Legacy(dir)) => {
+            add_static("static-assets", dir, 100, "^/_next/static/.*$", None, None)
+        }
+        Some(NextStatic::Adapter) => add_static(
+            "static-assets",
+            "_static".into(),
+            100,
+            "^/.*$",
+            Some(true),
+            None,
+        ),
+        None => {}
     }
-
     if !prerender_pages.is_empty() {
-        layers.push(Layer {
-            name: "prerendered".to_string(),
-            target: LayerTarget::Static,
-            directory: "_prerender".to_string(),
-            entry: None,
-            export_format: None,
-            runtime: None,
-        });
-        routes.push(Route {
-            pattern: "^/.*$".to_string(),
-            layer: "prerendered".to_string(),
-            priority: Some(75),
-            revalidate: None,
-            methods: None,
-            headers: None,
-            fallthrough: Some(true),
-            fallthrough_when: Some(nextjs_prerender_variant_fallthrough_conditions()),
-        });
+        add_static(
+            "prerendered",
+            "_prerender".into(),
+            75,
+            // Edge maps directory URLs to index.html. Never match explicit file
+            // URLs or encoded aliases against those internal prerender files.
+            "^/[^.%]*$",
+            Some(true),
+            Some(nextjs_prerender_variant_fallthrough_conditions()),
+        );
     }
-
-    if has_public {
-        layers.push(Layer {
-            name: "public-assets".to_string(),
-            target: LayerTarget::Static,
-            directory: public_dir.to_string(),
-            entry: None,
-            export_format: None,
-            runtime: None,
-        });
-        routes.push(Route {
-            pattern: "^/.*$".to_string(),
-            layer: "public-assets".to_string(),
-            priority: Some(50),
-            revalidate: None,
-            methods: None,
-            headers: None,
-            fallthrough: Some(true),
-            fallthrough_when: None,
-        });
+    if let Some(dir) = public_dir {
+        add_static("public-assets", dir, 50, "^/.*$", Some(true), None);
     }
-
     layers.push(generated_server_layer(server_entry));
     routes.push(terminal_catch_all_route("server"));
 
@@ -907,18 +836,6 @@ pub fn nextjs_prerender_variant_fallthrough_conditions() -> Vec<RouteFallthrough
             value: None,
         },
     ]
-}
-
-fn join_manifest_path(prefix: &str, path: &str) -> String {
-    let prefix = prefix.trim_matches('/');
-    let path = path.trim_matches('/');
-    if prefix.is_empty() {
-        path.to_string()
-    } else if path.is_empty() {
-        prefix.to_string()
-    } else {
-        format!("{prefix}/{path}")
-    }
 }
 
 /// Configuration for generating an SSR manifest with optional STATIC + COMPUTE layers.

@@ -1,8 +1,7 @@
 use super::{
-    BuildSettingSource, OutputDirectoryHint, collect_body_files, copy_dir_recursive,
-    copy_missing_prisma_packages, detect_output_dir, detect_output_dir_for_framework,
-    prepare_copy_destination, prepare_nextjs_standalone, run, run_with_hint,
-    try_generate_ssr_manifest,
+    BuildSettingSource, OutputDirectoryHint, copy_dir_recursive, copy_missing_prisma_packages,
+    detect_output_dir, detect_output_dir_for_framework, prepare_copy_destination,
+    prepare_nextjs_standalone, run, run_with_hint, try_generate_ssr_manifest,
 };
 use crate::cli::BuildArgs;
 use crate::frameworks::compute_aware_output_dirs;
@@ -1112,6 +1111,243 @@ fn nextjs_standalone_copies_public() {
     assert!(output.path().join("public/favicon.ico").is_file());
 }
 
+#[tokio::test]
+async fn nextjs_public_merge_preserves_build_output_in_both_manifest_paths() {
+    for adapter in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let server = root.join(".next/standalone");
+        write_build_file(&server, "server.js", "// server");
+        write_build_file(root, ".next/static/chunks/main.js", "// main");
+        if adapter {
+            write_nextjs_adapter_output(root, nextjs_static_outputs(root));
+        }
+
+        for (path, contents) in [
+            ("public/images/logo.png", "built"),
+            ("public/file", "built file"),
+            ("public/dir/child", "built child"),
+            (".next/server/app/robots.txt.body", "metadata"),
+            (".next/server/app/og/icon.png.body", "metadata"),
+        ] {
+            write_build_file(&server, path, contents);
+        }
+        for path in [
+            "images/logo.png",
+            "images/new.png",
+            "file/child",
+            "og",
+            "dir",
+            "robots.txt",
+        ] {
+            write_build_file(root, &format!("public/{path}"), "source");
+        }
+
+        for _ in 0..2 {
+            let result = build_nextjs_fixture(root, None).await;
+            let manifest = result.manifest.unwrap();
+            assert_eq!(manifest.meta.is_some(), adapter);
+            assert!(
+                manifest
+                    .layers
+                    .iter()
+                    .any(|layer| layer.directory == "public")
+            );
+            for (path, expected) in [
+                ("images/logo.png", "built"),
+                ("images/new.png", "source"),
+                ("file", "built file"),
+                ("og", "source"),
+                ("dir/child", "built child"),
+                ("robots.txt", "source"),
+            ] {
+                let file = result.output_dir.join("public").join(path);
+                assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{path}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nextjs_public_merge_allows_shared_workspace_assets_without_recursing_into_output() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("apps/site");
+    let server = project.join(".next/standalone");
+    write_build_file(&server, "public/partial", "built");
+    write_build_file(workspace.path(), "shared/logo.png", "shared");
+    let link = project.join("public");
+    let prepare = || {
+        super::prepare_nextjs_standalone_for_server(
+            workspace.path(),
+            &project,
+            &server,
+            &server,
+            false,
+            true,
+        )
+        .unwrap()
+    };
+    std::os::unix::fs::symlink("../../shared", &link).unwrap();
+    prepare();
+    assert_eq!(
+        std::fs::read(server.join("public/logo.png")).unwrap(),
+        b"shared"
+    );
+
+    let outside = tempfile::tempdir().unwrap();
+    write_build_file(outside.path(), "private", "outside");
+    for target in [outside.path(), project.as_path()] {
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        prepare();
+        assert!(!server.join("public/private").exists());
+        assert!(!server.join("public/.next").exists());
+    }
+}
+
+#[tokio::test]
+async fn nextjs_public_merge_never_shadows_next_index_or_base_path_routes() {
+    for adapter in [false, true] {
+        for (file, base_path) in [
+            ("index.html", ""),
+            ("about/index.html", ""),
+            ("logo.png", "/docs"),
+        ] {
+            let project = tempfile::tempdir().unwrap();
+            let root = project.path();
+            let server = root.join(".next/standalone");
+            write_build_file(&server, "server.js", "// server");
+            write_build_file(&server, "public/traced.txt", "built");
+            write_build_file(root, ".next/static/main.js", "// main");
+            write_build_file(root, &format!("public/{file}"), "source");
+            let config = serde_json::json!({"basePath":base_path});
+            if adapter {
+                let descriptor = serde_json::json!({
+                    "version":1, "adapter":{"name":"@onreza/nrz-next-adapter"}, "config":config
+                });
+                write_build_file(
+                    root,
+                    ".onreza/next-adapter-output.json",
+                    &descriptor.to_string(),
+                );
+            } else {
+                write_build_file(&server, ".next/routes-manifest.json", &config.to_string());
+            }
+            let result = build_nextjs_fixture(root, None).await;
+            assert!(result.output_dir.join("public").join(file).is_file());
+            assert!(
+                result
+                    .manifest
+                    .unwrap()
+                    .layers
+                    .iter()
+                    .all(|l| l.directory != "public")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn legacy_static_layers_defer_to_next_for_pre_files_rules() {
+    for (file, contents, safe) in [
+        (
+            "routes-manifest.json",
+            r#"{"redirects":[{"internal":true}]}"#,
+            true,
+        ),
+        (
+            "routes-manifest.json",
+            r#"{"redirects":[{"source":"/a"}]}"#,
+            false,
+        ),
+        (
+            "routes-manifest.json",
+            r#"{"headers":[{"source":"/a"}]}"#,
+            false,
+        ),
+        (
+            "routes-manifest.json",
+            r#"{"rewrites":{"beforeFiles":[{"source":"/a"}]}}"#,
+            false,
+        ),
+        ("routes-manifest.json", r#"{"basePath":"/docs"}"#, false),
+        ("routes-manifest.json", "invalid", false),
+        (
+            "server/middleware-manifest.json",
+            r#"{"middleware":{"/":{}}}"#,
+            false,
+        ),
+        (
+            "server/functions-config-manifest.json",
+            r#"{"functions":{"/_middleware":{}}}"#,
+            false,
+        ),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let server = project.path().join(".next/standalone");
+        write_build_file(&server, "server.js", "// server");
+        write_build_file(project.path(), ".next/static/main.js", "chunk");
+        write_build_file(&server, "public/a", "asset");
+        write_build_file(&server, &format!(".next/{file}"), contents);
+        let result = build_nextjs_fixture(project.path(), None).await;
+        assert!(server.join(".next/static/main.js").is_file());
+        assert_eq!(
+            result.manifest.unwrap().layers.len(),
+            if safe { 3 } else { 1 },
+            "{contents}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nextjs_public_merge_rejects_destination_symlinks() {
+    for link in ["public", "public/images", "public/images/logo.png"] {
+        let project = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write_build_file(project.path(), "public/images/logo.png", "source");
+        let dst = output.path().join(link);
+        std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        let target = if link.ends_with(".png") {
+            outside.path().join("missing")
+        } else {
+            outside.path().to_owned()
+        };
+        std::os::unix::fs::symlink(target, dst).unwrap();
+
+        let error = prepare_nextjs_standalone(project.path(), output.path(), true).unwrap_err();
+        assert!(error.to_string().contains("symbolic link"), "{error}");
+        assert_eq!(outside.path().read_dir().unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn nextjs_public_merge_respects_compute_routing_without_middleware() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write_build_file(root, ".next/standalone/server.js", "// server");
+    write_build_file(root, ".next/standalone/public/existing.txt", "built");
+    write_build_file(root, "public/late.txt", "source");
+    write_build_file(
+        root,
+        ".onreza/next-adapter-output.json",
+        r#"{
+        "version": 1,
+        "adapter": {"name": "@onreza/nrz-next-adapter"},
+        "routing": {"afterFiles": [{"source": "/late.txt", "destination": "/dynamic"}]},
+        "outputs": {}
+    }"#,
+    );
+
+    let result = build_nextjs_fixture(root, None).await;
+    assert!(result.output_dir.join("public/late.txt").is_file());
+    let manifest = result.manifest.unwrap();
+    assert_eq!(manifest.layers.len(), 1);
+    assert_eq!(manifest.layers[0].name, "server");
+}
+
 #[test]
 fn nextjs_standalone_without_public_dir() {
     let project = tempfile::tempdir().unwrap();
@@ -1141,6 +1377,7 @@ fn nextjs_standalone_does_not_overwrite_existing() {
 
     write_build_file(project.path(), ".next/static/chunks/main.js", "// original");
 
+    write_build_file(project.path(), ".next/static/chunks/lazy.js", "// missing");
     // Pre-create destination with different content — simulates a previous build
     // or an adapter that already prepared the output. prepare_nextjs_standalone
     // must not overwrite to avoid clobbering adapter-generated files.
@@ -1164,6 +1401,12 @@ fn nextjs_standalone_does_not_overwrite_existing() {
     let server_content =
         std::fs::read_to_string(output.path().join(".next/static/chunks/main.js")).unwrap();
     assert_eq!(server_content, "// existing-server");
+    for dir in [".next/static", "_static/_next/static"] {
+        assert_eq!(
+            std::fs::read_to_string(output.path().join(dir).join("chunks/lazy.js")).unwrap(),
+            "// missing"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -1239,13 +1482,13 @@ fn nextjs_standalone_does_not_prune_symlinked_pnpm_hoist_directory() {
 
 #[cfg(unix)]
 #[test]
-fn nextjs_metadata_copy_rejects_symlinked_public_directory() {
+fn nextjs_static_merge_rejects_symlinked_parent() {
     let project = tempfile::tempdir().unwrap();
     let output = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     write_build_file(output.path(), "server.js", "// server");
-    write_build_file(output.path(), ".next/server/app/favicon.ico.body", "icon");
-    std::os::unix::fs::symlink(outside.path(), output.path().join("public")).unwrap();
+    write_build_file(project.path(), ".next/static/main.js", "chunk");
+    std::os::unix::fs::symlink(outside.path(), output.path().join("_static")).unwrap();
 
     let error = prepare_nextjs_standalone(project.path(), output.path(), true).unwrap_err();
 
@@ -1255,7 +1498,7 @@ fn nextjs_metadata_copy_rejects_symlinked_public_directory() {
             .contains("destination directory must not be a symbolic link"),
         "{error}"
     );
-    assert!(!outside.path().join("favicon.ico").exists());
+    assert!(!outside.path().join("_next").exists());
 }
 
 #[tokio::test]
@@ -1610,6 +1853,16 @@ async fn nextjs_nested_standalone_copies_prisma_to_bundle_root() {
 }
 
 #[tokio::test]
+async fn nextjs_application_can_be_named_public() {
+    let project = tempfile::tempdir().unwrap();
+    let server = project.path().join(".next/standalone/apps/public");
+    write_build_file(&server, "server.js", "// entry");
+    write_build_file(&server, ".next/BUILD_ID", "build");
+    write_build_file(&server, "public/server.js", "// asset");
+    assert_nested_nextjs_entry(project.path(), "apps/public/server.js", "public app").await;
+}
+
+#[tokio::test]
 async fn nextjs_nested_standalone_selects_app_entry_over_traced_files() {
     let generated_server = "process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = '{}'; require('next/dist/server/lib/start-server');";
     for (label, app_server, traced_server) in [
@@ -1642,6 +1895,16 @@ async fn nextjs_nested_standalone_selects_app_entry_over_traced_files() {
             traced_server,
         );
         write_build_file(project.path(), ".next/static/chunks/main.js", "// main");
+        write_build_file(
+            project.path(),
+            ".next/standalone/server.js",
+            "// traced root helper",
+        );
+        write_build_file(
+            project.path(),
+            ".next/standalone/public/server.js",
+            generated_server,
+        );
         assert_nested_nextjs_entry(project.path(), "apps/web/server.js", label).await;
     }
 }
@@ -1906,76 +2169,128 @@ fn copy_dir_recursive_nested_directories() {
     );
 }
 
-// ── collect_body_files (metadata routes) ────────────────────
+#[tokio::test]
+async fn standalone_without_static_files_keeps_route_bodies_in_compute() {
+    for adapter in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let server = project.path().join(".next/standalone");
+        write_build_file(&server, "server.js", "// server");
+        write_build_file(&server, ".next/server/app/feed.json.body", "response");
+        if adapter {
+            write_nextjs_adapter_output(project.path(), serde_json::json!({}));
+        }
+        let manifest = build_nextjs_fixture(project.path(), None)
+            .await
+            .manifest
+            .unwrap();
+        assert_eq!(manifest.layers.len(), 1);
+        assert_eq!(manifest.layers[0].name, "server");
+        assert!(!server.join("public").exists());
+    }
+}
 
-#[test]
-fn metadata_routes_copy_body_files_and_preserve_existing_assets() {
-    for (label, files, existing, destination, copied_count, expected_file, expected_content) in [
-        (
-            "favicon copied with exact bytes",
-            vec![
-                ("favicon.ico.body", &b"\x00\x00\x01\x00"[..]),
-                ("favicon.ico.meta", &br#"{"status":200}"#[..]),
-            ],
-            None,
-            "favicon.ico",
-            1,
-            true,
-            Some(&b"\x00\x00\x01\x00"[..]),
-        ),
-        (
-            "nested metadata body copied",
-            vec![("og/opengraph-image.png.body", &b"PNG"[..])],
-            None,
-            "og/opengraph-image.png",
-            1,
-            true,
-            None,
-        ),
-        (
-            "existing asset is not overwritten",
-            vec![("favicon.ico.body", &b"new"[..])],
-            Some(&b"existing"[..]),
-            "favicon.ico",
-            0,
-            true,
-            Some(&b"existing"[..]),
-        ),
-        (
-            "meta file without body is ignored",
-            vec![("favicon.ico.meta", &br#"{"status":200}"#[..])],
-            None,
-            "favicon.ico",
-            0,
-            false,
-            None,
-        ),
-    ] {
-        let output = tempfile::tempdir().unwrap();
-        let app_dir = output.path().join(".next/server/app");
-        for (relative, contents) in files {
-            let path = app_dir.join(relative);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, contents).unwrap();
+#[tokio::test]
+async fn nextjs_prerenders_do_not_shadow_public_indexes_or_app_routes() {
+    for base in ["", "/docs"] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        write_build_file(root, ".next/standalone/server.js", "// server");
+        write_build_file(root, "public/index.html", "public");
+        write_build_file(root, "public/about/index.html", "about public");
+        let mut pages = Vec::new();
+        for (pathname, name, kind, status) in [
+            ("/", "index.html", "page", 200),
+            ("/about", "about.html", "page", 200),
+            ("/feed", "feed.body", "route", 200),
+            ("/old", "old.body", "unknown", 200),
+            ("/custom", "custom.html", "route", 200),
+            ("/error", "error.html", "page", 404),
+            ("/other.html", "other.html", "page", 200),
+            ("/name%20here", "name.html", "page", 200),
+        ] {
+            let file = format!(".next/server/app/{name}");
+            write_build_file(root, &file, "html");
+            let pathname = format!("{base}{pathname}");
+            pages.push(serde_json::json!({
+                "type":"PRERENDER","pathname":pathname,"routeType":kind,
+                "fallback":{"filePath":root.join(file),"initialStatus":status,
+                  "initialHeaders":{"content-type":"text/html"},"initialRevalidate":false}
+            }));
         }
-        let public_dst = output.path().join("public");
-        std::fs::create_dir_all(&public_dst).unwrap();
-        if let Some(contents) = existing {
-            std::fs::write(public_dst.join(destination), contents).unwrap();
-        }
-        let mut copied = 0usize;
-        collect_body_files(&app_dir, &app_dir, &public_dst, &mut copied).unwrap();
-        assert_eq!(copied, copied_count, "{label}");
-        let asset = public_dst.join(destination);
-        if expected_file {
-            assert!(asset.is_file(), "{label}");
-        } else {
-            assert!(!asset.exists(), "{label}");
-        }
-        if let Some(expected) = expected_content {
-            assert_eq!(std::fs::read(asset).unwrap(), expected, "{label}");
+        let descriptor = serde_json::json!({
+            "version":1,"adapter":{"name":"@onreza/nrz-next-adapter"},
+            "config":{"basePath":base},
+            "outputs":{"prerenders":pages,"appRoutes":[{"pathname":format!("{base}/about/index.html")}]}
+        });
+        write_build_file(
+            root,
+            ".onreza/next-adapter-output.json",
+            &descriptor.to_string(),
+        );
+        let manifest = build_nextjs_fixture(root, None).await.manifest.unwrap();
+        let compatibility = super::nextjs_adapter_compatibility(&manifest).unwrap();
+        assert_eq!(
+            compatibility["platform"]["prerenders"]["staticLayerCount"],
+            2
+        );
+        assert_eq!(manifest.prerender.as_ref().unwrap().pages.len(), 2);
+        for (url, layer) in [
+            ("/", "prerendered"),
+            ("/about", "prerendered"),
+            ("/index.html", "server"),
+            ("/about/index.html", "server"),
+        ] {
+            let path = format!("{base}{url}");
+            let route = manifest
+                .routes
+                .iter()
+                .find(|r| regex::Regex::new(&r.pattern).unwrap().is_match(&path))
+                .unwrap();
+            assert_eq!(route.layer, layer, "{path}");
         }
     }
+}
+
+#[tokio::test]
+async fn nextjs_staging_never_republishes_unmapped_files() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write_build_file(root, ".next/standalone/server.js", "// server");
+    let mut outputs = serde_json::json!({"staticFiles": [], "prerenders": []});
+    for name in ["keep", "remove"] {
+        let html = format!(".next/server/app/{name}.html");
+        let js = format!(".next/static/{name}.js");
+        write_build_file(root, &html, "page");
+        write_build_file(root, &js, "chunk");
+        outputs["staticFiles"].as_array_mut().unwrap().push(serde_json::json!({
+            "type":"STATIC_FILE", "pathname":format!("/_next/static/{name}.js"),"filePath":root.join(js)
+        }));
+        outputs["prerenders"].as_array_mut().unwrap().push(serde_json::json!({
+            "type":"PRERENDER","pathname":format!("/{name}"),
+            "fallback":{"filePath":root.join(html),"initialHeaders":{"content-type":"text/html"},"initialRevalidate":false}
+        }));
+    }
+    write_nextjs_adapter_output(root, outputs.clone());
+    let first = build_nextjs_fixture(root, None).await;
+    assert_eq!(first.manifest.unwrap().layers.len(), 3);
+    for key in ["staticFiles", "prerenders"] {
+        outputs[key].as_array_mut().unwrap().pop();
+    }
+    write_nextjs_adapter_output(root, outputs);
+    let next = build_nextjs_fixture(root, None).await.manifest.unwrap();
+    assert_eq!(next.layers.len(), 1);
+    assert_eq!(next.layers[0].name, "server");
+    let compatibility = super::nextjs_adapter_compatibility(&next).unwrap();
+    for key in ["staticFiles", "prerenders"] {
+        assert_eq!(compatibility["platform"][key]["staticLayerCount"], 0);
+        assert_eq!(compatibility["platform"][key]["status"], "compute_fallback");
+    }
+    assert!(
+        first
+            .output_dir
+            .join("_static/_next/static/remove.js")
+            .is_file()
+    );
 }
 
 // ── SSR auto-manifest: Nuxt ─────────────────────────────────

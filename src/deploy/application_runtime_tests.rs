@@ -749,6 +749,7 @@ async fn fresh_typed_output_without_source_launch_needs_no_trusted_serving_targe
         effective.bind_resolved_platform_context(original.clone(), None, None);
         effective.mark_primary_runtime_rebuilt();
         let mut generated = crate::build::manifest::generate_nextjs_standalone_manifest_for_server(
+            true,
             false,
             "",
             "server.js",
@@ -1232,4 +1233,55 @@ async fn authored_runtime_binding_uses_the_build_execution_environment() {
             .as_deref(),
         Some("bun-1.4.4")
     );
+}
+
+#[tokio::test]
+async fn nextjs_public_files_survive_source_v2_freeze() -> anyhow::Result<()> {
+    use crate::artifact::source_bundle_v1::RuntimeDependencyPackaging;
+    use nrz_contract::source_bundle_v2::{FileEntry, FileRole};
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    for (name, value) in [
+        ("package.json", r#"{"dependencies":{"next":"16.3.0"}}"#),
+        (".next/standalone/apps/web/server.js", "// entry"),
+        (".next/standalone/apps/web/public/logo.png", "built"),
+        ("public/logo.png", "source"),
+        ("public/images/new.png", "new"),
+        (".next/static/main.js", "chunk"),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(path, value)?;
+    }
+    let mut config = crate::config::ProjectConfig::default();
+    config.project.framework = Some("nextjs".into());
+    let (command, args) = crate::deploy::test_support::deploy_context(
+        root,
+        &config,
+        &["--skip-build", "--skip-install"],
+    );
+    for (guarded, role) in [(false, FileRole::Static), (true, FileRole::Compute)] {
+        if guarded {
+            std::fs::create_dir_all(root.join(".onreza"))?;
+            std::fs::write(
+                root.join(".onreza/next-adapter-output.json"),
+                r#"{"version":1,"adapter":{"name":"@onreza/nrz-next-adapter"},"outputs":{"middleware":{}}}"#,
+            )?;
+        }
+        let plan = crate::deploy::test_support::build_plan(&args, &command, &[]).await?;
+        let temp = tempfile::tempdir()?;
+        let tree = temp.path().join("tree");
+        let (_, bundle) = plan.freeze_source_bundle(RuntimeDependencyPackaging::Embedded, &tree)?;
+        assert_eq!(bundle.wire().entrypoints[0].0, "apps/web/server.js");
+        for (path, expected) in [
+            ("apps/web/public/logo.png", "built"),
+            ("apps/web/public/images/new.png", "new"),
+        ] {
+            assert_eq!(std::fs::read_to_string(tree.join(path))?, expected);
+            assert!(bundle.wire().files.iter().any(|entry| matches!(entry,
+                FileEntry::File {path: actual, role: actual_role, ..} if actual.0 == path && *actual_role == role
+            )), "{path}: {role:?}");
+        }
+    }
+    Ok(())
 }

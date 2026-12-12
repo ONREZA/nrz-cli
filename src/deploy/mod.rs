@@ -382,12 +382,6 @@ fn generated_nextjs_edge_rule_sets(
     if descriptor.version != 1 {
         return Ok(Vec::new());
     }
-    output::status(
-        json,
-        "~",
-        descriptor.compatibility_report_line(),
-        output::Phase::Deploy,
-    );
     let mut edge_rules = descriptor.generated_edge_rules().unwrap_or_else(|| {
         serde_json::json!({
             "schemaVersion": "EDGE_RULE_SET_V1",

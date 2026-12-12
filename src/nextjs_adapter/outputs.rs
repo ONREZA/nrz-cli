@@ -424,7 +424,8 @@ impl PrerenderOutput {
 
     pub(super) fn static_html_pathname(&self) -> Option<&str> {
         let pathname = self.pathname.as_deref()?;
-        if !static_prerender_pathname_supported(pathname) {
+        // The prerender route only accepts unencoded directory URLs.
+        if !static_prerender_pathname_supported(pathname) || pathname.contains(['.', '%']) {
             return None;
         }
         if self.is_ppr() || self.is_isr() {
@@ -434,7 +435,12 @@ impl PrerenderOutput {
         if fallback.initial_revalidate.as_ref() != Some(&serde_json::Value::Bool(false)) {
             return None;
         }
-        if !fallback.is_html_response() {
+        // An App Route can return text/html with its own status and headers.
+        if self.route_type.as_deref() == Some("route")
+            || fallback.file_path.as_deref()?.ends_with(".body")
+            || fallback.initial_status.is_some_and(|status| status != 200)
+            || !fallback.is_html_response()
+        {
             return None;
         }
         Some(pathname)
@@ -534,9 +540,6 @@ pub(super) fn prerender_pathname_to_relative_html_path(pathname: &str) -> anyhow
     let trimmed = pathname.trim_start_matches('/').trim_end_matches('/');
     if trimmed.is_empty() {
         return Ok("index.html".to_string());
-    }
-    if trimmed.ends_with(".html") {
-        return Ok(trimmed.to_string());
     }
     Ok(format!("{trimmed}/index.html"))
 }

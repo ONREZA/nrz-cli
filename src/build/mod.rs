@@ -279,7 +279,7 @@ pub(crate) async fn run_with_recipe_detection(
 
         (Some(manifest), BuildManifestSource::File)
     } else if !explicit_static
-        && let Some(auto) = try_generate_nextjs_adapter_manifest(
+        && let Some(auto) = try_generate_nextjs_manifest(
             workspace_root,
             project_dir,
             &output_dir,
@@ -287,52 +287,6 @@ pub(crate) async fn run_with_recipe_detection(
             json,
         )?
     {
-        if !args.skip_validation {
-            manifest::verify_files(&output_dir, &auto)
-                .map_err(|e| output::with_default_code(e, "MISSING_BUILD_OUTPUT"))?;
-        }
-        (Some(auto), BuildManifestSource::Generated)
-    } else if !explicit_static
-        && is_nextjs_standalone_framework(&output_detection.framework)
-        && (output_detection
-            .metadata
-            .ssr_analysis
-            .as_ref()
-            .is_some_and(|ssr| ssr.has_standalone_output())
-            || resolve_nextjs_standalone_server(project_dir, &output_dir).is_some())
-    {
-        let Some(standalone) = resolve_nextjs_standalone_server(project_dir, &output_dir) else {
-            return Err(output::coded_error(
-                "MISSING_BUILD_OUTPUT",
-                format!(
-                    "server.js not found in standalone output {}. \
-                     Ensure `output: 'standalone'` is set in next.config.js \
-                     and `next build` completed successfully.",
-                    output_dir.display()
-                ),
-            ));
-        };
-
-        prepare_nextjs_standalone_for_server(
-            workspace_root,
-            project_dir,
-            &output_dir,
-            &standalone.server_dir,
-            true,
-            json,
-        )?;
-        let has_public = standalone.server_dir.join("public").is_dir();
-        let auto = manifest::generate_nextjs_standalone_manifest_for_server(
-            has_public,
-            standalone.server_dir_relative.as_deref().unwrap_or(""),
-            &standalone.entry,
-        );
-        output::status(
-            json,
-            "~",
-            "Auto-generated Next.js standalone manifest (STATIC + COMPUTE)",
-            output::Phase::Build,
-        );
         if !args.skip_validation {
             manifest::verify_files(&output_dir, &auto)
                 .map_err(|e| output::with_default_code(e, "MISSING_BUILD_OUTPUT"))?;
@@ -423,10 +377,16 @@ pub(crate) async fn run_with_recipe_detection(
         &output_dir,
         (manifest_source != BuildManifestSource::File).then_some(detection),
     );
-    if manifest_source == BuildManifestSource::File
-        && let Some(manifest) = &loaded_manifest
+    if let Some(summary) = loaded_manifest
+        .as_ref()
+        .and_then(nextjs_adapter_compatibility)
     {
-        emit_nextjs_adapter_compatibility_status(json, manifest, output::Phase::Build);
+        output::status(
+            json,
+            "~",
+            crate::nextjs_adapter::format_nextjs_adapter_report(summary),
+            output::Phase::Build,
+        );
     }
     Ok(BuildResult {
         output_dir,
@@ -473,7 +433,7 @@ fn emit_build_output(
             manifest_source,
             framework,
             framework_version,
-            compatibility: manifest.and_then(nextjs_adapter_compatibility),
+            compatibility: manifest.and_then(nextjs_adapter_compatibility).cloned(),
         };
         if emit_json_result {
             output::json_output(&data);
@@ -501,23 +461,7 @@ fn emit_build_output(
     }
 }
 
-fn emit_nextjs_adapter_compatibility_status(
-    json: bool,
-    manifest: &manifest::Manifest,
-    phase: output::Phase,
-) {
-    let Some(compatibility) = nextjs_adapter_compatibility(manifest) else {
-        return;
-    };
-    output::status(
-        json,
-        "~",
-        crate::nextjs_adapter::format_nextjs_adapter_report(&compatibility),
-        phase,
-    );
-}
-
-fn try_generate_nextjs_adapter_manifest(
+fn try_generate_nextjs_manifest(
     workspace_root: &Path,
     project_dir: &Path,
     output_dir: &Path,
@@ -528,10 +472,10 @@ fn try_generate_nextjs_adapter_manifest(
         return Ok(None);
     }
 
-    let Some(descriptor) = crate::nextjs_adapter::load_descriptor(project_dir)? else {
-        return Ok(None);
-    };
-    if descriptor.version != 1 {
+    let descriptor = crate::nextjs_adapter::load_descriptor(project_dir)?;
+    if let Some(descriptor) = &descriptor
+        && descriptor.version != 1
+    {
         return Err(output::coded_error(
             "INVALID_NEXT_ADAPTER_OUTPUT",
             format!(
@@ -542,21 +486,62 @@ fn try_generate_nextjs_adapter_manifest(
     }
 
     let Some(standalone) = resolve_nextjs_standalone_server(project_dir, output_dir) else {
-        tracing::warn!(
-            output_dir = %output_dir.display(),
-            "Next.js adapter descriptor found, but standalone server output is unavailable"
-        );
+        if detection
+            .metadata
+            .ssr_analysis
+            .as_ref()
+            .is_some_and(|ssr| ssr.has_standalone_output())
+        {
+            return Err(output::coded_error(
+                "MISSING_BUILD_OUTPUT",
+                format!(
+                    "server.js not found in standalone output {}. \
+                     Ensure `output: 'standalone'` is set in next.config.js \
+                     and `next build` completed successfully.",
+                    output_dir.display()
+                ),
+            ));
+        }
         return Ok(None);
     };
 
+    let server = &standalone.server_dir;
+    let legacy_static = descriptor.is_none()
+        && legacy_static_layers_safe(server).unwrap_or_else(|error| {
+            tracing::warn!(%error, "Keeping assets in Next.js Compute");
+            false
+        });
     prepare_nextjs_standalone_for_server(
         workspace_root,
         project_dir,
         output_dir,
-        &standalone.server_dir,
-        false,
+        server,
+        legacy_static,
         json,
     )?;
+    let has_public = (legacy_static || descriptor.is_some())
+        && nextjs_public_layer_safe(server, descriptor.as_ref())?;
+    let Some(descriptor) = descriptor else {
+        let has_static = legacy_static && server.join("_static/_next/static").is_dir();
+        let auto = manifest::generate_nextjs_standalone_manifest_for_server(
+            has_static,
+            has_public,
+            &standalone.server_dir_relative,
+            &standalone.entry,
+        );
+        let mode = if has_static || has_public {
+            "STATIC + COMPUTE"
+        } else {
+            "COMPUTE"
+        };
+        output::status(
+            json,
+            "~",
+            format!("Auto-generated Next.js standalone manifest ({mode})"),
+            output::Phase::Build,
+        );
+        return Ok(Some(auto));
+    };
     let has_middleware = descriptor.has_middleware();
     if has_middleware {
         output::status(
@@ -566,23 +551,43 @@ fn try_generate_nextjs_adapter_manifest(
             output::Phase::Build,
         );
     }
-    let static_file_count = copy_nextjs_adapter_static_files(project_dir, output_dir, &descriptor)?;
-    let prerender_pages = copy_nextjs_adapter_prerenders(project_dir, output_dir, &descriptor)?;
-    let public_root = standalone.server_dir.join("public");
-    let has_public =
-        public_root.is_dir() && public_layer_safe_for_nextjs_adapter(&public_root, &descriptor)?;
-    let public_dir = join_manifest_path(
-        standalone.server_dir_relative.as_deref().unwrap_or(""),
-        "public",
-    );
-    let compatibility = descriptor.compatibility_summary();
-    let manifest_compatibility = descriptor.manifest_compatibility_summary();
+    let mut manifest_compatibility = descriptor.manifest_compatibility_summary();
+    let files = descriptor.static_file_mappings_for_static_layer(project_dir)?;
+    let prerenders = descriptor.static_prerender_mappings_for_static_layer(project_dir)?;
+    let has_static = stage_nextjs_files(
+        &output_dir.join("_static"),
+        files
+            .iter()
+            .map(|file| (file.source.as_path(), file.target.as_str())),
+        &mut manifest_compatibility["platform"]["staticFiles"],
+        json,
+    )?;
+    let has_prerenders = stage_nextjs_files(
+        &output_dir.join("_prerender"),
+        prerenders
+            .iter()
+            .map(|file| (file.source.as_path(), file.target.as_str())),
+        &mut manifest_compatibility["platform"]["prerenders"],
+        json,
+    )?;
+    let prerender_pages = if has_prerenders {
+        prerenders
+            .into_iter()
+            .map(|page| manifest::NextjsAdapterPrerenderPage {
+                pathname: page.pathname,
+                html: page.target,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let public_dir = join_manifest_path(&standalone.server_dir_relative, "public");
     let mut auto = manifest::generate_nextjs_adapter_manifest_for_server(
-        static_file_count > 0,
+        has_static,
         has_public,
         &public_dir,
         &standalone.entry,
-        prerender_pages.clone(),
+        prerender_pages,
     );
     auto.meta = Some(serde_json::json!({
         "adapter": {
@@ -598,157 +603,159 @@ fn try_generate_nextjs_adapter_manifest(
             "adapterCompatibility": &manifest_compatibility,
         },
     }));
-    let manifest_mode =
-        if has_middleware && static_file_count == 0 && !has_public && prerender_pages.is_empty() {
-            "COMPUTE fallback"
-        } else if has_middleware {
-            "guarded STATIC + COMPUTE"
-        } else {
-            "STATIC + COMPUTE"
-        };
+    let manifest_mode = if !has_static && !has_public && !has_prerenders {
+        "COMPUTE fallback"
+    } else if has_middleware {
+        "guarded STATIC + COMPUTE"
+    } else {
+        "STATIC + COMPUTE"
+    };
     output::status(
         json,
         "~",
         format!("Auto-generated Next.js adapter manifest ({manifest_mode})"),
         output::Phase::Build,
     );
-    output::status(
-        json,
-        "~",
-        crate::nextjs_adapter::format_nextjs_adapter_report(&compatibility),
-        output::Phase::Build,
-    );
     manifest::validate(&auto).map_err(|e| output::with_default_code(e, "INVALID_MANIFEST"))?;
     Ok(Some(auto))
 }
 
-fn copy_nextjs_adapter_static_files(
-    project_dir: &Path,
-    output_dir: &Path,
-    descriptor: &crate::nextjs_adapter::AdapterDescriptor,
-) -> anyhow::Result<usize> {
-    let mappings = descriptor.static_file_mappings_for_static_layer(project_dir)?;
-    if mappings.is_empty() {
-        return Ok(0);
+fn stage_nextjs_files<'a>(
+    root: &Path,
+    files: impl ExactSizeIterator<Item = (&'a Path, &'a str)> + Clone,
+    report: &mut serde_json::Value,
+    json: bool,
+) -> anyhow::Result<bool> {
+    if files.len() == 0 {
+        return Ok(false);
     }
-
-    let static_root = output_dir.join("_static");
-    for mapping in &mappings {
-        let target = prepare_copy_destination(&static_root, Path::new(&mapping.target))?;
-        std::fs::copy(&mapping.source, &target).with_context(|| {
+    // A catch-all STATIC layer exposes the entire directory. On repeated
+    // builds, never publish files no longer selected by the descriptor.
+    if root.is_dir() {
+        let targets = files
+            .clone()
+            .map(|(_, target)| Path::new(target))
+            .collect::<std::collections::BTreeSet<_>>();
+        if !asset_tree_matches(root, |path| targets.contains(path))? {
+            let reason = "unmapped files in the staging directory, run a clean Next.js build";
+            output::warn(
+                json,
+                format!("Keeping {} in Compute: {reason}", root.display()),
+                output::Phase::Build,
+            );
+            report["status"] = "compute_fallback".into();
+            report["staticLayerCount"] = 0.into();
+            report["reason"] = reason.into();
+            return Ok(false);
+        }
+    }
+    for (source, relative) in files {
+        let target = prepare_copy_destination(root, Path::new(relative))?;
+        std::fs::copy(source, &target).with_context(|| {
             format!(
-                "failed to copy Next.js static file {} -> {}",
-                mapping.source.display(),
+                "failed to copy Next.js file {} -> {}",
+                source.display(),
                 target.display()
             )
         })?;
     }
-
-    Ok(mappings.len())
+    Ok(true)
 }
 
-fn copy_nextjs_adapter_prerenders(
-    project_dir: &Path,
-    output_dir: &Path,
-    descriptor: &crate::nextjs_adapter::AdapterDescriptor,
-) -> anyhow::Result<Vec<manifest::NextjsAdapterPrerenderPage>> {
-    let mappings = descriptor.static_prerender_mappings_for_static_layer(project_dir)?;
-    if mappings.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let prerender_root = output_dir.join("_prerender");
-    let mut pages = Vec::with_capacity(mappings.len());
-    for mapping in &mappings {
-        let target = prepare_copy_destination(&prerender_root, Path::new(&mapping.target))?;
-        std::fs::copy(&mapping.source, &target).with_context(|| {
-            format!(
-                "failed to copy Next.js prerender file {} -> {}",
-                mapping.source.display(),
-                target.display()
-            )
-        })?;
-        pages.push(manifest::NextjsAdapterPrerenderPage {
-            pathname: mapping.pathname.clone(),
-            html: mapping.target.clone(),
-        });
-    }
-
-    Ok(pages)
-}
-
-fn nextjs_adapter_compatibility(manifest: &manifest::Manifest) -> Option<serde_json::Value> {
+fn nextjs_adapter_compatibility(manifest: &manifest::Manifest) -> Option<&serde_json::Value> {
     manifest
         .meta
         .as_ref()
         .and_then(|meta| meta.pointer("/next/adapterCompatibility"))
-        .cloned()
 }
 
-fn public_layer_safe_for_nextjs_adapter(
-    public_root: &Path,
-    descriptor: &crate::nextjs_adapter::AdapterDescriptor,
-) -> anyhow::Result<bool> {
-    if !descriptor.has_middleware() {
-        return Ok(true);
-    }
+// Without an adapter descriptor we cannot prove individual paths are disjoint.
+// Keep the directory in Compute if Next may handle requests before public files.
+fn legacy_static_layers_safe(server_dir: &Path) -> anyhow::Result<bool> {
+    let read = |file: &str| -> anyhow::Result<serde_json::Value> {
+        let path = server_dir.join(".next").join(file);
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("failed to parse {}", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(serde_json::Value::Null)
+            }
+            Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+        }
+    };
+    let routes = read("routes-manifest.json")?;
+    let has_rules =
+        |rules: &serde_json::Value| rules.as_array().is_some_and(|items| !items.is_empty());
+    let custom_redirect = routes["redirects"]
+        .as_array()
+        .is_some_and(|rules| rules.iter().any(|rule| rule["internal"] != true));
+    Ok(routes["basePath"].as_str().is_none_or(str::is_empty)
+        && !custom_redirect
+        && !has_rules(&routes["headers"])
+        && !has_rules(&routes["rewrites"]["beforeFiles"])
+        && read("server/middleware-manifest.json")?["middleware"]["/"].is_null()
+        && read("server/functions-config-manifest.json")?["functions"]["/_middleware"].is_null())
+}
 
-    let pathnames = public_asset_pathnames(public_root)?;
-    if pathnames.is_empty() {
+fn nextjs_public_layer_safe(
+    server_dir: &Path,
+    descriptor: Option<&crate::nextjs_adapter::AdapterDescriptor>,
+) -> anyhow::Result<bool> {
+    let public_root = server_dir.join("public");
+    if !public_root.is_dir() {
         return Ok(false);
     }
-    Ok(pathnames
-        .iter()
-        .all(|pathname| descriptor.pathname_safe_for_public_layer(pathname)))
-}
-
-fn public_asset_pathnames(public_root: &Path) -> anyhow::Result<Vec<String>> {
-    let mut pathnames = Vec::new();
-    collect_public_asset_pathnames(public_root, public_root, &mut pathnames)?;
-    pathnames.sort();
-    Ok(pathnames)
-}
-
-fn collect_public_asset_pathnames(
-    base: &Path,
-    dir: &Path,
-    pathnames: &mut Vec<String>,
-) -> anyhow::Result<()> {
-    for entry in
-        std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
+    // A public layer is mounted at / and cannot enforce Next's basePath.
+    if descriptor
+        .and_then(|adapter| adapter.config.base_path.as_deref())
+        .is_some_and(|path| !path.is_empty())
     {
-        let entry = entry?;
-        let path = entry.path();
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() {
-            collect_public_asset_pathnames(base, &path, pathnames)?;
-            continue;
-        }
-        if !file_type.is_file() {
-            continue;
-        }
-
-        let relative = path
-            .strip_prefix(base)
-            .with_context(|| format!("failed to relativize {}", path.display()))?;
-        let mut url_path = String::from("/");
-        let mut first = true;
-        for component in relative.components() {
-            let std::path::Component::Normal(segment) = component else {
-                anyhow::bail!("unsafe public asset path: {}", relative.display());
-            };
-            let Some(segment) = segment.to_str() else {
-                anyhow::bail!("public asset path is not UTF-8: {}", relative.display());
-            };
-            if !first {
-                url_path.push('/');
-            }
-            first = false;
-            url_path.push_str(segment);
-        }
-        pathnames.push(url_path);
+        return Ok(false);
     }
-    Ok(())
+    let guarded = descriptor.filter(|adapter| {
+        adapter.has_middleware() || adapter.edge_rule_lowering_counts().unsupported > 0
+    });
+
+    let mut found_file = false;
+    let safe = asset_tree_matches(&public_root, |relative| {
+        found_file = true;
+        // Edge can also serve index.html at its parent URL.
+        if relative.ends_with("index.html") {
+            return false;
+        }
+        let Some(adapter) = guarded else { return true };
+        let Some(pathname) = relative.to_str() else {
+            return false;
+        };
+        let pathname = pathname.replace(std::path::MAIN_SEPARATOR, "/");
+        pathname
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/-._~".contains(&c))
+            && adapter.pathname_safe_for_public_layer(&format!("/{pathname}"))
+    })?;
+    Ok(safe && found_file)
+}
+
+fn asset_tree_matches(root: &Path, mut accepts: impl FnMut(&Path) -> bool) -> anyhow::Result<bool> {
+    if root.is_symlink() {
+        return Ok(false);
+    }
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in
+            std::fs::read_dir(&dir).with_context(|| format!("failed to read {}", dir.display()))?
+        {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            let path = entry.path();
+            if file_type.is_dir() {
+                dirs.push(path);
+            } else if !file_type.is_file() || !accepts(path.strip_prefix(root)?) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Try to auto-generate an SSR manifest for known frameworks.
@@ -1198,7 +1205,7 @@ fn is_nextjs_standalone_framework(framework: &str) -> bool {
 #[derive(Debug, Clone)]
 struct NextStandaloneServer {
     server_dir: std::path::PathBuf,
-    server_dir_relative: Option<String>,
+    server_dir_relative: String,
     entry: String,
 }
 
@@ -1215,41 +1222,23 @@ fn resolve_nextjs_standalone_server(
     output_dir: &Path,
 ) -> Option<NextStandaloneServer> {
     let root_server = output_dir.join("server.js");
-    if root_server.is_file() {
-        return Some(NextStandaloneServer {
-            server_dir: output_dir.to_path_buf(),
-            server_dir_relative: None,
-            entry: "server.js".to_string(),
-        });
-    }
-
-    if !is_nextjs_standalone_dir(output_dir) {
+    let standalone = is_nextjs_standalone_dir(output_dir);
+    let server_dir = if root_server.is_file() && (!standalone || output_dir.join(".next").is_dir())
+    {
+        output_dir.to_path_buf()
+    } else if standalone {
+        // A traced workspace helper at the root need not be the app entry.
+        find_nested_standalone_server_dir(project_dir, output_dir)?
+    } else {
         return None;
-    }
-
-    let server_dir = find_nested_standalone_server_dir(project_dir, output_dir)?;
-    let server_dir_relative = relative_manifest_path(output_dir, &server_dir)?;
+    };
+    let server_dir_relative = path_to_manifest_string(server_dir.strip_prefix(output_dir).ok()?);
     let entry = join_manifest_path(&server_dir_relative, "server.js");
-
-    tracing::info!(
-        output_dir = %output_dir.display(),
-        server_dir = %server_dir.display(),
-        entry,
-        "using nested Next.js standalone server entry"
-    );
-
     Some(NextStandaloneServer {
         server_dir,
-        server_dir_relative: Some(server_dir_relative),
+        server_dir_relative,
         entry,
     })
-}
-
-fn relative_manifest_path(root: &Path, path: &Path) -> Option<String> {
-    path.strip_prefix(root)
-        .ok()
-        .map(path_to_manifest_string)
-        .filter(|path| !path.is_empty())
 }
 
 fn path_to_manifest_string(path: &Path) -> String {
@@ -1357,12 +1346,17 @@ fn collect_nested_standalone_server_dirs(
         };
 
         if file_type.is_dir() {
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| matches!(name, "node_modules" | ".next" | ".onreza"))
-            {
-                continue;
+            let name = entry.file_name();
+            match name.to_str() {
+                Some("node_modules" | ".next" | ".onreza") => continue,
+                // Assets below a server can themselves include server.js. These
+                // names are also valid package names, e.g. apps/public.
+                Some("public" | "_static" | "_prerender")
+                    if dir.join("server.js").is_file() && !path.join(".next").is_dir() =>
+                {
+                    continue;
+                }
+                _ => {}
             }
             collect_nested_standalone_server_dirs(project_dir, &path, depth + 1, matches);
             continue;
@@ -1407,8 +1401,6 @@ fn path_file_name_matches(path: &Path, expected: &Path) -> bool {
 
 /// Prepare Next.js standalone output by copying static assets and public files
 /// into the correct directory structure for STATIC + COMPUTE layers.
-///
-/// Safe to call after a partial run: skips copy steps when the destination directory already exists.
 #[cfg(test)]
 fn prepare_nextjs_standalone(
     project_dir: &Path,
@@ -1433,84 +1425,18 @@ fn prepare_nextjs_standalone_for_server(
     copy_cdn_static: bool,
     json: bool,
 ) -> anyhow::Result<()> {
-    let next_static_src = project_dir.join(".next/static");
-
-    if !next_static_src.is_dir() {
-        output::status(
-            json,
-            "~",
-            "No .next/static/ found — standalone output will have no static assets",
-            output::Phase::Build,
-        );
-    } else {
-        // 1. Copy .next/static/ → {server}/.next/static/ (for server.js)
-        let server_static_dst = server_dir.join(".next/static");
-        if !server_static_dst.is_dir() {
-            output::status(
-                json,
-                "+",
-                "Copying .next/static/ for server.js",
-                output::Phase::Build,
-            );
-            copy_dir_recursive(&next_static_src, &server_static_dst)?;
-        } else {
-            output::status(
-                json,
-                "~",
-                ".next/static/ already present, skipping copy",
-                output::Phase::Build,
-            );
-        }
-
+    // Tracing can include only a subset of either directory. Keep App Route
+    // bodies in Next's cache with their status, headers and revalidation policy.
+    let static_src = project_dir.join(".next/static");
+    if static_src.is_dir() && !static_src.is_symlink() {
+        merge_nextjs_assets(&static_src, server_dir, ".next/static", json)?;
         if copy_cdn_static {
-            // 2. Copy .next/static/ → {server}/_static/_next/static/ (for CDN STATIC layer)
-            let cdn_static_dst = server_dir.join("_static/_next/static");
-            if !cdn_static_dst.is_dir() {
-                output::status(
-                    json,
-                    "+",
-                    "Copying static assets to _static/ for CDN",
-                    output::Phase::Build,
-                );
-                copy_dir_recursive(&next_static_src, &cdn_static_dst)?;
-            } else {
-                output::status(
-                    json,
-                    "~",
-                    "_static/ already present, skipping copy",
-                    output::Phase::Build,
-                );
-            }
+            merge_nextjs_assets(&static_src, server_dir, "_static/_next/static", json)?;
         }
     }
+    copy_public_assets(workspace_root, project_dir, bundle_root, server_dir, json)?;
 
-    // 3. Copy public/ → {server}/public/ (STATIC layer for root-level assets)
-    let public_src = project_dir.join("public");
-    if public_src.is_dir() {
-        let public_dst = server_dir.join("public");
-        if !public_dst.is_dir() {
-            output::status(json, "+", "Copying public/ assets", output::Phase::Build);
-            copy_dir_recursive(&public_src, &public_dst)?;
-        } else {
-            output::status(
-                json,
-                "~",
-                "public/ already present, skipping copy",
-                output::Phase::Build,
-            );
-        }
-    }
-
-    // 4. Copy metadata route .body files → {server}/public/<name>
-    //
-    // Next.js App Router compiles static metadata files (favicon.ico, robots.txt,
-    // opengraph-image.png, etc.) into .next/server/app/**/*.body. In standalone mode,
-    // server.js may return 404 for these routes because it expects a reverse proxy to
-    // serve them. Copying the .body files into the STATIC public/ layer ensures they
-    // are served from CDN without hitting the COMPUTE layer.
-    copy_metadata_routes(server_dir, json)?;
-
-    // 5. Copy missing Prisma external packages into the standalone bundle root node_modules.
+    // Copy missing Prisma external packages into the standalone bundle root node_modules.
     //
     // Prisma 6+ generates a client into `@prisma/client-<hash>` (a content-addressed
     // package). Next.js standalone file tracing may not include these dynamically-named
@@ -1585,107 +1511,50 @@ fn prune_broken_pnpm_hoist_symlinks_in_dir(dir: &Path, removed: &mut usize) -> a
     Ok(())
 }
 
-/// Copy compiled Next.js metadata route `.body` files into `public/` for CDN delivery.
-///
-/// Next.js App Router compiles `app/favicon.ico`, `app/robots.txt`, etc. into
-/// `.next/server/app/**/*.body` files. These are served as metadata routes by server.js,
-/// but standalone server.js may not handle them reliably. Copying them to `public/`
-/// (dropping the `.body` extension) lets the STATIC layer serve them directly.
-///
-/// Only files whose path maps cleanly to a URL-safe public path are copied.
-/// Dynamically-generated metadata routes (those without a `.body` counterpart) are unaffected.
-fn copy_metadata_routes(output_dir: &Path, json: bool) -> anyhow::Result<()> {
-    let app_server_dir = output_dir.join(".next/server/app");
-    if !app_server_dir.is_dir() {
+fn copy_public_assets(
+    workspace_root: &Path,
+    project_dir: &Path,
+    bundle_root: &Path,
+    server_dir: &Path,
+    json: bool,
+) -> anyhow::Result<()> {
+    let src = project_dir.join("public");
+    if !src.is_dir() {
         return Ok(());
     }
 
-    let public_dst = output_dir.join("public");
-    ensure_directory_tree_without_symlinks(output_dir, Path::new("public"))?;
-    let mut copied = 0usize;
+    // A monorepo may link public/ to a shared assets directory.
+    let src = src.canonicalize()?;
+    let bundle = bundle_root.canonicalize()?;
+    if !src.starts_with(workspace_root.canonicalize()?)
+        || src.starts_with(&bundle)
+        || bundle.starts_with(&src)
+    {
+        output::warn(
+            json,
+            "Skipping public/ outside the workspace or overlapping the standalone bundle",
+            output::Phase::Build,
+        );
+        return Ok(());
+    }
+    merge_nextjs_assets(&src, server_dir, "public", json)
+}
 
-    collect_body_files(&app_server_dir, &app_server_dir, &public_dst, &mut copied)?;
-
+fn merge_nextjs_assets(
+    src: &Path,
+    server_dir: &Path,
+    relative: &str,
+    json: bool,
+) -> anyhow::Result<()> {
+    ensure_directory_tree_without_symlinks(server_dir, Path::new(relative))?;
+    let copied = copy_dir_recursive(src, &server_dir.join(relative))?;
     if copied > 0 {
         output::status(
             json,
             "+",
-            format!("Copied {copied} metadata route(s) to public/ (favicon.ico, etc.)"),
+            format!("Added {copied} missing {relative}/ asset(s)"),
             output::Phase::Build,
         );
-    }
-
-    Ok(())
-}
-
-fn collect_body_files(
-    base: &Path,
-    current: &Path,
-    public_dst: &Path,
-    copied: &mut usize,
-) -> anyhow::Result<()> {
-    for entry in std::fs::read_dir(current)
-        .with_context(|| format!("failed to read {}", current.display()))?
-    {
-        let entry = entry?;
-        let ft = entry.file_type()?;
-        let path = entry.path();
-
-        if ft.is_symlink() {
-            continue;
-        }
-
-        if ft.is_dir() {
-            collect_body_files(base, &path, public_dst, copied)?;
-        } else if ft.is_file() {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-
-            // Only process .body files
-            if !name_str.ends_with(".body") {
-                continue;
-            }
-
-            // Strip .body to get the public filename (e.g. "favicon.ico.body" → "favicon.ico")
-            let public_name = &name_str[..name_str.len() - ".body".len()];
-
-            // Compute relative path from app server dir for nested metadata routes
-            // (e.g. .next/server/app/og/opengraph-image.body → og/opengraph-image.png)
-            let rel = path
-                .strip_prefix(base)
-                .context("failed to compute relative path")?
-                .with_file_name(public_name);
-
-            let dst = public_dst.join(&rel);
-
-            match std::fs::symlink_metadata(&dst) {
-                Ok(metadata) if metadata.file_type().is_symlink() => {
-                    anyhow::bail!(
-                        "refusing to copy metadata route through destination symlink: {}",
-                        dst.display()
-                    );
-                }
-                Ok(_) => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to inspect {}", dst.display()));
-                }
-            }
-
-            if let Some(parent) = dst.parent() {
-                let relative_parent = parent
-                    .strip_prefix(public_dst)
-                    .context("metadata route destination escaped public directory")?;
-                ensure_directory_tree_without_symlinks(public_dst, relative_parent)?;
-            }
-
-            std::fs::copy(&path, &dst).with_context(|| {
-                format!("failed to copy {} → {}", path.display(), dst.display())
-            })?;
-
-            *copied += 1;
-        }
     }
     Ok(())
 }
@@ -1748,21 +1617,22 @@ fn prepare_copy_destination(root: &Path, relative: &Path) -> anyhow::Result<Path
     ensure_directory_tree_without_symlinks(root, parent)?;
 
     let destination = root.join(parent).join(file_name);
-    match std::fs::symlink_metadata(&destination) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
+    copy_destination_type(&destination)?;
+    Ok(destination)
+}
+
+fn copy_destination_type(path: &Path) -> anyhow::Result<Option<std::fs::FileType>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_symlink() => {
             anyhow::bail!(
                 "copy destination must not be a symbolic link: {}",
-                destination.display()
+                path.display()
             );
         }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(error)
-                .with_context(|| format!("failed to inspect {}", destination.display()));
-        }
+        Ok(metadata) => Ok(Some(metadata.file_type())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("failed to inspect {}", path.display())),
     }
-    Ok(destination)
 }
 
 /// Copy Prisma generated client packages missing from standalone output.
@@ -1953,40 +1823,30 @@ fn canonical_pnpm_store_roots(
     Ok(roots)
 }
 
-/// Recursively copy a directory tree. Skips symlinks (consistent with deploy/bundle.rs).
-fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<()> {
+/// Merge real directories only. Existing entries win all other conflicts.
+fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<usize> {
     std::fs::create_dir_all(dst)
         .with_context(|| format!("failed to create directory: {}", dst.display()))?;
-
+    let mut copied = 0;
     for entry in std::fs::read_dir(src)
         .with_context(|| format!("failed to read directory: {}", src.display()))?
     {
         let entry = entry?;
         let ft = entry.file_type()?;
-
-        // Skip symlinks — consistent with deploy/bundle.rs
-        if ft.is_symlink() {
-            tracing::debug!(path = %entry.path().display(), "skipping symlink in copy");
+        let path = entry.path();
+        if !ft.is_dir() && !ft.is_file() {
             continue;
         }
-
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-
-        if ft.is_dir() {
-            copy_dir_recursive(&src_path, &dst_path)?;
-        } else if ft.is_file() {
-            std::fs::copy(&src_path, &dst_path).with_context(|| {
-                format!(
-                    "failed to copy {} → {}",
-                    src_path.display(),
-                    dst_path.display()
-                )
+        let target = dst.join(entry.file_name());
+        let existing = copy_destination_type(&target)?;
+        if ft.is_dir() && existing.is_none_or(|entry| entry.is_dir()) {
+            copied += copy_dir_recursive(&path, &target)?;
+        } else if ft.is_file() && existing.is_none() {
+            std::fs::copy(&path, &target).with_context(|| {
+                format!("failed to copy {} → {}", path.display(), target.display())
             })?;
-        } else {
-            tracing::warn!(path = %src_path.display(), "skipping non-regular file");
+            copied += 1;
         }
     }
-
-    Ok(())
+    Ok(copied)
 }
