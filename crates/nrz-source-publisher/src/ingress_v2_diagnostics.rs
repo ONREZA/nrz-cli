@@ -78,12 +78,19 @@ pub struct PreOpenDiagnostic {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PreOpenFailure {
+pub(super) struct PreOpenFailure {
     stage: PreOpenStage,
     reason: &'static str,
     attempt: u32,
     elapsed_ms: u128,
     stage_elapsed_ms: u128,
+}
+
+impl PreOpenFailure {
+    pub(super) fn handshake_timed_out(&self) -> bool {
+        self.stage == PreOpenStage::QuicHandshake
+            && matches!(self.reason, "deadline_elapsed" | "connection_timed_out")
+    }
 }
 
 impl PreOpenDiagnostic {
@@ -112,10 +119,9 @@ impl PreOpenDiagnostic {
     }
 
     pub fn quic_handshake_timed_out(&self) -> bool {
-        self.failures.iter().any(|failure| {
-            failure.stage == PreOpenStage::QuicHandshake
-                && matches!(failure.reason, "deadline_elapsed" | "connection_timed_out")
-        })
+        self.failures
+            .last()
+            .is_some_and(PreOpenFailure::handshake_timed_out)
     }
 }
 
@@ -178,7 +184,7 @@ impl OpeningProgress {
         self.stage_started = Instant::now();
     }
 
-    pub(super) fn record(&mut self, error: &anyhow::Error) {
+    pub(super) fn record(&mut self, error: &anyhow::Error) -> &PreOpenFailure {
         let (stage, reason) = if unsupported_alpn(error.as_ref()) {
             (PreOpenStage::Alpn, "unsupported_alpn")
         } else {
@@ -192,6 +198,7 @@ impl OpeningProgress {
             elapsed_ms: (now - self.started).as_millis(),
             stage_elapsed_ms: (now - self.stage_started).as_millis(),
         });
+        self.failures.last().expect("failure just recorded")
     }
 
     pub(super) fn finish(

@@ -387,6 +387,134 @@ async fn frozen_integrity_failure_and_malformed_request_are_terminal() {
 }
 
 #[tokio::test]
+async fn admitted_ipv6_only_receiver_accepts_the_direct_transfer() {
+    if std::net::UdpSocket::bind("[::1]:0").is_err() {
+        return; // IPv6 is optional on the client host.
+    }
+    let receiver = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("[::1]:0")
+        .unwrap()
+        .relay_mode(iroh::RelayMode::Disabled)
+        .alpns(vec![wire::RESUME_ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let (provider, hash, _) = fixture().await;
+    let transfer = start_publish(provider, &receiver, hash);
+    let (_connection, mut reply) =
+        tokio::time::timeout(Duration::from_secs(3), accept(&receiver, false))
+            .await
+            .expect("direct IPv6 handshake");
+    published(&mut reply, hash).await;
+    assert_eq!(
+        transfer.await.unwrap().unwrap(),
+        PublicationOutcome::Published
+    );
+    receiver.close().await;
+}
+
+#[tokio::test]
+async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
+    let sink = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (provider, hash, _) = fixture().await;
+    let target = TransferTarget {
+        endpoint_id: iroh::SecretKey::generate().public().to_string(),
+        direct_addresses: vec![sink.local_addr().unwrap()],
+        operation_id: Uuid::from_u128(1),
+        session_id: Uuid::from_u128(2),
+        manifest_blake3: hash.to_string(),
+    };
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let transfer = tokio::spawn(provider.publish_resume_with_reconciliation(
+        target,
+        "original-grant".into(),
+        deadline,
+        deadline,
+        || async { panic!("no Open reached the sink") },
+    ));
+    let mut packet = [0; 2048];
+    let mut last = None;
+    for _ in 0..MAX_FAST_GENERATIONS {
+        let from = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let (_, from) = sink.recv_from(&mut packet).await.unwrap();
+                if Some(from) != last {
+                    return from;
+                }
+            }
+        })
+        .await
+        .expect("a new UDP path for each attempt");
+        last = Some(from);
+        tokio::time::pause();
+        tokio::time::advance(MAX_FAST_GENERATION_TIME).await;
+        tokio::time::resume();
+    }
+    let error = transfer.await.unwrap().unwrap_err();
+    let proof = error.downcast_ref::<OpenNotSent>().unwrap();
+    assert!(proof.diagnostic().quic_handshake_timed_out());
+    let diagnostic = serde_json::json!(proof.diagnostic());
+    assert_eq!(diagnostic["openingAttempts"], MAX_FAST_GENERATIONS);
+    assert_eq!(
+        diagnostic["failures"].as_array().unwrap().len(),
+        MAX_FAST_GENERATIONS as usize
+    );
+}
+
+#[tokio::test]
+async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
+    let receiver = receiver(wire::RESUME_ALPN).await;
+    let (provider, hash, _) = fixture().await;
+    let original = provider.endpoint.clone();
+    let mut target = target(&receiver, hash);
+    let server = target.direct_addresses[0];
+    let proxy = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    target.direct_addresses = vec![proxy.local_addr().unwrap()];
+    // Simulate a stale NAT mapping: drop the first flow for its whole lifetime.
+    let forward = async {
+        let mut packet = [0; 65536];
+        let (_, blocked) = proxy.recv_from(&mut packet).await.unwrap();
+        let mut client = None;
+        loop {
+            let (len, from) = proxy.recv_from(&mut packet).await.unwrap();
+            let to = if from == blocked {
+                continue;
+            } else if from == server {
+                client.unwrap()
+            } else {
+                client = Some(from);
+                server
+            };
+            proxy.send_to(&packet[..len], to).await.unwrap();
+        }
+    };
+    let deadline = Instant::now() + MAX_FAST_GENERATION_TIME + Duration::from_secs(5);
+    let transfer = provider.publish_resume_with_reconciliation(
+        target,
+        "original-grant".into(),
+        deadline,
+        deadline,
+        || async { panic!("no Open was sent on the failed path") },
+    );
+    let serve = async {
+        let (connection, mut reply) = accept(&receiver, false).await;
+        assert_eq!(connection.remote_id(), original.id());
+        published(&mut reply, hash).await;
+        connection
+    };
+    tokio::select! {
+        () = forward => unreachable!(),
+        (result, _connection) = async { tokio::join!(transfer, serve) } => {
+            assert_eq!(result.unwrap(), PublicationOutcome::Published);
+            assert!(original.is_closed(), "superseded endpoint was not closed");
+        }
+        () = tokio::time::sleep_until(deadline + Duration::from_secs(1)) => panic!("retry timed out"),
+    }
+    receiver.close().await;
+}
+
+#[tokio::test]
 async fn exhausted_connections_report_the_exact_operation_as_unopened() {
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (provider, hash, _) = fixture().await;
@@ -430,6 +558,28 @@ async fn exhausted_connections_report_the_exact_operation_as_unopened() {
     assert_eq!(failures[0]["attempt"], 1);
     assert!(!diagnostic.to_string().contains("127.0.0.1"));
     assert!(!diagnostic.to_string().contains("original-grant"));
+}
+
+#[test]
+fn a_later_open_stream_failure_supersedes_a_handshake_timeout() {
+    let now = Instant::now();
+    let mut progress = OpeningProgress::new(MAX_FAST_GENERATIONS);
+    progress.begin_attempt();
+    progress.enter(PreOpenStage::QuicHandshake);
+    assert!(
+        progress
+            .record(&OpeningDeadlineElapsed.into())
+            .handshake_timed_out()
+    );
+    progress.begin_attempt();
+    progress.enter(PreOpenStage::OpenStream);
+    assert!(
+        !progress
+            .record(&OpeningDeadlineElapsed.into())
+            .handshake_timed_out()
+    );
+    let diagnostic = progress.finish(Uuid::from_u128(1), now, now, None, Duration::ZERO);
+    assert!(!diagnostic.quic_handshake_timed_out());
 }
 
 #[tokio::test]

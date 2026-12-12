@@ -324,6 +324,7 @@ fn a_quic_handshake_timeout_explains_the_udp_transfer_in_cli_and_build_logs() {
     assert!(cli.error.contains(&operation.to_string()));
 
     let reported = super::super::pre_source::pre_source_failure_diagnostic(&error, None).unwrap();
+    assert_eq!(reported.code, "UPLOAD_FAILED");
     assert!(reported.message.contains(hint));
     assert!(reported.message.contains(&operation.to_string()));
     assert_eq!(reported.details.as_ref(), cli.details);

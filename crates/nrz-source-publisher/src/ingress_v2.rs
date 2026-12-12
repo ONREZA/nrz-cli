@@ -100,6 +100,7 @@ type Reconciliation = Box<
 
 pub struct TransferProvider {
     endpoint: Endpoint,
+    closing: tokio::task::JoinSet<()>,
     blobs: BTreeMap<[u8; 32], CatalogBlob>,
     _frozen: Option<tempfile::TempDir>,
     #[cfg(test)]
@@ -158,42 +159,52 @@ impl TransferProvider {
                 );
             }
         }
-        let transport = QuicTransportConfig::builder()
-            .max_concurrent_bidi_streams(VarInt::from_u32(4))
-            .max_concurrent_uni_streams(VarInt::from_u32(0))
-            .datagram_receive_buffer_size(None)
-            .datagram_send_buffer_size(0)
-            .build();
         let started = Instant::now();
-        let endpoint = async {
-            Ok::<_, anyhow::Error>(
-                Endpoint::builder(presets::Minimal)
-                    .clear_ip_transports()
-                    .bind_addr("0.0.0.0:0")?
-                    .relay_mode(iroh::RelayMode::Disabled)
-                    .alpns(vec![wire::ALPN.to_vec()])
-                    .transport_config(transport)
-                    .bind()
-                    .await?,
-            )
-        }
-        .await
-        .with_context(|| {
-            PreOpenDiagnostic::before_connect(
-                None,
-                PreOpenStage::EndpointBind,
-                "bind_failed",
-                started.elapsed(),
-            )
-        })?;
+        let endpoint = Self::bind_endpoint(iroh::SecretKey::generate())
+            .await
+            .with_context(|| {
+                PreOpenDiagnostic::before_connect(
+                    None,
+                    PreOpenStage::EndpointBind,
+                    "bind_failed",
+                    started.elapsed(),
+                )
+            })?;
         Ok(Self {
             endpoint,
+            closing: tokio::task::JoinSet::new(),
             blobs: catalog,
             _frozen: frozen,
             #[cfg(test)]
             encoder_gate: std::sync::Mutex::new(None),
         })
     }
+    async fn bind_endpoint(key: iroh::SecretKey) -> anyhow::Result<Endpoint> {
+        let transport = QuicTransportConfig::builder()
+            .max_concurrent_bidi_streams(VarInt::from_u32(4))
+            .max_concurrent_uni_streams(VarInt::from_u32(0))
+            .datagram_receive_buffer_size(None)
+            .datagram_send_buffer_size(0)
+            .build();
+        Ok(Endpoint::builder(presets::Minimal)
+            .secret_key(key)
+            .relay_mode(iroh::RelayMode::Disabled)
+            .alpns(vec![wire::ALPN.to_vec()])
+            .transport_config(transport)
+            .bind()
+            .await?)
+    }
+
+    // A stale UDP mapping can blackhole every retry on the same socket.
+    // Reuse the admitted key and spend only the pre-Open backoff on a new path.
+    async fn rebind_before_open(&mut self, retry_at: Instant) {
+        let binding = Self::bind_endpoint(self.endpoint.secret_key().clone());
+        if let Ok(Ok(endpoint)) = tokio::time::timeout_at(retry_at, binding).await {
+            let previous = std::mem::replace(&mut self.endpoint, endpoint);
+            self.closing.spawn(async move { previous.close().await });
+        }
+    }
+
     pub fn endpoint_id(&self) -> String {
         self.endpoint.id().to_string()
     }
@@ -255,7 +266,7 @@ impl TransferProvider {
         .await
     }
     async fn run(
-        self,
+        mut self,
         target: TransferTarget,
         grant: String,
         opening_deadline: Instant,
@@ -306,6 +317,9 @@ impl TransferProvider {
             let retired = producer.retire().await;
             let closing = Instant::now();
             self.endpoint.close().await;
+            // Draining a timed-out handshake can take several seconds. Overlap
+            // that work with retries and finish it before retiring the provider.
+            while self.closing.join_next().await.is_some() {}
             if let Err(error) = retired
                 && !consumer_closed(&error)
             {
@@ -332,7 +346,7 @@ impl TransferProvider {
     }
     #[allow(clippy::too_many_arguments)]
     async fn publish_inner(
-        &self,
+        &mut self,
         target: TransferTarget,
         grant: String,
         opening_deadline: Instant,
@@ -526,8 +540,11 @@ impl TransferProvider {
                             if retry_at >= opening_deadline {
                                 return Err(error);
                             }
-                            opening_progress.record(&error);
+                            let timed_out = opening_progress.record(&error).handshake_timed_out();
                             opening_progress.enter(PreOpenStage::RetryDelay);
+                            if timed_out {
+                                self.rebind_before_open(retry_at).await;
+                            }
                         }
                         attaching = *attempted;
                         tokio::time::sleep_until(retry_at).await;

@@ -266,12 +266,18 @@ fn complete_transfer(
 }
 
 fn pre_open_cli_error(diagnostic: &PreOpenDiagnostic) -> anyhow::Error {
-    let error = crate::errors::CliError::new("INTERNAL_ERROR", diagnostic.to_string())
+    let handshake_timeout = diagnostic.quic_handshake_timed_out();
+    let code = if handshake_timeout {
+        "UPLOAD_FAILED"
+    } else {
+        "INTERNAL_ERROR"
+    };
+    let error = crate::errors::CliError::new(code, diagnostic.to_string())
         .phase(output::Phase::Deploy)
         .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}));
-    if diagnostic.quic_handshake_timed_out() {
+    if handshake_timeout {
         return error
-            .hint("Source transfer uses QUIC over UDP. Check outbound UDP from this machine and share the source operation ID and pre-Open diagnostic with support if the timeout recurs.")
+            .hint("Source transfer uses QUIC over UDP. Check outbound UDP or retry from another network. Share the source operation ID and pre-Open diagnostic with support if the timeout recurs.")
             .into_anyhow();
     }
     error.into_anyhow()
