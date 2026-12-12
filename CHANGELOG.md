@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.57.8] - 2026-12-12
+
+### 🐛 Bug Fixes
+
+- **build:** preserve Next.js standalone assets ([1b17e70](https://github.com/ONREZA/nrz-cli/commit/1b17e7046e6d1473655905d57d96ee5dabd908be))
+
 ## [0.57.7] - 2026-12-10
 
 ### 🔧 Changed
