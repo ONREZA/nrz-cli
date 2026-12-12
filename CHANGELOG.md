@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.59.0] - 2026-12-12
+
+### ✨ Features
+
+- **cli:** resume inactive hobby workspaces ([210013e](https://github.com/ONREZA/nrz-cli/commit/210013e3c86aab07b70ba87ea9af5c2bffe5760f))
+
 ## [0.58.1] - 2026-12-12
 
 ### 🐛 Bug Fixes
