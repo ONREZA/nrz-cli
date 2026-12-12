@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.58.1] - 2026-12-12
+
+### 🐛 Bug Fixes
+
+- **deploy:** retry stalled QUIC handshakes ([93e282f](https://github.com/ONREZA/nrz-cli/commit/93e282f36827cd6893360036ba60f0e97d9ef84e))
+
 ## [0.58.0] - 2026-12-12
 
 ### ✨ Features
