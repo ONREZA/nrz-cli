@@ -122,7 +122,7 @@ pub(super) async fn admit(
                 additional_properties: Default::default(),
                 protocol_version: crate::execution_context::EXECUTION_CONTEXT_PROTOCOL.to_string(),
                 environment_id: context
-                    .environment_id
+                    .product_environment_id
                     .parse()
                     .context("invalid environment ID")?,
                 branch,
@@ -158,7 +158,7 @@ pub(super) async fn admit(
     );
     let response: AdmissionResponse = value.try_into()?;
     anyhow::ensure!(
-        response.context.project_id == project_id.parse::<Uuid>()?.to_string()
+        response.context.product_id == project_id.parse::<Uuid>()?.to_string()
             && response.context.same_execution_target(context),
         "admission response belongs to another workspace, Product, Service, Source or environment"
     );

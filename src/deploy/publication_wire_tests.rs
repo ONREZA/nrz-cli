@@ -228,7 +228,7 @@ async fn admission_preserves_selection_and_rejects_another_scope() {
             serde_json::from_value(context_json()).unwrap();
         let result = wire::admit(
             &client,
-            &context.project_id,
+            &context.product_id,
             &context,
             "feature/a".into(),
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
@@ -264,7 +264,7 @@ async fn admission_context_conflict_preserves_structured_error_without_retry() {
         serde_json::from_value(context_json()).unwrap();
     let error = wire::admit(
         &client,
-        &context.project_id,
+        &context.product_id,
         &context,
         "feature/a".into(),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),

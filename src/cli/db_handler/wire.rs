@@ -152,7 +152,7 @@ pub(super) async fn attach(
     client: &ApiClient,
     db_id: &str,
     project_id: &str,
-    body: nrz_api::AttachmentRequestBody,
+    body: nrz_api::AttachmentRequestBody2,
 ) -> anyhow::Result<nrz_api::Database200ResponseDatumProjectAttachment> {
     let selected = (
         body.service_id,

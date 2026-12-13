@@ -246,7 +246,7 @@ impl ApiClient {
         &self,
         id: &str,
         project_id: &str,
-        body: AttachmentRequestBody,
+        body: AttachmentRequestBody2,
     ) -> anyhow::Result<Database200ResponseDatumProjectAttachment> {
         let response = self
             .platform()?

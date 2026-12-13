@@ -46,8 +46,8 @@ fn rules_api_with_publish(
     let (sender, receiver) = channel();
     let resolver = nrz_api::Resolve200Response {
         context: nrz_api::Resolve200ResponseContext {
-            project_id: PROJECT.parse().unwrap(),
-            environment_id: ENVIRONMENT.parse().unwrap(),
+            product_id: PROJECT.parse().unwrap(),
+            product_environment_id: ENVIRONMENT.parse().unwrap(),
             service_id: SERVICE.parse().unwrap(),
             environment_name: "preview".into(),
             selection_source: nrz_api::ResolveRequestBodySelectionSource::Explicit,

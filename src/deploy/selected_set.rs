@@ -281,9 +281,11 @@ async fn prepare_command(
         Some(&selected[0].to_string()),
     )
     .await?;
-    let environment_id = context.environment_id.parse::<Uuid>()?;
+    let environment_id = context.product_environment_id.parse::<Uuid>()?;
     let pending = {
-        let serving = client.environment_serving(&context.environment_id).await?;
+        let serving = client
+            .environment_serving(&context.product_environment_id)
+            .await?;
         let generation = args
             .expected_generation
             .clone()

@@ -95,7 +95,7 @@ pub async fn run(
             "~",
             format!(
                 "environment {} ({})",
-                materialized.context.environment_name, materialized.context.environment_id,
+                materialized.context.environment_name, materialized.context.product_environment_id,
             ),
             output::Phase::Dev,
         );

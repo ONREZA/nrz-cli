@@ -64,7 +64,6 @@
   "postV1DeploymentsByIdExecutionContextSkipBeforeSource",
   "postV1DeploymentsByIdSourceV2Metadata",
   "postV1DeploymentsByIdStaticSourceV2Admit",
-  "postV1DeploymentsByIdUploadFailed",
   "postV1DeploymentsSet",
   "postV1Device",
   "postV1DeviceToken",

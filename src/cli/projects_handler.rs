@@ -168,7 +168,7 @@ async fn create(
     link: bool,
 ) -> anyhow::Result<()> {
     let body = nrz_api::ProjectRequestBody {
-        name: name.clone(),
+        name: Some(name.clone()),
         display_name: display_name.clone(),
         git_url,
         branch,
@@ -324,7 +324,7 @@ async fn info(
                 "  {} ({})  {}",
                 output::terminal_line(&environment.name),
                 environment.r#type,
-                environment.id,
+                environment.product_environment_id,
             );
             if let Some(branch) = &environment.branch_pattern {
                 eprintln!("    Branch pattern: {}", output::terminal_line(branch));

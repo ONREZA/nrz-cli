@@ -25,7 +25,7 @@ impl ApiClient {
     pub async fn kv2_set_attachment(
         &self,
         project_id: uuid::Uuid,
-        body: AttachmentRequestBody2,
+        body: AttachmentRequestBody,
     ) -> anyhow::Result<Attachment200Response> {
         let response = self
             .platform()?

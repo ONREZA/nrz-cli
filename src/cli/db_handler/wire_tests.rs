@@ -302,7 +302,7 @@ async fn database_detail_and_attachment_reject_another_resource() {
             &client,
             DB,
             PROJECT,
-            nrz_api::AttachmentRequestBody {
+            nrz_api::AttachmentRequestBody2 {
                 service_id: PROJECT.parse().unwrap(),
                 product_environment_id: PROJECT.parse().unwrap(),
                 owner_product_environment_id: PROJECT.parse().unwrap(),
@@ -322,7 +322,7 @@ async fn database_detail_and_attachment_reject_another_resource() {
 
 #[tokio::test]
 async fn attachment_preserves_explicit_targets_and_rejects_another_binding() {
-    let body = nrz_api::AttachmentRequestBody {
+    let body = nrz_api::AttachmentRequestBody2 {
         service_id: DB.parse().unwrap(),
         product_environment_id: PROJECT.parse().unwrap(),
         owner_product_environment_id: DB.parse().unwrap(),

@@ -16,13 +16,15 @@ static REGEX_ADMIT200RESPONSE_WRITER_GENERATION: std::sync::LazyLock<regex::Rege
     std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,19}$").expect("invalid regex"));
 static REGEX_ADMIT_REQUEST_BODY2_COMMIT_SHA: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[0-9a-f]+$").expect("invalid regex"));
-static REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$").expect("invalid regex")
-    });
-static REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME: std::sync::LazyLock<regex::Regex> =
+static REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new("^[0-9a-f]{64}$").expect("invalid regex"));
+static REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*$").expect("invalid regex")
+    });
+static REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$").expect("invalid regex")
     });
 static REGEX_DEVICE200RESPONSE_USER_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
@@ -120,10 +122,6 @@ static REGEX_STORE_REQUEST_BODY_REGION: std::sync::LazyLock<regex::Regex> =
     });
 static REGEX_TOKEN_REQUEST_BODY_DEVICE_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[A-Za-z0-9]{40}$").expect("invalid regex"));
-static REGEX_UPLOAD_FAILED_REQUEST_BODY_ERROR_CODE: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new("^[A-Z0-9_]{1,64}$").expect("invalid regex"));
-static REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new("^[0-9a-f]{64}$").expect("invalid regex"));
 pub const IDEMPOTENCY_KEY: http::HeaderName = http::HeaderName::from_static("idempotency-key");
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -608,13 +606,6 @@ impl ApiError402 {
             ..Default::default()
         })
     }
-    /// Standard ONREZA API error response for PAYMENT_REQUIRED.
-    pub fn payment(message: String) -> Self {
-        Self::Payment(ApiErrorPaymentRequired {
-            message,
-            ..Default::default()
-        })
-    }
 }
 /// Standard ONREZA API error response for SUBSCRIPTION_REQUIRED.
 #[serde_with::skip_serializing_none]
@@ -650,7 +641,7 @@ pub struct ApiErrorFeatureDetails {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
-/// Standard ONREZA API error response for PAYMENT_REQUIRED.
+/// An overdue invoice (DUNNING) prevents this operation in the workspace.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
@@ -661,8 +652,14 @@ pub struct ApiErrorPaymentRequired {
     pub code: Option<&'static str>,
     /// Human-readable localized error message.
     pub message: String,
-    /// Feature entitlement failure details.
-    pub details: Option<ApiErrorFeatureDetails>,
+    /// Workspace billing restriction and the action available to resolve it.
+    pub details: ApiErrorBillingRestrictionDetails,
+}
+/// Workspace billing restriction and the action available to resolve it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct ApiErrorBillingRestrictionDetails {
+    pub restriction: ApiErrorBillingRestrictionDetailsRestriction,
 }
 /// Standard ONREZA API error response for HTTP 403.
 #[derive(Debug, Clone, PartialEq)]
@@ -768,7 +765,7 @@ impl ApiError403 {
             ..Default::default()
         })
     }
-    /// Standard ONREZA API error response for OPERATION_NOT_ALLOWED.
+    /// The operation is unavailable. Billing, HOBBY creation and ownership transfer can include details.
     pub fn operation_not_allowed(message: String) -> Self {
         Self::OperationNotAllowed(ApiErrorOperationNotAllowed {
             message,
@@ -827,9 +824,7 @@ impl ApiError403 {
 }
 /// Standard ONREZA API error response for LIMIT_EXCEEDED.
 #[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorLimitExceeded {
     #[doc(hidden)]
@@ -839,14 +834,11 @@ pub struct ApiErrorLimitExceeded {
     /// Human-readable localized error message.
     pub message: String,
     /// Quota or plan-limit failure details.
-    #[validate(nested)]
     pub details: Option<ApiErrorLimitDetails>,
 }
 /// Quota or plan-limit failure details.
 #[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct ApiErrorLimitDetails {
     #[serde(rename = "limitType")]
     pub limit_type: String,
@@ -870,11 +862,6 @@ pub struct ApiErrorLimitDetails {
     pub overage: Option<f64>,
     #[serde(rename = "planSlug")]
     pub plan_slug: Option<String>,
-    #[serde(rename = "userBudget")]
-    #[validate(nested)]
-    pub user_budget: Option<ApiErrorLimitDetailsUserBudget>,
-    #[serde(rename = "usageCredit")]
-    pub usage_credit: Option<ApiErrorLimitDetailsUsageCredit>,
     #[serde(rename = "usedMb")]
     pub used_mb: Option<f64>,
     #[serde(rename = "reservedMb")]
@@ -920,7 +907,7 @@ pub struct ApiErrorForbidden {
     /// Human-readable localized error message.
     pub message: String,
 }
-/// Standard ONREZA API error response for OPERATION_NOT_ALLOWED.
+/// The operation is unavailable. Billing, HOBBY creation and ownership transfer can include details.
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
@@ -931,6 +918,7 @@ pub struct ApiErrorOperationNotAllowed {
     pub code: Option<&'static str>,
     /// Human-readable localized error message.
     pub message: String,
+    pub details: Option<ApiErrorOperationNotAllowedDetails>,
 }
 /// Standard ONREZA API error response for TWO_FACTOR_SETUP_REQUIRED.
 #[serde_with::skip_serializing_none]
@@ -1008,9 +996,7 @@ pub struct ApiErrorPlanCuSizeDetails {
 }
 /// Standard ONREZA API error response for DATABASE_LIMIT_REACHED.
 #[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorDatabaseLimitReached {
     #[doc(hidden)]
@@ -1020,14 +1006,11 @@ pub struct ApiErrorDatabaseLimitReached {
     /// Human-readable localized error message.
     pub message: String,
     /// Quota or plan-limit failure details.
-    #[validate(nested)]
     pub details: Option<ApiErrorLimitDetails>,
 }
 /// Standard ONREZA API error response for BRANCH_LIMIT_REACHED.
 #[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorBranchLimitReached {
     #[doc(hidden)]
@@ -1037,7 +1020,6 @@ pub struct ApiErrorBranchLimitReached {
     /// Human-readable localized error message.
     pub message: String,
     /// Quota or plan-limit failure details.
-    #[validate(nested)]
     pub details: Option<ApiErrorLimitDetails>,
 }
 /// Standard ONREZA API error response for DATABASE_ACCESS_BLOCKED.
@@ -2862,6 +2844,250 @@ pub struct ActiveEdgeRulesResponse {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
+pub struct EdgeRuleSetAuthoring2 {
+    #[serde(rename = "schemaVersion")]
+    #[serde(deserialize_with = "EdgeRuleSetAuthoring2::deserialize_const_schema_version")]
+    #[serde(serialize_with = "EdgeRuleSetAuthoring2::serialize_const_schema_version")]
+    #[default("EDGE_RULE_SET_V1".to_string())]
+    pub schema_version: String,
+    #[validate(nested)]
+    pub rules: Vec<EdgeRuleAuthoring2>,
+    #[serde(rename = "imageSources")]
+    #[validate(length(max = 128u64), nested)]
+    pub image_sources: Option<Vec<RemoteImageSourceAuthoring2>>,
+    #[validate(nested)]
+    pub source: Option<EdgeRuleSetAuthoringSource>,
+}
+impl EdgeRuleSetAuthoring2 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_schema_version<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String = serde_json::from_str::<String>("\"EDGE_RULE_SET_V1\"")
+            .map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_schema_version<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String = serde_json::from_str::<String>("\"EDGE_RULE_SET_V1\"")
+            .map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeRuleAuthoring2 {
+    #[validate(length(min = 1u64))]
+    pub id: String,
+    #[validate(length(min = 1u64))]
+    pub name: Option<String>,
+    pub enabled: Option<bool>,
+    #[validate(nested)]
+    pub condition: Option<EdgeRuleAuthoringCondition>,
+    pub action: EdgeRuleActionAuthoring2,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum EdgeRuleActionAuthoring2 {
+    #[default]
+    Type(EdgeRuleActionAuthoringType),
+    Type2(EdgeRuleActionAuthoringType2),
+    Type3(EdgeRuleActionAuthoringType3),
+    Object(EdgeRuleActionAuthoringObject),
+    Object2(EdgeRuleActionAuthoringObject2),
+    Object3(EdgeRuleActionAuthoringObject3),
+    Object4(EdgeRuleActionAuthoringObject4),
+    Object5(EdgeRuleActionAuthoringObject5),
+    Type4(EdgeRuleActionAuthoringType4),
+    Object6(EdgeRuleActionAuthoring2Object6),
+    Object7(EdgeRuleActionAuthoringObject7),
+}
+impl EdgeRuleActionAuthoring2 {
+    pub fn r#type(r#type: String) -> Self {
+        Self::Type(EdgeRuleActionAuthoringType {
+            r#type,
+            ..Default::default()
+        })
+    }
+    pub fn type2(r#type: String) -> Self {
+        Self::Type2(EdgeRuleActionAuthoringType2 {
+            r#type,
+            ..Default::default()
+        })
+    }
+    pub fn type3() -> Self {
+        Self::Type3(EdgeRuleActionAuthoringType3::default())
+    }
+    pub fn object(target: String) -> Self {
+        Self::Object(EdgeRuleActionAuthoringObject {
+            target,
+            ..Default::default()
+        })
+    }
+    pub fn object2(target: String) -> Self {
+        Self::Object2(EdgeRuleActionAuthoringObject2 {
+            target,
+            ..Default::default()
+        })
+    }
+    pub fn object3(headers: std::collections::HashMap<String, String>) -> Self {
+        Self::Object3(EdgeRuleActionAuthoringObject3 {
+            headers,
+            ..Default::default()
+        })
+    }
+    pub fn object4(headers: Vec<String>) -> Self {
+        Self::Object4(EdgeRuleActionAuthoringObject4 {
+            headers,
+            ..Default::default()
+        })
+    }
+    pub fn object5(ttl_seconds: i64) -> Self {
+        Self::Object5(EdgeRuleActionAuthoringObject5 {
+            ttl_seconds,
+            ..Default::default()
+        })
+    }
+    pub fn type4(r#type: String) -> Self {
+        Self::Type4(EdgeRuleActionAuthoringType4 {
+            r#type,
+            ..Default::default()
+        })
+    }
+    pub fn object6(steps: Vec<StepKind2>) -> Self {
+        Self::Object6(EdgeRuleActionAuthoring2Object6 {
+            steps,
+            ..Default::default()
+        })
+    }
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PipelineHandleStep2 {
+    #[validate(length(min = 1u64, max = 64u64))]
+    pub handle: String,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteImageSourceAuthoring2 {
+    #[validate(
+        length(min = 1u64, max = 128u64),
+        regex(path = "REGEX_REMOTE_IMAGE_SOURCE_AUTHORING_ID")
+    )]
+    pub id: String,
+    #[validate(length(min = 1u64, max = 255u64))]
+    pub name: Option<String>,
+    #[serde(deserialize_with = "RemoteImageSourceAuthoring2::deserialize_const_protocol")]
+    #[serde(serialize_with = "RemoteImageSourceAuthoring2::serialize_const_protocol")]
+    #[default("https".to_string())]
+    pub protocol: String,
+    #[validate(length(min = 1u64, max = 256u64))]
+    pub hostname: String,
+    #[validate(length(min = 1u64, max = 1_024u64))]
+    pub pathname: String,
+    #[validate(length(max = 2_048u64))]
+    pub search: Option<String>,
+    pub enabled: Option<bool>,
+}
+impl RemoteImageSourceAuthoring2 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_protocol<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String =
+            serde_json::from_str::<String>("\"https\"").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_protocol<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String =
+            serde_json::from_str::<String>("\"https\"").map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct EdgeRulesExplainResponse {
+    #[serde(rename = "serviceId")]
+    pub service_id: uuid::Uuid,
+    #[serde(deserialize_with = "Option::deserialize", rename = "runtimeReleaseId")]
+    #[serialize_always]
+    pub runtime_release_id: Option<uuid::Uuid>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "deploymentId")]
+    #[serialize_always]
+    pub deployment_id: Option<uuid::Uuid>,
+    #[validate(nested)]
+    pub explanation: EdgeRulesExplainResponseExplanation,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
 pub struct EdgeRuleSetAuthoring3 {
     #[serde(rename = "schemaVersion")]
     #[serde(deserialize_with = "EdgeRuleSetAuthoring3::deserialize_const_schema_version")]
@@ -3000,7 +3226,7 @@ impl EdgeRuleActionAuthoring3 {
             ..Default::default()
         })
     }
-    pub fn object6(steps: Vec<StepKind2>) -> Self {
+    pub fn object6(steps: Vec<StepKind3>) -> Self {
         Self::Object6(EdgeRuleActionAuthoring3Object6 {
             steps,
             ..Default::default()
@@ -3285,21 +3511,21 @@ impl core::fmt::Display for FunctionHandler2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleSetAuthoring2 {
+pub struct EdgeRuleSetAuthoring4 {
     #[serde(rename = "schemaVersion")]
-    #[serde(deserialize_with = "EdgeRuleSetAuthoring2::deserialize_const_schema_version")]
-    #[serde(serialize_with = "EdgeRuleSetAuthoring2::serialize_const_schema_version")]
+    #[serde(deserialize_with = "EdgeRuleSetAuthoring4::deserialize_const_schema_version")]
+    #[serde(serialize_with = "EdgeRuleSetAuthoring4::serialize_const_schema_version")]
     #[default("EDGE_RULE_SET_V1".to_string())]
     pub schema_version: String,
     #[validate(nested)]
-    pub rules: Vec<EdgeRuleAuthoring2>,
+    pub rules: Vec<EdgeRuleAuthoring4>,
     #[serde(rename = "imageSources")]
     #[validate(length(max = 128u64), nested)]
-    pub image_sources: Option<Vec<RemoteImageSourceAuthoring2>>,
+    pub image_sources: Option<Vec<RemoteImageSourceAuthoring4>>,
     #[validate(nested)]
     pub source: Option<EdgeRuleSetAuthoringSource>,
 }
-impl EdgeRuleSetAuthoring2 {
+impl EdgeRuleSetAuthoring4 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -3345,7 +3571,7 @@ impl EdgeRuleSetAuthoring2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct EdgeRuleAuthoring2 {
+pub struct EdgeRuleAuthoring4 {
     #[validate(length(min = 1u64))]
     pub id: String,
     #[validate(length(min = 1u64))]
@@ -3353,11 +3579,11 @@ pub struct EdgeRuleAuthoring2 {
     pub enabled: Option<bool>,
     #[validate(nested)]
     pub condition: Option<EdgeRuleAuthoringCondition>,
-    pub action: EdgeRuleActionAuthoring2,
+    pub action: EdgeRuleActionAuthoring4,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(untagged)]
-pub enum EdgeRuleActionAuthoring2 {
+pub enum EdgeRuleActionAuthoring4 {
     #[default]
     Type(EdgeRuleActionAuthoringType),
     Type2(EdgeRuleActionAuthoringType2),
@@ -3368,10 +3594,10 @@ pub enum EdgeRuleActionAuthoring2 {
     Object4(EdgeRuleActionAuthoringObject4),
     Object5(EdgeRuleActionAuthoringObject5),
     Type4(EdgeRuleActionAuthoringType4),
-    Object6(EdgeRuleActionAuthoring2Object6),
+    Object6(EdgeRuleActionAuthoring4Object6),
     Object7(EdgeRuleActionAuthoringObject7),
 }
-impl EdgeRuleActionAuthoring2 {
+impl EdgeRuleActionAuthoring4 {
     pub fn r#type(r#type: String) -> Self {
         Self::Type(EdgeRuleActionAuthoringType {
             r#type,
@@ -3423,8 +3649,8 @@ impl EdgeRuleActionAuthoring2 {
             ..Default::default()
         })
     }
-    pub fn object6(steps: Vec<StepKind3>) -> Self {
-        Self::Object6(EdgeRuleActionAuthoring2Object6 {
+    pub fn object6(steps: Vec<StepKind4>) -> Self {
+        Self::Object6(EdgeRuleActionAuthoring4Object6 {
             steps,
             ..Default::default()
         })
@@ -3434,7 +3660,7 @@ impl EdgeRuleActionAuthoring2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct PipelineHandleStep2 {
+pub struct PipelineHandleStep4 {
     #[validate(length(min = 1u64, max = 64u64))]
     pub handle: String,
 }
@@ -3443,7 +3669,7 @@ pub struct PipelineHandleStep2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct RemoteImageSourceAuthoring2 {
+pub struct RemoteImageSourceAuthoring4 {
     #[validate(
         length(min = 1u64, max = 128u64),
         regex(path = "REGEX_REMOTE_IMAGE_SOURCE_AUTHORING_ID")
@@ -3451,8 +3677,8 @@ pub struct RemoteImageSourceAuthoring2 {
     pub id: String,
     #[validate(length(min = 1u64, max = 255u64))]
     pub name: Option<String>,
-    #[serde(deserialize_with = "RemoteImageSourceAuthoring2::deserialize_const_protocol")]
-    #[serde(serialize_with = "RemoteImageSourceAuthoring2::serialize_const_protocol")]
+    #[serde(deserialize_with = "RemoteImageSourceAuthoring4::deserialize_const_protocol")]
+    #[serde(serialize_with = "RemoteImageSourceAuthoring4::serialize_const_protocol")]
     #[default("https".to_string())]
     pub protocol: String,
     #[validate(length(min = 1u64, max = 256u64))]
@@ -3463,7 +3689,7 @@ pub struct RemoteImageSourceAuthoring2 {
     pub search: Option<String>,
     pub enabled: Option<bool>,
 }
-impl RemoteImageSourceAuthoring2 {
+impl RemoteImageSourceAuthoring4 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
@@ -3503,26 +3729,6 @@ impl RemoteImageSourceAuthoring2 {
         }
         serde::Serialize::serialize(value, serializer)
     }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct EdgeRulesExplainResponse {
-    #[serde(rename = "serviceId")]
-    pub service_id: uuid::Uuid,
-    #[serde(deserialize_with = "Option::deserialize", rename = "runtimeReleaseId")]
-    #[serialize_always]
-    pub runtime_release_id: Option<uuid::Uuid>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "deploymentId")]
-    #[serialize_always]
-    pub deployment_id: Option<uuid::Uuid>,
-    #[validate(nested)]
-    pub explanation: EdgeRulesExplainResponseExplanation,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
 pub struct GetV1projectsByIdServicesByServiceIdEnvironmentsByEnvironmentIdEndpointsRequestPath {
@@ -5479,7 +5685,7 @@ pub struct ProjectRequestBody {
         length(min = 1u64, max = 50u64),
         regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
     )]
-    pub name: String,
+    pub name: Option<String>,
     #[serde(rename = "displayName")]
     #[validate(length(max = 100u64))]
     pub display_name: Option<String>,
@@ -5536,7 +5742,7 @@ pub struct ProjectRequestBody {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
-/// Creates a project in the current workspace.
+/// Creates a project in the current workspace. If name is omitted, uses an available repository slug or generates a readable name.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PostV1projectsRequest {
     #[validate(nested)]
@@ -10930,6 +11136,405 @@ impl DeleteV1previewAccessByIdBySecretIdRequest {
         return Ok(DeleteV1kvV2storesByStoreIdResponse::Unknown);
     }
 }
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1workspacesRequestQuery {
+    #[default(Some(Default::default()))]
+    pub limit: Option<serde_json::Value>,
+    #[validate(length(max = 512u64))]
+    pub cursor: Option<String>,
+}
+/// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1workspacesRequest {
+    #[validate(nested)]
+    pub query: GetV1workspacesRequestQuery,
+}
+impl GetV1workspacesRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(req: reqwest::Response) -> anyhow::Result<GetV1workspacesResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Workspace200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1workspacesResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspacesResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1workspacesResponse::Unknown);
+    }
+}
+/// Response types for getV1Workspaces
+#[derive(Debug, Clone)]
+pub enum GetV1workspacesResponse {
+    ///200: Response for status 200
+    Ok(Workspace200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct ActivityRequestBody {}
+#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyActivityRequestPath {
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+}
+/// Record an interactive HOBBY workspace visit
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyActivityRequest {
+    #[validate(nested)]
+    pub path: PostV1workspacesBySlugHobbyActivityRequestPath,
+    pub body: ActivityRequestBody,
+}
+impl PostV1workspacesBySlugHobbyActivityRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
+                data,
+            ));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
+    }
+}
+#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyResumeRequestPath {
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+}
+/// Resume a HOBBY workspace suspended for inactivity
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1workspacesBySlugHobbyResumeRequest {
+    #[validate(nested)]
+    pub path: PostV1workspacesBySlugHobbyResumeRequestPath,
+    pub body: ActivityRequestBody,
+}
+impl PostV1workspacesBySlugHobbyResumeRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
+                data,
+            ));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
+    }
+}
+/// Response types for postV1WorkspacesBySlugHobbyResume
+#[derive(Debug, Clone)]
+pub enum PostV1workspacesBySlugHobbyResumeResponse {
+    ///200: Response for status 200
+    Ok(Activity200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
 pub struct GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdFunctionsRequestPath {
     pub id: uuid::Uuid,
@@ -11787,6 +12392,234 @@ impl GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesReq
 pub enum GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesResponse {
     ///200: Response for status 200
     Ok(ActiveEdgeRulesResponse),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ExplainRequestBody {
+    #[validate(url, length(max = 8_192u64))]
+    pub url: String,
+    pub method: Option<EdgeRuleAuthoringConditionMethod>,
+    #[serde(rename = "edgeRules")]
+    #[validate(nested)]
+    pub edge_rules: Option<EdgeRuleSetAuthoring2>,
+    pub headers: Option<std::collections::HashMap<String, String>>,
+    #[validate(regex(path = "REGEX_EXPLAIN_REQUEST_BODY_COUNTRY"))]
+    pub country: Option<String>,
+    #[validate(range(min = 1i64, max = 4_294_967_295i64))]
+    pub asn: Option<i64>,
+    #[serde(rename = "clientIp")]
+    pub client_ip: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath
+{
+    pub id: uuid::Uuid,
+    pub environment_id: uuid::Uuid,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery
+{
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+}
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
+    pub path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath,
+    pub query: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery,
+    #[validate(nested)]
+    pub body: ExplainRequestBody,
+}
+impl PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<
+        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
+    > {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<EdgeRulesExplainResponse>::json_with_diagnostics(
+                    req,
+                )
+                .await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Ok(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::BadRequest(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unauthorized(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::PaymentRequired(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Forbidden(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::NotFound(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::RequestTimeout(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Conflict(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Gone(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ContentTooLarge(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UnprocessableEntity(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UpgradeRequired(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::TooManyRequests(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::InternalServerError(
+                    data,
+                ),
+            );
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ServiceUnavailable(
+                    data,
+                ),
+            );
+        }
+        let _ = req.bytes().await?;
+        return Ok(
+            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unknown,
+        );
+    }
+}
+/// Response types for postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain
+#[derive(Debug, Clone)]
+pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse {
+    ///200: Response for status 200
+    Ok(EdgeRulesExplainResponse),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -13932,6 +14765,380 @@ pub enum PostV1kvV2storesByStoreIdBranchesByBranchIdForkResponse {
     ///default: Unknown response
     Unknown,
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequestQuery {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+}
+/// Read a project environment's KV attachment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: GetV1kvBrowserByProjectIdAttachmentRequestPath,
+    pub query: GetV1kvBrowserByProjectIdAttachmentRequestQuery,
+}
+impl GetV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
+    }
+}
+/// Response types for getV1KvBrowserByProjectIdAttachment
+#[derive(Debug, Clone)]
+pub enum GetV1kvBrowserByProjectIdAttachmentResponse {
+    ///200: Response for status 200
+    Ok(Attachment200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AttachmentRequestBody {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "expectedGeneration")]
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION"))]
+    pub expected_generation: String,
+    #[serde(rename = "storeId")]
+    pub store_id: uuid::Uuid,
+    #[serde(rename = "branchId")]
+    pub branch_id: uuid::Uuid,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PutV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+/// Attach a KV branch to a project environment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PutV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: PutV1kvBrowserByProjectIdAttachmentRequestPath,
+    #[validate(nested)]
+    pub body: AttachmentRequestBody,
+}
+impl PutV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
+    }
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestPath {
+    pub project_id: uuid::Uuid,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestQuery {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "expectedGeneration")]
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION"))]
+    pub expected_generation: String,
+}
+/// Detach a KV branch from a project environment
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct DeleteV1kvBrowserByProjectIdAttachmentRequest {
+    pub path: DeleteV1kvBrowserByProjectIdAttachmentRequestPath,
+    #[validate(nested)]
+    pub query: DeleteV1kvBrowserByProjectIdAttachmentRequestQuery,
+}
+impl DeleteV1kvBrowserByProjectIdAttachmentRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data = oas3_gen_support::Diagnostics::<SuccessResponse>::json_with_diagnostics(req)
+                .await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(DeleteV1kvV2storesByStoreIdResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(DeleteV1kvV2storesByStoreIdResponse::Unknown);
+    }
+}
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesRequestQuery {
@@ -14123,7 +15330,7 @@ impl core::convert::TryFrom<PostV1kaikiDatabasesRequestHeader> for http::HeaderM
         http::HeaderMap::try_from(&headers)
     }
 }
-/// Creates a managed PostgreSQL database and returns its generated password. V2 requires an Idempotency-Key UUIDv7 header: keep one key for retries of the same attempt; a changed request with that key returns a conflict. Legacy V1 preserves its existing behavior and ignores the optional key.
+/// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PostV1kaikiDatabasesRequest {
     #[validate(nested)]
@@ -15802,7 +17009,7 @@ impl GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
-pub struct AttachmentRequestBody {
+pub struct AttachmentRequestBody2 {
     #[serde(rename = "serviceId")]
     pub service_id: uuid::Uuid,
     #[serde(rename = "productEnvironmentId")]
@@ -15815,7 +17022,7 @@ pub struct AttachmentRequestBody {
     #[serde(rename = "envVarName")]
     #[validate(
         length(min = 1u64, max = 128u64),
-        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME")
+        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME")
     )]
     pub env_var_name: Option<String>,
     #[serde(rename = "autoInjectDbUrl")]
@@ -15839,7 +17046,7 @@ pub struct PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequestPath {
 pub struct PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequest {
     pub path: PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequestPath,
     #[validate(nested)]
-    pub body: AttachmentRequestBody,
+    pub body: AttachmentRequestBody2,
 }
 impl PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequest {
     /// Parse the HTTP response into the response enum.
@@ -16264,7 +17471,7 @@ impl GetV1workspaceRequest {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<Workspace200Response>::json_with_diagnostics(req)
+                oas3_gen_support::Diagnostics::<Workspace200Response2>::json_with_diagnostics(req)
                     .await?;
             return Ok(GetV1workspaceResponse::Ok(data));
         }
@@ -16346,7 +17553,7 @@ impl GetV1workspaceRequest {
 #[derive(Debug, Clone)]
 pub enum GetV1workspaceResponse {
     ///200: Response for status 200
-    Ok(Workspace200Response),
+    Ok(Workspace200Response2),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -16788,222 +17995,6 @@ pub enum GetV1deploymentsByIdStatusResponse {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 #[serde(deny_unknown_fields)]
-pub struct UploadFailedRequestBody {
-    #[serde(rename = "deploymentId")]
-    pub deployment_id: uuid::Uuid,
-    #[serde(rename = "uploadSessionId")]
-    pub upload_session_id: uuid::Uuid,
-    #[serde(rename = "deploymentAttemptId")]
-    pub deployment_attempt_id: uuid::Uuid,
-    #[serde(rename = "operationId")]
-    pub operation_id: uuid::Uuid,
-    #[serde(rename = "artifactFormat")]
-    #[serde(deserialize_with = "UploadFailedRequestBody::deserialize_const_artifact_format")]
-    #[serde(serialize_with = "UploadFailedRequestBody::serialize_const_artifact_format")]
-    #[default("SOURCE_BUNDLE_V1".to_string())]
-    pub artifact_format: String,
-    #[serde(rename = "sourceArtifactId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
-    pub source_artifact_id: String,
-    #[serde(rename = "errorCode")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_ERROR_CODE"))]
-    pub error_code: String,
-    #[serde(rename = "errorLog")]
-    #[validate(length(min = 1u64, max = 4_096u64))]
-    pub error_log: String,
-}
-impl UploadFailedRequestBody {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_artifact_format<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String = serde_json::from_str::<String>("\"SOURCE_BUNDLE_V1\"")
-            .map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_artifact_format<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String = serde_json::from_str::<String>("\"SOURCE_BUNDLE_V1\"")
-            .map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct PostV1deploymentsByIdUploadFailedRequestPath {
-    pub id: uuid::Uuid,
-}
-/// Recovers a terminal failure for an existing historical source upload session.
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1deploymentsByIdUploadFailedRequest {
-    pub path: PostV1deploymentsByIdUploadFailedRequestPath,
-    #[validate(nested)]
-    pub body: UploadFailedRequestBody,
-}
-impl PostV1deploymentsByIdUploadFailedRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<PostV1deploymentsByIdUploadFailedResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<UploadFailed200Response>::json_with_diagnostics(
-                    req,
-                )
-                .await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::Unauthorized(
-                data,
-            ));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::PaymentRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::RequestTimeout(
-                data,
-            ));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::ContentTooLarge(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::UpgradeRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::TooManyRequests(
-                data,
-            ));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1deploymentsByIdUploadFailedResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(PostV1deploymentsByIdUploadFailedResponse::Unknown);
-    }
-}
-/// Response types for postV1DeploymentsByIdUploadFailed
-#[derive(Debug, Clone)]
-pub enum PostV1deploymentsByIdUploadFailedResponse {
-    ///200: Response for status 200
-    Ok(UploadFailed200Response),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-#[serde(deny_unknown_fields)]
 pub struct AdmitRequestBody {
     #[serde(rename = "deploymentId")]
     pub deployment_id: uuid::Uuid,
@@ -17039,7 +18030,7 @@ pub struct AdmitRequestBody {
     #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
     pub max_file_size: i64,
     #[serde(rename = "cliEndpointId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub cli_endpoint_id: String,
 }
 impl AdmitRequestBody {
@@ -19145,7 +20136,7 @@ pub struct DeleteV1projectsByIdServicesByServiceIdConfigByKeyRequestPath {
     pub service_id: uuid::Uuid,
     #[validate(
         length(min = 1u64, max = 128u64),
-        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME")
+        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME")
     )]
     pub key: String,
 }
@@ -19250,1007 +20241,6 @@ impl DeleteV1projectsByIdServicesByServiceIdConfigByKeyRequest {
         return Ok(PutV1projectsByIdServicesByServiceIdConfigResponse::Unknown);
     }
 }
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
-pub struct GetV1workspacesRequestQuery {
-    #[default(Some(Default::default()))]
-    pub limit: Option<serde_json::Value>,
-    #[validate(length(max = 512u64))]
-    pub cursor: Option<String>,
-}
-/// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct GetV1workspacesRequest {
-    #[validate(nested)]
-    pub query: GetV1workspacesRequestQuery,
-}
-impl GetV1workspacesRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(req: reqwest::Response) -> anyhow::Result<GetV1workspacesResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<Workspace200Response2>::json_with_diagnostics(req)
-                    .await?;
-            return Ok(GetV1workspacesResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::Unauthorized(data));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::PaymentRequired(data));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::RequestTimeout(data));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::ContentTooLarge(data));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::UpgradeRequired(data));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::TooManyRequests(data));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(GetV1workspacesResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(GetV1workspacesResponse::Unknown);
-    }
-}
-/// Response types for getV1Workspaces
-#[derive(Debug, Clone)]
-pub enum GetV1workspacesResponse {
-    ///200: Response for status 200
-    Ok(Workspace200Response2),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct GetV1kvBrowserByProjectIdAttachmentRequestPath {
-    pub project_id: uuid::Uuid,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
-pub struct GetV1kvBrowserByProjectIdAttachmentRequestQuery {
-    #[serde(rename = "environmentId")]
-    pub environment_id: uuid::Uuid,
-}
-/// Read a project environment's KV attachment
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct GetV1kvBrowserByProjectIdAttachmentRequest {
-    pub path: GetV1kvBrowserByProjectIdAttachmentRequestPath,
-    pub query: GetV1kvBrowserByProjectIdAttachmentRequestQuery,
-}
-impl GetV1kvBrowserByProjectIdAttachmentRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
-                    .await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
-                data,
-            ));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
-                data,
-            ));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
-    }
-}
-/// Response types for getV1KvBrowserByProjectIdAttachment
-#[derive(Debug, Clone)]
-pub enum GetV1kvBrowserByProjectIdAttachmentResponse {
-    ///200: Response for status 200
-    Ok(Attachment200Response),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct AttachmentRequestBody2 {
-    #[serde(rename = "environmentId")]
-    pub environment_id: uuid::Uuid,
-    #[serde(rename = "expectedGeneration")]
-    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
-    pub expected_generation: String,
-    #[serde(rename = "storeId")]
-    pub store_id: uuid::Uuid,
-    #[serde(rename = "branchId")]
-    pub branch_id: uuid::Uuid,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct PutV1kvBrowserByProjectIdAttachmentRequestPath {
-    pub project_id: uuid::Uuid,
-}
-/// Attach a KV branch to a project environment
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct PutV1kvBrowserByProjectIdAttachmentRequest {
-    pub path: PutV1kvBrowserByProjectIdAttachmentRequestPath,
-    #[validate(nested)]
-    pub body: AttachmentRequestBody2,
-}
-impl PutV1kvBrowserByProjectIdAttachmentRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<Attachment200Response>::json_with_diagnostics(req)
-                    .await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::BadRequest(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unauthorized(
-                data,
-            ));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::PaymentRequired(data));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::RequestTimeout(
-                data,
-            ));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ContentTooLarge(data));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::UpgradeRequired(data));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::TooManyRequests(data));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(GetV1kvBrowserByProjectIdAttachmentResponse::Unknown);
-    }
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestPath {
-    pub project_id: uuid::Uuid,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
-pub struct DeleteV1kvBrowserByProjectIdAttachmentRequestQuery {
-    #[serde(rename = "environmentId")]
-    pub environment_id: uuid::Uuid,
-    #[serde(rename = "expectedGeneration")]
-    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
-    pub expected_generation: String,
-}
-/// Detach a KV branch from a project environment
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct DeleteV1kvBrowserByProjectIdAttachmentRequest {
-    pub path: DeleteV1kvBrowserByProjectIdAttachmentRequestPath,
-    #[validate(nested)]
-    pub query: DeleteV1kvBrowserByProjectIdAttachmentRequestQuery,
-}
-impl DeleteV1kvBrowserByProjectIdAttachmentRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data = oas3_gen_support::Diagnostics::<SuccessResponse>::json_with_diagnostics(req)
-                .await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::Unauthorized(data));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::PaymentRequired(data));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::RequestTimeout(data));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::ContentTooLarge(data));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::UnprocessableEntity(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::UpgradeRequired(data));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::TooManyRequests(data));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::InternalServerError(
-                data,
-            ));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(DeleteV1kvV2storesByStoreIdResponse::ServiceUnavailable(
-                data,
-            ));
-        }
-        let _ = req.bytes().await?;
-        return Ok(DeleteV1kvV2storesByStoreIdResponse::Unknown);
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-#[serde(deny_unknown_fields)]
-pub struct ExplainRequestBody {
-    #[validate(url, length(max = 8_192u64))]
-    pub url: String,
-    pub method: Option<EdgeRuleAuthoringConditionMethod>,
-    #[serde(rename = "edgeRules")]
-    #[validate(nested)]
-    pub edge_rules: Option<EdgeRuleSetAuthoring2>,
-    pub headers: Option<std::collections::HashMap<String, String>>,
-    #[validate(regex(path = "REGEX_EXPLAIN_REQUEST_BODY_COUNTRY"))]
-    pub country: Option<String>,
-    #[validate(range(min = 1i64, max = 4_294_967_295i64))]
-    pub asn: Option<i64>,
-    #[serde(rename = "clientIp")]
-    pub client_ip: Option<String>,
-}
-#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
-pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath
-{
-    pub id: uuid::Uuid,
-    pub environment_id: uuid::Uuid,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
-pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery
-{
-    #[serde(rename = "serviceId")]
-    pub service_id: Option<uuid::Uuid>,
-}
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
-    pub path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath,
-    pub query: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestQuery,
-    #[validate(nested)]
-    pub body: ExplainRequestBody,
-}
-impl PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<
-        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
-    > {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<EdgeRulesExplainResponse>::json_with_diagnostics(
-                    req,
-                )
-                .await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Ok(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::BadRequest(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unauthorized(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::PaymentRequired(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Forbidden(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::NotFound(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::RequestTimeout(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Conflict(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Gone(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ContentTooLarge(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UnprocessableEntity(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::UpgradeRequired(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::TooManyRequests(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::InternalServerError(
-                    data,
-                ),
-            );
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(
-                PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::ServiceUnavailable(
-                    data,
-                ),
-            );
-        }
-        let _ = req.bytes().await?;
-        return Ok(
-            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse::Unknown,
-        );
-    }
-}
-/// Response types for postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain
-#[derive(Debug, Clone)]
-pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse {
-    ///200: Response for status 200
-    Ok(EdgeRulesExplainResponse),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(deny_unknown_fields)]
-pub struct ActivityRequestBody {}
-#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1workspacesBySlugHobbyActivityRequestPath {
-    #[validate(
-        length(min = 1u64, max = 50u64),
-        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
-    )]
-    pub slug: String,
-}
-/// Record an interactive HOBBY workspace visit
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1workspacesBySlugHobbyActivityRequest {
-    #[validate(nested)]
-    pub path: PostV1workspacesBySlugHobbyActivityRequestPath,
-    pub body: ActivityRequestBody,
-}
-impl PostV1workspacesBySlugHobbyActivityRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
-                    .await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
-                data,
-            ));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
-                data,
-            ));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
-                data,
-            ));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
-    }
-}
-#[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1workspacesBySlugHobbyResumeRequestPath {
-    #[validate(
-        length(min = 1u64, max = 50u64),
-        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
-    )]
-    pub slug: String,
-}
-/// Resume a HOBBY workspace suspended for inactivity
-#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
-pub struct PostV1workspacesBySlugHobbyResumeRequest {
-    #[validate(nested)]
-    pub path: PostV1workspacesBySlugHobbyResumeRequestPath,
-    pub body: ActivityRequestBody,
-}
-impl PostV1workspacesBySlugHobbyResumeRequest {
-    /// Parse the HTTP response into the response enum.
-    pub async fn parse_response(
-        req: reqwest::Response,
-    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
-        let status = req.status();
-        if status == http::StatusCode::OK {
-            let data =
-                oas3_gen_support::Diagnostics::<Activity200Response>::json_with_diagnostics(req)
-                    .await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Ok(data));
-        }
-        if status == http::StatusCode::BAD_REQUEST {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::BadRequest(data));
-        }
-        if status == http::StatusCode::UNAUTHORIZED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unauthorized(
-                data,
-            ));
-        }
-        if status == http::StatusCode::PAYMENT_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::PaymentRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::FORBIDDEN {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Forbidden(data));
-        }
-        if status == http::StatusCode::NOT_FOUND {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::NotFound(data));
-        }
-        if status == http::StatusCode::REQUEST_TIMEOUT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::RequestTimeout(
-                data,
-            ));
-        }
-        if status == http::StatusCode::CONFLICT {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Conflict(data));
-        }
-        if status == http::StatusCode::GONE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::Gone(data));
-        }
-        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ContentTooLarge(
-                data,
-            ));
-        }
-        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UnprocessableEntity(data));
-        }
-        if status == http::StatusCode::UPGRADE_REQUIRED {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::UpgradeRequired(
-                data,
-            ));
-        }
-        if status == http::StatusCode::TOO_MANY_REQUESTS {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::TooManyRequests(
-                data,
-            ));
-        }
-        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::InternalServerError(data));
-        }
-        if status == http::StatusCode::SERVICE_UNAVAILABLE {
-            let data =
-                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1workspacesBySlugHobbyResumeResponse::ServiceUnavailable(data));
-        }
-        let _ = req.bytes().await?;
-        return Ok(PostV1workspacesBySlugHobbyResumeResponse::Unknown);
-    }
-}
-/// Response types for postV1WorkspacesBySlugHobbyResume
-#[derive(Debug, Clone)]
-pub enum PostV1workspacesBySlugHobbyResumeResponse {
-    ///200: Response for status 200
-    Ok(Activity200Response),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
-}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorValidationDetailsField {
@@ -20342,6 +20332,202 @@ impl core::fmt::Display for ApiErrorProviderReconnectDetailsScope {
             Self::AccountOauth => write!(f, "account_oauth"),
             Self::WorkspaceGit => write!(f, "workspace_git"),
         }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ApiErrorBillingRestrictionDetailsRestrictionSourceEnum {
+    #[serde(rename = "DUNNING")]
+    #[default]
+    Dunning,
+    #[serde(rename = "PAYMENT_DISPUTE")]
+    PaymentDispute,
+    #[serde(rename = "REFUND_REVIEW")]
+    RefundReview,
+    #[serde(rename = "HOBBY_LIMIT")]
+    HobbyLimit,
+    #[serde(rename = "USER_BUDGET")]
+    UserBudget,
+    #[serde(rename = "SAFETY_CAP")]
+    SafetyCap,
+    #[serde(rename = "PLAN_ENTITLEMENT")]
+    PlanEntitlement,
+    #[serde(rename = "ADMIN")]
+    Admin,
+    #[serde(rename = "PLAN_TRANSITION")]
+    PlanTransition,
+    #[serde(rename = "PLAN_VIOLATION")]
+    PlanViolation,
+    #[serde(rename = "BANK_ADVANCE_EXHAUSTION")]
+    BankAdvanceExhaustion,
+    #[serde(rename = "PARTIAL_INVOICE_DEBT")]
+    PartialInvoiceDebt,
+    #[serde(rename = "FREE_ABANDONED")]
+    FreeAbandoned,
+}
+impl core::fmt::Display for ApiErrorBillingRestrictionDetailsRestrictionSourceEnum {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Dunning => write!(f, "DUNNING"),
+            Self::PaymentDispute => write!(f, "PAYMENT_DISPUTE"),
+            Self::RefundReview => write!(f, "REFUND_REVIEW"),
+            Self::HobbyLimit => write!(f, "HOBBY_LIMIT"),
+            Self::UserBudget => write!(f, "USER_BUDGET"),
+            Self::SafetyCap => write!(f, "SAFETY_CAP"),
+            Self::PlanEntitlement => write!(f, "PLAN_ENTITLEMENT"),
+            Self::Admin => write!(f, "ADMIN"),
+            Self::PlanTransition => write!(f, "PLAN_TRANSITION"),
+            Self::PlanViolation => write!(f, "PLAN_VIOLATION"),
+            Self::BankAdvanceExhaustion => write!(f, "BANK_ADVANCE_EXHAUSTION"),
+            Self::PartialInvoiceDebt => write!(f, "PARTIAL_INVOICE_DEBT"),
+            Self::FreeAbandoned => write!(f, "FREE_ABANDONED"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum ApiErrorBillingRestrictionDetailsRestrictionSource {
+    #[default]
+    Enum(ApiErrorBillingRestrictionDetailsRestrictionSourceEnum),
+    #[serde(rename = "STORAGE_RETENTION")]
+    #[serde(
+        deserialize_with = "ApiErrorBillingRestrictionDetailsRestrictionSource::deserialize_const_storage_retention"
+    )]
+    #[serde(
+        serialize_with = "ApiErrorBillingRestrictionDetailsRestrictionSource::serialize_const_storage_retention"
+    )]
+    StorageRetention,
+}
+impl ApiErrorBillingRestrictionDetailsRestrictionSource {
+    #[allow(
+        clippy::float_cmp,
+        reason = "schema numeric constants require exact equality"
+    )]
+    fn deserialize_const_storage_retention<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<(), D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: serde_json::Value =
+            serde_json::from_str("\"STORAGE_RETENTION\"").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(())
+    }
+    fn serialize_const_storage_retention<S: serde::Serializer>(
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let value: serde_json::Value =
+            serde_json::from_str("\"STORAGE_RETENTION\"").map_err(serde::ser::Error::custom)?;
+        serde::Serialize::serialize(&value, serializer)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ApiErrorBillingRestrictionDetailsRestrictionAction {
+    #[serde(rename = "contact_support")]
+    #[default]
+    ContactSupport,
+    #[serde(rename = "pay_overdue_invoice")]
+    PayOverdueInvoice,
+    #[serde(rename = "top_up_bank_advance")]
+    TopUpBankAdvance,
+    #[serde(rename = "increase_usage_budget")]
+    IncreaseUsageBudget,
+    #[serde(rename = "upgrade_plan")]
+    UpgradePlan,
+    #[serde(rename = "resolve_plan_compliance")]
+    ResolvePlanCompliance,
+    #[serde(rename = "review_storage_retention")]
+    ReviewStorageRetention,
+}
+impl core::fmt::Display for ApiErrorBillingRestrictionDetailsRestrictionAction {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ContactSupport => write!(f, "contact_support"),
+            Self::PayOverdueInvoice => write!(f, "pay_overdue_invoice"),
+            Self::TopUpBankAdvance => write!(f, "top_up_bank_advance"),
+            Self::IncreaseUsageBudget => write!(f, "increase_usage_budget"),
+            Self::UpgradePlan => write!(f, "upgrade_plan"),
+            Self::ResolvePlanCompliance => write!(f, "resolve_plan_compliance"),
+            Self::ReviewStorageRetention => write!(f, "review_storage_retention"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct ApiErrorBillingRestrictionDetailsRestriction {
+    pub source: ApiErrorBillingRestrictionDetailsRestrictionSource,
+    pub action: ApiErrorBillingRestrictionDetailsRestrictionAction,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ApiErrorOperationNotAllowedDetailsReasonReason {
+    #[serde(rename = "HOBBY_ALREADY_OWNED")]
+    #[default]
+    HobbyAlreadyOwned,
+    #[serde(rename = "HOBBY_ALLOWANCE_CLOSE_PENDING")]
+    HobbyAllowanceClosePending,
+    #[serde(rename = "PRO_REQUIRED")]
+    ProRequired,
+    #[serde(rename = "CANCELLATION_REQUIRED")]
+    CancellationRequired,
+    #[serde(rename = "ZERO_BUDGET_REQUIRED")]
+    ZeroBudgetRequired,
+    #[serde(rename = "PAYMENT_METHOD_ACTIVE")]
+    PaymentMethodActive,
+    #[serde(rename = "OVERDUE")]
+    Overdue,
+    #[serde(rename = "RECIPIENT_INELIGIBLE")]
+    RecipientIneligible,
+    #[serde(rename = "LIFECYCLE_UNSTABLE")]
+    LifecycleUnstable,
+    #[serde(rename = "ACCOUNT_DELETION_ACTIVE")]
+    AccountDeletionActive,
+}
+impl core::fmt::Display for ApiErrorOperationNotAllowedDetailsReasonReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::HobbyAlreadyOwned => write!(f, "HOBBY_ALREADY_OWNED"),
+            Self::HobbyAllowanceClosePending => {
+                write!(f, "HOBBY_ALLOWANCE_CLOSE_PENDING")
+            }
+            Self::ProRequired => write!(f, "PRO_REQUIRED"),
+            Self::CancellationRequired => write!(f, "CANCELLATION_REQUIRED"),
+            Self::ZeroBudgetRequired => write!(f, "ZERO_BUDGET_REQUIRED"),
+            Self::PaymentMethodActive => write!(f, "PAYMENT_METHOD_ACTIVE"),
+            Self::Overdue => write!(f, "OVERDUE"),
+            Self::RecipientIneligible => write!(f, "RECIPIENT_INELIGIBLE"),
+            Self::LifecycleUnstable => write!(f, "LIFECYCLE_UNSTABLE"),
+            Self::AccountDeletionActive => write!(f, "ACCOUNT_DELETION_ACTIVE"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct ApiErrorOperationNotAllowedDetailsReason {
+    pub reason: ApiErrorOperationNotAllowedDetailsReasonReason,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum ApiErrorOperationNotAllowedDetails {
+    /// Workspace billing restriction and the action available to resolve it.
+    #[default]
+    ApiErrorBillingRestrictionDetails(ApiErrorBillingRestrictionDetails),
+    Reason(ApiErrorOperationNotAllowedDetailsReason),
+}
+impl ApiErrorOperationNotAllowedDetails {
+    /// Workspace billing restriction and the action available to resolve it.
+    pub fn billing_restriction(restriction: ApiErrorBillingRestrictionDetailsRestriction) -> Self {
+        Self::ApiErrorBillingRestrictionDetails(ApiErrorBillingRestrictionDetails {
+            restriction,
+            ..Default::default()
+        })
+    }
+    pub fn reason(reason: ApiErrorOperationNotAllowedDetailsReasonReason) -> Self {
+        Self::Reason(ApiErrorOperationNotAllowedDetailsReason {
+            reason,
+            ..Default::default()
+        })
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
@@ -20491,29 +20677,6 @@ pub struct ApiErrorLimitDetailsBillingV2meter {
     pub meter_key: String,
     #[serde(rename = "pricingKey")]
     pub pricing_key: ApiErrorLimitDetailsBillingV2meterPricingKey,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct ApiErrorLimitDetailsUserBudget {
-    #[serde(rename = "extraUsageBudgetCents")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub extra_usage_budget_cents: i64,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct ApiErrorLimitDetailsUsageCredit {
-    #[serde(rename = "includedUsageCreditCents")]
-    pub included_usage_credit_cents: f64,
-    #[serde(rename = "grossUsageCents")]
-    pub gross_usage_cents: f64,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -20747,89 +20910,6 @@ pub struct FunctionListResponseItemRevision {
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct FunctionListResponseItemInvocationSummaryLastInvocation {
-    pub id: uuid::Uuid,
-    #[serde(rename = "invocationId")]
-    pub invocation_id: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub method: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub path: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "statusCode")]
-    #[serialize_always]
-    pub status_code: Option<i64>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "durationUs")]
-    #[serialize_always]
-    pub duration_us: Option<f64>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "durationMs")]
-    #[serialize_always]
-    pub duration_ms: Option<f64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub outcome: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "errorCategory")]
-    #[serialize_always]
-    pub error_category: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "errorCode")]
-    #[serialize_always]
-    pub error_code: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "requestId")]
-    #[serialize_always]
-    pub request_id: Option<String>,
-    #[serde(rename = "observedAt")]
-    pub observed_at: chrono::DateTime<chrono::Utc>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct FunctionListResponseItemInvocationSummaryLast24h {
-    #[serde(rename = "invocationCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub invocation_count: i64,
-    #[serde(rename = "failureCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub failure_count: i64,
-    #[serde(rename = "timeoutCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub timeout_count: i64,
-    #[serde(rename = "coldStartCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub cold_start_count: i64,
-    #[serde(deserialize_with = "Option::deserialize", rename = "avgDurationMs")]
-    #[serialize_always]
-    pub avg_duration_ms: Option<f64>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct FunctionListResponseItemInvocationSummary {
-    #[serde(deserialize_with = "Option::deserialize", rename = "lastInvocation")]
-    #[serialize_always]
-    pub last_invocation: Option<FunctionListResponseItemInvocationSummaryLastInvocation>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "lastFailure")]
-    #[serialize_always]
-    pub last_failure: Option<FunctionListResponseItemInvocationSummaryLastInvocation>,
-    #[validate(nested)]
-    pub last24h: FunctionListResponseItemInvocationSummaryLast24h,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
@@ -20842,14 +20922,13 @@ pub struct FunctionListResponseItem {
     pub updated_at: chrono::DateTime<chrono::Utc>,
     #[validate(nested)]
     pub activation: FunctionListResponseItemActivation,
+    #[serde(deserialize_with = "Option::deserialize", rename = "invocationSummary")]
+    #[serialize_always]
+    pub invocation_summary: Option<()>,
     #[validate(nested)]
     pub triggers: Vec<FunctionListResponseItemTrigger>,
     #[validate(nested)]
     pub revisions: Vec<FunctionListResponseItemRevision>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "invocationSummary")]
-    #[serialize_always]
-    #[validate(nested)]
-    pub invocation_summary: Option<FunctionListResponseItemInvocationSummary>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -22085,211 +22164,9 @@ pub struct ActiveEdgeRulesResponseGeneratedRuleSet {
 pub enum StepKind2 {
     #[default]
     Object(StepKindObject),
-    PipelineHandleStep3(PipelineHandleStep3),
-}
-impl StepKind2 {
-    pub fn pipeline_handle_step3(handle: String) -> Self {
-        Self::PipelineHandleStep3(PipelineHandleStep3 {
-            handle,
-            ..Default::default()
-        })
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-#[serde(deny_unknown_fields)]
-pub struct EdgeRuleActionAuthoring3Object6 {
-    #[serde(rename = "type")]
-    #[serde(deserialize_with = "EdgeRuleActionAuthoring3Object6::deserialize_const_type")]
-    #[serde(serialize_with = "EdgeRuleActionAuthoring3Object6::serialize_const_type")]
-    #[default("pipeline".to_string())]
-    pub r#type: String,
-    #[serde(rename = "override")]
-    pub r#override: Option<bool>,
-    #[serde(rename = "inheritGate")]
-    pub inherit_gate: Option<bool>,
-    #[validate(length(min = 1u64))]
-    pub steps: Vec<StepKind2>,
-}
-impl EdgeRuleActionAuthoring3Object6 {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_type<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String =
-            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_type<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String =
-            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum EdgeRulesStatusResponseStatus {
-    #[serde(rename = "in_sync")]
-    #[default]
-    InSync,
-    #[serde(rename = "diverged")]
-    Diverged,
-    #[serde(rename = "remote_only")]
-    RemoteOnly,
-    #[serde(rename = "local_only")]
-    LocalOnly,
-    #[serde(rename = "local_invalid")]
-    LocalInvalid,
-    #[serde(rename = "absent")]
-    Absent,
-}
-impl core::fmt::Display for EdgeRulesStatusResponseStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::InSync => write!(f, "in_sync"),
-            Self::Diverged => write!(f, "diverged"),
-            Self::RemoteOnly => write!(f, "remote_only"),
-            Self::LocalOnly => write!(f, "local_only"),
-            Self::LocalInvalid => write!(f, "local_invalid"),
-            Self::Absent => write!(f, "absent"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-#[serde(deny_unknown_fields)]
-pub struct EdgeRulesStatusResponseActive {
-    pub present: bool,
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
-    pub checksum: Option<String>,
-    #[serde(rename = "ruleCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub rule_count: Option<i64>,
-    #[serde(rename = "imageSourceCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub image_source_count: Option<i64>,
-    pub id: Option<uuid::Uuid>,
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub version: Option<i64>,
-    pub source: Option<EdgeRulesStatusResponseActiveSource>,
-    #[serde(
-        default,
-        with = "serde_with::rust::double_option",
-        rename = "publishedAt"
-    )]
-    pub published_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-#[serde(deny_unknown_fields)]
-pub struct EdgeRulesStatusResponseLocal {
-    pub present: bool,
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
-    pub checksum: Option<String>,
-    #[serde(rename = "ruleCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub rule_count: Option<i64>,
-    #[serde(rename = "imageSourceCount")]
-    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
-    pub image_source_count: Option<i64>,
-    pub invalid: Option<bool>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum ManagedDatabaseBranchListItemDesiredState {
-    #[serde(rename = "active")]
-    #[default]
-    Active,
-    #[serde(rename = "deleted")]
-    Deleted,
-}
-impl core::fmt::Display for ManagedDatabaseBranchListItemDesiredState {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Active => write!(f, "active"),
-            Self::Deleted => write!(f, "deleted"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum ManagedDatabaseBranchListItemForkKind {
-    #[serde(rename = "branch")]
-    #[default]
-    Branch,
-    #[serde(rename = "pitr_restore")]
-    PitrRestore,
-}
-impl core::fmt::Display for ManagedDatabaseBranchListItemForkKind {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Branch => write!(f, "branch"),
-            Self::PitrRestore => write!(f, "pitr_restore"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum ManagedDatabaseBranchListItemStatus {
-    #[serde(rename = "creating")]
-    #[default]
-    Creating,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "failed")]
-    Failed,
-    #[serde(rename = "deleting")]
-    Deleting,
-    #[serde(rename = "deleted")]
-    Deleted,
-}
-impl core::fmt::Display for ManagedDatabaseBranchListItemStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Creating => write!(f, "creating"),
-            Self::Active => write!(f, "active"),
-            Self::Failed => write!(f, "failed"),
-            Self::Deleting => write!(f, "deleting"),
-            Self::Deleted => write!(f, "deleted"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum StepKind3 {
-    #[default]
-    Object(StepKindObject),
     PipelineHandleStep2(PipelineHandleStep2),
 }
-impl StepKind3 {
+impl StepKind2 {
     pub fn pipeline_handle_step2(handle: String) -> Self {
         Self::PipelineHandleStep2(PipelineHandleStep2 {
             handle,
@@ -22313,7 +22190,7 @@ pub struct EdgeRuleActionAuthoring2Object6 {
     #[serde(rename = "inheritGate")]
     pub inherit_gate: Option<bool>,
     #[validate(length(min = 1u64))]
-    pub steps: Vec<StepKind3>,
+    pub steps: Vec<StepKind2>,
 }
 impl EdgeRuleActionAuthoring2Object6 {
     #[allow(
@@ -22411,6 +22288,282 @@ pub struct EdgeRulesExplainResponseExplanation {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum StepKind3 {
+    #[default]
+    Object(StepKindObject),
+    PipelineHandleStep3(PipelineHandleStep3),
+}
+impl StepKind3 {
+    pub fn pipeline_handle_step3(handle: String) -> Self {
+        Self::PipelineHandleStep3(PipelineHandleStep3 {
+            handle,
+            ..Default::default()
+        })
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeRuleActionAuthoring3Object6 {
+    #[serde(rename = "type")]
+    #[serde(deserialize_with = "EdgeRuleActionAuthoring3Object6::deserialize_const_type")]
+    #[serde(serialize_with = "EdgeRuleActionAuthoring3Object6::serialize_const_type")]
+    #[default("pipeline".to_string())]
+    pub r#type: String,
+    #[serde(rename = "override")]
+    pub r#override: Option<bool>,
+    #[serde(rename = "inheritGate")]
+    pub inherit_gate: Option<bool>,
+    #[validate(length(min = 1u64))]
+    pub steps: Vec<StepKind3>,
+}
+impl EdgeRuleActionAuthoring3Object6 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_type<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String =
+            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_type<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String =
+            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum EdgeRulesStatusResponseStatus {
+    #[serde(rename = "in_sync")]
+    #[default]
+    InSync,
+    #[serde(rename = "diverged")]
+    Diverged,
+    #[serde(rename = "remote_only")]
+    RemoteOnly,
+    #[serde(rename = "local_only")]
+    LocalOnly,
+    #[serde(rename = "local_invalid")]
+    LocalInvalid,
+    #[serde(rename = "absent")]
+    Absent,
+}
+impl core::fmt::Display for EdgeRulesStatusResponseStatus {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::InSync => write!(f, "in_sync"),
+            Self::Diverged => write!(f, "diverged"),
+            Self::RemoteOnly => write!(f, "remote_only"),
+            Self::LocalOnly => write!(f, "local_only"),
+            Self::LocalInvalid => write!(f, "local_invalid"),
+            Self::Absent => write!(f, "absent"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeRulesStatusResponseActive {
+    pub present: bool,
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub checksum: Option<String>,
+    #[serde(rename = "ruleCount")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub rule_count: Option<i64>,
+    #[serde(rename = "imageSourceCount")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub image_source_count: Option<i64>,
+    pub id: Option<uuid::Uuid>,
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub version: Option<i64>,
+    pub source: Option<EdgeRulesStatusResponseActiveSource>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "publishedAt"
+    )]
+    pub published_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeRulesStatusResponseLocal {
+    pub present: bool,
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub checksum: Option<String>,
+    #[serde(rename = "ruleCount")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub rule_count: Option<i64>,
+    #[serde(rename = "imageSourceCount")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub image_source_count: Option<i64>,
+    pub invalid: Option<bool>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ManagedDatabaseBranchListItemDesiredState {
+    #[serde(rename = "active")]
+    #[default]
+    Active,
+    #[serde(rename = "deleted")]
+    Deleted,
+}
+impl core::fmt::Display for ManagedDatabaseBranchListItemDesiredState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Active => write!(f, "active"),
+            Self::Deleted => write!(f, "deleted"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ManagedDatabaseBranchListItemForkKind {
+    #[serde(rename = "branch")]
+    #[default]
+    Branch,
+    #[serde(rename = "pitr_restore")]
+    PitrRestore,
+}
+impl core::fmt::Display for ManagedDatabaseBranchListItemForkKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Branch => write!(f, "branch"),
+            Self::PitrRestore => write!(f, "pitr_restore"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ManagedDatabaseBranchListItemStatus {
+    #[serde(rename = "creating")]
+    #[default]
+    Creating,
+    #[serde(rename = "active")]
+    Active,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "deleting")]
+    Deleting,
+    #[serde(rename = "deleted")]
+    Deleted,
+}
+impl core::fmt::Display for ManagedDatabaseBranchListItemStatus {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Creating => write!(f, "creating"),
+            Self::Active => write!(f, "active"),
+            Self::Failed => write!(f, "failed"),
+            Self::Deleting => write!(f, "deleting"),
+            Self::Deleted => write!(f, "deleted"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum StepKind4 {
+    #[default]
+    Object(StepKindObject),
+    PipelineHandleStep4(PipelineHandleStep4),
+}
+impl StepKind4 {
+    pub fn pipeline_handle_step4(handle: String) -> Self {
+        Self::PipelineHandleStep4(PipelineHandleStep4 {
+            handle,
+            ..Default::default()
+        })
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct EdgeRuleActionAuthoring4Object6 {
+    #[serde(rename = "type")]
+    #[serde(deserialize_with = "EdgeRuleActionAuthoring4Object6::deserialize_const_type")]
+    #[serde(serialize_with = "EdgeRuleActionAuthoring4Object6::serialize_const_type")]
+    #[default("pipeline".to_string())]
+    pub r#type: String,
+    #[serde(rename = "override")]
+    pub r#override: Option<bool>,
+    #[serde(rename = "inheritGate")]
+    pub inherit_gate: Option<bool>,
+    #[validate(length(min = 1u64))]
+    pub steps: Vec<StepKind4>,
+}
+impl EdgeRuleActionAuthoring4Object6 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_type<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String =
+            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_type<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String =
+            serde_json::from_str::<String>("\"pipeline\"").map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Endpoint200ResponseContext {
@@ -25457,7 +25610,6 @@ pub struct Environment200ResponseEnvironmentCount {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Environment200ResponseEnvironment {
-    pub id: uuid::Uuid,
     #[serde(rename = "workspaceId")]
     pub workspace_id: uuid::Uuid,
     #[serde(rename = "productId")]
@@ -25913,6 +26065,8 @@ pub struct PublishService200Response {
     #[serialize_always]
     pub observed: Option<PublishService200ResponseObserved>,
     pub status: PublishService200ResponseStatus,
+    #[serde(rename = "failureCode")]
+    pub failure_code: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
     pub activation: Option<PublishService200ResponseActivation>,
@@ -25946,7 +26100,7 @@ impl core::fmt::Display for Release200ResponseReleaseContentDigestAlgorithm {
 #[serde(deny_unknown_fields)]
 pub struct Release200ResponseReleaseContentDigest {
     pub algorithm: Release200ResponseReleaseContentDigestAlgorithm,
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub value: String,
 }
 #[derive(
@@ -26052,6 +26206,7 @@ pub struct Release200Response {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
@@ -26060,6 +26215,8 @@ pub struct Serving200ResponseAddress {
     pub url: String,
     pub subdomain: String,
     pub enabled: bool,
+    #[serde(rename = "dnsPublished")]
+    pub dns_published: Option<bool>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -26654,6 +26811,8 @@ pub struct Deployment200Response {
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
     pub url: Option<String>,
+    #[serde(rename = "urlDnsPublished")]
+    pub url_dns_published: Option<bool>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(deserialize_with = "Option::deserialize", rename = "finishedAt")]
@@ -27795,6 +27954,191 @@ impl SuccessResponse {
         }
         serde::Serialize::serialize(value, serializer)
     }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspaceReason {
+    #[serde(rename = "NOT_OWNER")]
+    #[default]
+    NotOwner,
+    #[serde(rename = "STARTER_RESTRICTED")]
+    StarterRestricted,
+    #[serde(rename = "WORKSPACE_NOT_ACTIVE")]
+    WorkspaceNotActive,
+    #[serde(rename = "BILLING_PERIOD_NOT_ACTIVE")]
+    BillingPeriodNotActive,
+    #[serde(rename = "ACCOUNT_DELETION_ACTIVE")]
+    AccountDeletionActive,
+    #[serde(rename = "RETIREMENT_ACTIVE")]
+    RetirementActive,
+    #[serde(rename = "PLAN_TRANSITION_UNSTABLE")]
+    PlanTransitionUnstable,
+    #[serde(rename = "DUNNING_OPEN")]
+    DunningOpen,
+    #[serde(rename = "OWNERSHIP_TRANSFER_REQUIRED")]
+    OwnershipTransferRequired,
+}
+impl core::fmt::Display
+    for Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspaceReason
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotOwner => write!(f, "NOT_OWNER"),
+            Self::StarterRestricted => write!(f, "STARTER_RESTRICTED"),
+            Self::WorkspaceNotActive => write!(f, "WORKSPACE_NOT_ACTIVE"),
+            Self::BillingPeriodNotActive => write!(f, "BILLING_PERIOD_NOT_ACTIVE"),
+            Self::AccountDeletionActive => write!(f, "ACCOUNT_DELETION_ACTIVE"),
+            Self::RetirementActive => write!(f, "RETIREMENT_ACTIVE"),
+            Self::PlanTransitionUnstable => write!(f, "PLAN_TRANSITION_UNSTABLE"),
+            Self::DunningOpen => write!(f, "DUNNING_OPEN"),
+            Self::OwnershipTransferRequired => write!(f, "OWNERSHIP_TRANSFER_REQUIRED"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspace {
+    pub allowed: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub reason: Option<Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspaceReason>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Workspace200ResponseWorkspaceLifecycleCapabilities {
+    #[serde(rename = "deleteWorkspace")]
+    pub delete_workspace: Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    #[serde(rename = "transferOwnership")]
+    pub transfer_ownership: Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    #[serde(rename = "transferResources")]
+    pub transfer_resources: Workspace200ResponseWorkspaceLifecycleCapabilitiesDeleteWorkspace,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Workspace200ResponseWorkspaceRole {
+    #[serde(rename = "OWNER")]
+    #[default]
+    Owner,
+    #[serde(rename = "ADMIN")]
+    Admin,
+    #[serde(rename = "CONTRIBUTOR")]
+    Contributor,
+    #[serde(rename = "MEMBER")]
+    Member,
+    #[serde(rename = "BILLING")]
+    Billing,
+    #[serde(rename = "DEVELOPER")]
+    Developer,
+    #[serde(rename = "VIEWER")]
+    Viewer,
+}
+impl core::fmt::Display for Workspace200ResponseWorkspaceRole {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Owner => write!(f, "OWNER"),
+            Self::Admin => write!(f, "ADMIN"),
+            Self::Contributor => write!(f, "CONTRIBUTOR"),
+            Self::Member => write!(f, "MEMBER"),
+            Self::Billing => write!(f, "BILLING"),
+            Self::Developer => write!(f, "DEVELOPER"),
+            Self::Viewer => write!(f, "VIEWER"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Workspace200ResponseWorkspace {
+    pub id: uuid::Uuid,
+    #[validate(
+        length(min = 1u64, max = 50u64),
+        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
+    )]
+    pub slug: String,
+    pub name: String,
+    pub image: String,
+    #[serde(rename = "isStarter")]
+    pub is_starter: bool,
+    #[serde(rename = "lifecycleCapabilities")]
+    pub lifecycle_capabilities: Workspace200ResponseWorkspaceLifecycleCapabilities,
+    #[serde(rename = "require2Fa")]
+    pub require2fa: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub role: Option<Workspace200ResponseWorkspaceRole>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "customRoleId")]
+    #[serialize_always]
+    pub custom_role_id: Option<uuid::Uuid>,
+    pub permissions: Vec<String>,
+    #[serde(rename = "createdAt")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Workspace200Response {
+    #[validate(nested)]
+    pub workspaces: Vec<Workspace200ResponseWorkspace>,
+    #[serde(rename = "hasMore")]
+    pub has_more: bool,
+    #[serde(deserialize_with = "Option::deserialize", rename = "nextCursor")]
+    #[serialize_always]
+    pub next_cursor: Option<String>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Activity200ResponseState {
+    #[serde(rename = "inactive")]
+    #[default]
+    Inactive,
+    #[serde(rename = "active")]
+    Active,
+    #[serde(rename = "warning")]
+    Warning,
+    #[serde(rename = "suspended")]
+    Suspended,
+    #[serde(rename = "resuming")]
+    Resuming,
+    #[serde(rename = "cleaning")]
+    Cleaning,
+}
+impl core::fmt::Display for Activity200ResponseState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Inactive => write!(f, "inactive"),
+            Self::Active => write!(f, "active"),
+            Self::Warning => write!(f, "warning"),
+            Self::Suspended => write!(f, "suspended"),
+            Self::Resuming => write!(f, "resuming"),
+            Self::Cleaning => write!(f, "cleaning"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Activity200Response {
+    pub state: Activity200ResponseState,
+    #[serde(deserialize_with = "Option::deserialize", rename = "deleteAt")]
+    #[serialize_always]
+    pub delete_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
@@ -29142,6 +29486,36 @@ impl Request200Response {
             ..Default::default()
         })
     }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Attachment200ResponseAttachment {
+    #[serde(rename = "storeId")]
+    pub store_id: uuid::Uuid,
+    #[serde(rename = "branchId")]
+    pub branch_id: uuid::Uuid,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Attachment200Response {
+    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION"))]
+    pub generation: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub attachment: Option<Attachment200ResponseAttachment>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "revokesAt")]
+    #[serialize_always]
+    pub revokes_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub available: bool,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, oas3_gen_support::Default)]
 pub enum Database200ResponseAllowedCuSize {
@@ -30964,45 +31338,14 @@ pub struct User200Response {
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Workspace200ResponseRole {
-    #[serde(rename = "OWNER")]
-    #[default]
-    Owner,
-    #[serde(rename = "ADMIN")]
-    Admin,
-    #[serde(rename = "CONTRIBUTOR")]
-    Contributor,
-    #[serde(rename = "MEMBER")]
-    Member,
-    #[serde(rename = "BILLING")]
-    Billing,
-    #[serde(rename = "DEVELOPER")]
-    Developer,
-    #[serde(rename = "VIEWER")]
-    Viewer,
-}
-impl core::fmt::Display for Workspace200ResponseRole {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Owner => write!(f, "OWNER"),
-            Self::Admin => write!(f, "ADMIN"),
-            Self::Contributor => write!(f, "CONTRIBUTOR"),
-            Self::Member => write!(f, "MEMBER"),
-            Self::Billing => write!(f, "BILLING"),
-            Self::Developer => write!(f, "DEVELOPER"),
-            Self::Viewer => write!(f, "VIEWER"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Workspace200ResponseSubscriptionStatus {
+pub enum Workspace200Response2SubscriptionStatus {
     #[serde(rename = "ACTIVE")]
     #[default]
     Active,
     #[serde(rename = "CANCELLED")]
     Cancelled,
 }
-impl core::fmt::Display for Workspace200ResponseSubscriptionStatus {
+impl core::fmt::Display for Workspace200Response2SubscriptionStatus {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Active => write!(f, "ACTIVE"),
@@ -31011,7 +31354,7 @@ impl core::fmt::Display for Workspace200ResponseSubscriptionStatus {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Workspace200ResponseSubscriptionCurrentPeriodSettlementMode {
+pub enum Workspace200Response2SubscriptionCurrentPeriodSettlementMode {
     #[serde(rename = "PREPAID_SETTLED")]
     #[default]
     PrepaidSettled,
@@ -31026,7 +31369,7 @@ pub enum Workspace200ResponseSubscriptionCurrentPeriodSettlementMode {
     #[serde(rename = "NOT_REQUIRED")]
     NotRequired,
 }
-impl core::fmt::Display for Workspace200ResponseSubscriptionCurrentPeriodSettlementMode {
+impl core::fmt::Display for Workspace200Response2SubscriptionCurrentPeriodSettlementMode {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::PrepaidSettled => write!(f, "PREPAID_SETTLED"),
@@ -31040,17 +31383,17 @@ impl core::fmt::Display for Workspace200ResponseSubscriptionCurrentPeriodSettlem
 }
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Workspace200ResponseSubscription {
+pub struct Workspace200Response2Subscription {
     #[serde(rename = "planSlug")]
     pub plan_slug: Deployment200ResponseRequestedBuildTier,
-    pub status: Workspace200ResponseSubscriptionStatus,
+    pub status: Workspace200Response2SubscriptionStatus,
     #[serde(
         deserialize_with = "Option::deserialize",
         rename = "currentPeriodSettlementMode"
     )]
     #[serialize_always]
     pub current_period_settlement_mode:
-        Option<Workspace200ResponseSubscriptionCurrentPeriodSettlementMode>,
+        Option<Workspace200Response2SubscriptionCurrentPeriodSettlementMode>,
     #[serde(deserialize_with = "Option::deserialize", rename = "currentPeriodEnd")]
     #[serialize_always]
     pub current_period_end: Option<chrono::DateTime<chrono::Utc>>,
@@ -31063,7 +31406,7 @@ pub struct Workspace200ResponseSubscription {
 }
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Workspace200Response {
+pub struct Workspace200Response2 {
     pub id: uuid::Uuid,
     pub slug: String,
     pub name: String,
@@ -31074,12 +31417,12 @@ pub struct Workspace200Response {
     pub is_starter: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
-    pub role: Option<Workspace200ResponseRole>,
+    pub role: Option<Workspace200ResponseWorkspaceRole>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
-    pub subscription: Option<Workspace200ResponseSubscription>,
+    pub subscription: Option<Workspace200Response2Subscription>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -31235,11 +31578,14 @@ impl core::fmt::Display for Status200ResponseAdmissionWaitingMemberPhase {
         }
     }
 }
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Status200ResponseAdmissionWaitingMember {
     #[serde(rename = "assignmentId")]
     pub assignment_id: uuid::Uuid,
     pub phase: Status200ResponseAdmissionWaitingMemberPhase,
+    #[serde(rename = "reasonKnown")]
+    pub reason_known: Option<bool>,
     #[serde(rename = "startedAt")]
     pub started_at: chrono::DateTime<chrono::Utc>,
     #[serde(rename = "lastProgressAt")]
@@ -31351,10 +31697,10 @@ impl Status200ResponseRuntimeArtifactGraphApplicationBlobDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct Status200ResponseRuntimeArtifactGraphApplication {
     #[serde(rename = "artifactId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub artifact_id: String,
     #[serde(rename = "manifestDigest")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub manifest_digest: String,
     #[serde(rename = "blobDescriptor")]
     #[validate(nested)]
@@ -31565,7 +31911,7 @@ impl Status200ResponseRuntimeArtifactGraphDependencyBlobDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct Status200ResponseRuntimeArtifactGraphDependency {
     #[serde(rename = "materializationId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub materialization_id: String,
     pub kind: Status200ResponseRuntimeArtifactGraphDependencyKind,
     #[serde(rename = "mountPoint")]
@@ -31574,7 +31920,7 @@ pub struct Status200ResponseRuntimeArtifactGraphDependency {
     #[validate(nested)]
     pub compatibility: Status200ResponseRuntimeArtifactGraphDependencyCompatibility,
     #[serde(rename = "manifestDigest")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub manifest_digest: String,
     #[serde(rename = "blobDescriptor")]
     #[validate(nested)]
@@ -31586,7 +31932,7 @@ pub struct Status200ResponseRuntimeArtifactGraphDependency {
 #[serde(deny_unknown_fields)]
 pub struct Status200ResponseRuntimeArtifactGraphRuntimeLayerDependencyBindingsMount {
     #[serde(rename = "materializationId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub materialization_id: String,
     #[serde(rename = "mountPoint")]
     #[validate(length(min = 1u64, max = 512u64))]
@@ -31739,7 +32085,7 @@ pub struct Status200ResponseRuntimeArtifactGraph {
     #[validate(length(max = 10u64), nested)]
     pub runtime_layers: Vec<Status200ResponseRuntimeArtifactGraphRuntimeLayer>,
     #[serde(rename = "graphDigest")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub graph_digest: String,
 }
 #[serde_with::skip_serializing_none]
@@ -31788,119 +32134,6 @@ pub struct Status200Response {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(deny_unknown_fields)]
-pub struct UploadFailed200ResponseObject {
-    #[serde(deserialize_with = "UploadFailed200ResponseObject::deserialize_const_kind")]
-    #[serde(serialize_with = "UploadFailed200ResponseObject::serialize_const_kind")]
-    #[default("source-upload-failed".to_string())]
-    pub kind: String,
-    #[serde(rename = "deploymentId")]
-    pub deployment_id: uuid::Uuid,
-    #[serde(rename = "uploadSessionId")]
-    pub upload_session_id: uuid::Uuid,
-}
-impl UploadFailed200ResponseObject {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_kind<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String = serde_json::from_str::<String>("\"source-upload-failed\"")
-            .map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_kind<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String = serde_json::from_str::<String>("\"source-upload-failed\"")
-            .map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(deny_unknown_fields)]
-pub struct UploadFailed200ResponseObject2 {
-    #[serde(deserialize_with = "UploadFailed200ResponseObject2::deserialize_const_kind")]
-    #[serde(serialize_with = "UploadFailed200ResponseObject2::serialize_const_kind")]
-    #[default("noop_already_accepted".to_string())]
-    pub kind: String,
-    #[serde(rename = "deploymentId")]
-    pub deployment_id: uuid::Uuid,
-    #[serde(rename = "uploadSessionId")]
-    pub upload_session_id: uuid::Uuid,
-}
-impl UploadFailed200ResponseObject2 {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_kind<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String = serde_json::from_str::<String>("\"noop_already_accepted\"")
-            .map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_kind<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String = serde_json::from_str::<String>("\"noop_already_accepted\"")
-            .map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum UploadFailed200Response {
-    #[default]
-    Object(UploadFailed200ResponseObject),
-    Object2(UploadFailed200ResponseObject2),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum Admit200ResponseState {
@@ -31962,7 +32195,7 @@ pub struct Admit200ResponseInput {
     #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
     pub max_file_size: i64,
     #[serde(rename = "cliEndpointId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub cli_endpoint_id: String,
 }
 impl Admit200ResponseInput {
@@ -32018,7 +32251,7 @@ pub struct Admit200Response {
     #[validate(nested)]
     pub input: Admit200ResponseInput,
     #[serde(rename = "inputDigest")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub input_digest: String,
     #[serde(rename = "writerGeneration")]
     #[validate(regex(path = "REGEX_ADMIT200RESPONSE_WRITER_GENERATION"))]
@@ -32048,10 +32281,10 @@ pub struct Admit200Response {
     #[serde(rename = "receiverSessionId")]
     pub receiver_session_id: uuid::Uuid,
     #[serde(rename = "receiverEndpointId")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub receiver_endpoint_id: String,
     #[serde(rename = "profileDigest")]
-    #[validate(regex(path = "REGEX_UPLOAD_FAILED_REQUEST_BODY_SOURCE_ARTIFACT_ID"))]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
     pub profile_digest: String,
     #[serde(rename = "observationId")]
     pub observation_id: uuid::Uuid,
@@ -32121,12 +32354,8 @@ pub struct Resolve200ResponseContext {
     pub source_id: uuid::Uuid,
     #[serde(rename = "workspaceSlug")]
     pub workspace_slug: String,
-    #[serde(rename = "projectId")]
-    pub project_id: uuid::Uuid,
     #[serde(rename = "projectName")]
     pub project_name: String,
-    #[serde(rename = "environmentId")]
-    pub environment_id: uuid::Uuid,
     #[serde(rename = "environmentName")]
     pub environment_name: String,
     #[serde(rename = "environmentType")]
@@ -33901,7 +34130,7 @@ pub struct MetadatumRequestBodyFunctionsGeneratedEdgeRuleSet {
     pub version: Option<String>,
     #[serde(rename = "edgeRules")]
     #[validate(nested)]
-    pub edge_rules: EdgeRuleSetAuthoring3,
+    pub edge_rules: EdgeRuleSetAuthoring4,
 }
 #[serde_with::skip_serializing_none]
 #[derive(
@@ -33917,7 +34146,7 @@ pub struct MetadatumRequestBodyFunctions {
     pub functions: Option<Vec<FunctionPublishSpec2>>,
     #[serde(rename = "edgeRules")]
     #[validate(nested)]
-    pub edge_rules: Option<EdgeRuleSetAuthoring3>,
+    pub edge_rules: Option<EdgeRuleSetAuthoring4>,
     #[serde(rename = "edgeRulesForce")]
     #[default(Some(false))]
     pub edge_rules_force: Option<bool>,
@@ -34348,7 +34577,7 @@ pub struct Config200ResponseVariable {
     pub id: uuid::Uuid,
     #[validate(
         length(min = 1u64, max = 128u64),
-        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME")
+        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME")
     )]
     pub key: String,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -34389,7 +34618,7 @@ pub struct Config200ResponseEffective {
     pub id: uuid::Uuid,
     #[validate(
         length(min = 1u64, max = 128u64),
-        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME")
+        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME")
     )]
     pub key: String,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -34445,7 +34674,7 @@ pub struct Config200Response {
 pub struct ConfigRequestBodyVariable {
     #[validate(
         length(min = 1u64, max = 128u64),
-        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY_ENV_VAR_NAME")
+        regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_ENV_VAR_NAME")
     )]
     pub key: String,
     #[validate(length(max = 4_096u64))]
@@ -34466,253 +34695,6 @@ pub struct Config200Response2 {
     #[validate(nested)]
     pub context: Config200ResponseContext,
     pub message: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason {
-    #[serde(rename = "NOT_OWNER")]
-    #[default]
-    NotOwner,
-    #[serde(rename = "STARTER_RESTRICTED")]
-    StarterRestricted,
-    #[serde(rename = "WORKSPACE_NOT_ACTIVE")]
-    WorkspaceNotActive,
-    #[serde(rename = "BILLING_PERIOD_NOT_ACTIVE")]
-    BillingPeriodNotActive,
-    #[serde(rename = "ACCOUNT_DELETION_ACTIVE")]
-    AccountDeletionActive,
-    #[serde(rename = "RETIREMENT_ACTIVE")]
-    RetirementActive,
-    #[serde(rename = "PLAN_TRANSITION_UNSTABLE")]
-    PlanTransitionUnstable,
-    #[serde(rename = "DUNNING_OPEN")]
-    DunningOpen,
-    #[serde(rename = "OWNERSHIP_TRANSFER_REQUIRED")]
-    OwnershipTransferRequired,
-}
-impl core::fmt::Display
-    for Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason
-{
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::NotOwner => write!(f, "NOT_OWNER"),
-            Self::StarterRestricted => write!(f, "STARTER_RESTRICTED"),
-            Self::WorkspaceNotActive => write!(f, "WORKSPACE_NOT_ACTIVE"),
-            Self::BillingPeriodNotActive => write!(f, "BILLING_PERIOD_NOT_ACTIVE"),
-            Self::AccountDeletionActive => write!(f, "ACCOUNT_DELETION_ACTIVE"),
-            Self::RetirementActive => write!(f, "RETIREMENT_ACTIVE"),
-            Self::PlanTransitionUnstable => write!(f, "PLAN_TRANSITION_UNSTABLE"),
-            Self::DunningOpen => write!(f, "DUNNING_OPEN"),
-            Self::OwnershipTransferRequired => write!(f, "OWNERSHIP_TRANSFER_REQUIRED"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace {
-    pub allowed: bool,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub reason: Option<Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspaceReason>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise {
-    #[serde(
-        deserialize_with = "Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise::deserialize_const_allowed"
-    )]
-    #[serde(
-        serialize_with = "Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise::serialize_const_allowed"
-    )]
-    #[default(false)]
-    pub allowed: bool,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub reason: Option<()>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-impl Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_allowed<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<bool, D::Error> {
-        let value = <bool as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: bool =
-            serde_json::from_str::<bool>("false").map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_allowed<S: serde::Serializer>(
-        value: &bool,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: bool =
-            serde_json::from_str::<bool>("false").map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Workspace200Response2WorkspaceLifecycleCapabilities {
-    #[serde(rename = "deleteWorkspace")]
-    pub delete_workspace: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
-    #[serde(rename = "transferOwnership")]
-    pub transfer_ownership: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
-    #[serde(rename = "transferResources")]
-    pub transfer_resources: Workspace200Response2WorkspaceLifecycleCapabilitiesDeleteWorkspace,
-    #[serde(rename = "requestEnterprise")]
-    #[default(Default::default())]
-    pub request_enterprise: Workspace200Response2WorkspaceLifecycleCapabilitiesRequestEnterprise,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Workspace200Response2Workspace {
-    pub id: uuid::Uuid,
-    #[validate(
-        length(min = 1u64, max = 50u64),
-        regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
-    )]
-    pub slug: String,
-    pub name: String,
-    pub image: String,
-    #[serde(rename = "isStarter")]
-    pub is_starter: bool,
-    #[serde(rename = "lifecycleCapabilities")]
-    pub lifecycle_capabilities: Workspace200Response2WorkspaceLifecycleCapabilities,
-    #[serde(rename = "require2Fa")]
-    pub require2fa: bool,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub role: Option<Workspace200ResponseRole>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "customRoleId")]
-    #[serialize_always]
-    pub custom_role_id: Option<uuid::Uuid>,
-    pub permissions: Vec<String>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Workspace200Response2 {
-    #[validate(nested)]
-    pub workspaces: Vec<Workspace200Response2Workspace>,
-    #[serde(rename = "hasMore")]
-    pub has_more: bool,
-    #[serde(deserialize_with = "Option::deserialize", rename = "nextCursor")]
-    #[serialize_always]
-    pub next_cursor: Option<String>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Attachment200ResponseAttachment {
-    #[serde(rename = "storeId")]
-    pub store_id: uuid::Uuid,
-    #[serde(rename = "branchId")]
-    pub branch_id: uuid::Uuid,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Attachment200Response {
-    #[validate(regex(path = "REGEX_ATTACHMENT_REQUEST_BODY2_EXPECTED_GENERATION"))]
-    pub generation: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    #[serialize_always]
-    pub attachment: Option<Attachment200ResponseAttachment>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "revokesAt")]
-    #[serialize_always]
-    pub revokes_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub available: bool,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Activity200ResponseState {
-    #[serde(rename = "inactive")]
-    #[default]
-    Inactive,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "warning")]
-    Warning,
-    #[serde(rename = "suspended")]
-    Suspended,
-    #[serde(rename = "resuming")]
-    Resuming,
-    #[serde(rename = "cleaning")]
-    Cleaning,
-}
-impl core::fmt::Display for Activity200ResponseState {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Inactive => write!(f, "inactive"),
-            Self::Active => write!(f, "active"),
-            Self::Warning => write!(f, "warning"),
-            Self::Suspended => write!(f, "suspended"),
-            Self::Resuming => write!(f, "resuming"),
-            Self::Cleaning => write!(f, "cleaning"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Activity200Response {
-    pub state: Activity200ResponseState,
-    #[serde(deserialize_with = "Option::deserialize", rename = "deleteAt")]
-    #[serialize_always]
-    pub delete_at: Option<chrono::DateTime<chrono::Utc>>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

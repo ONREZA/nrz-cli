@@ -293,7 +293,7 @@ fn info_preserves_the_cli_projection_of_project_details() {
     })
     .unwrap();
     let environment = nrz_api::Environment200ResponseEnvironment {
-        id: uuid::Uuid::from_u128(2),
+        product_environment_id: uuid::Uuid::from_u128(2),
         name: "app/Production/registry-id".into(),
         r#type: nrz_api::DomainResponseItemEnvironmentType::Production,
         branch_pattern: Some("main".into()),

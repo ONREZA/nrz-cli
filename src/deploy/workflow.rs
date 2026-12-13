@@ -136,7 +136,7 @@ async fn run_mode(
     }
     let mut early_project_id = runner_context
         .as_ref()
-        .map(|runner| runner.context.project_id.clone())
+        .map(|runner| runner.context.product_id.clone())
         .or_else(|| command_context.effective.project_id().map(str::to_string));
     if !args.dry && early_project_id.is_none() {
         if json {

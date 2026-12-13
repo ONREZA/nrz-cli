@@ -393,7 +393,7 @@ async fn remote_context(
         client,
         project_id,
         environment_id: context
-            .environment_id
+            .product_environment_id
             .parse()
             .context("invalid resolved Environment ID")?,
         service_id,

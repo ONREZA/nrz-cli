@@ -3656,7 +3656,7 @@
       },
       "post": {
         "summary": "Create project",
-        "description": "Creates a project in the current workspace.",
+        "description": "Creates a project in the current workspace. If name is omitted, uses an available repository slug or generates a readable name.",
         "tags": [
           "Projects"
         ],
@@ -3796,9 +3796,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "name"
-                ],
+                "required": [],
                 "$schema": "https://json-schema.org/draft/2020-12/schema"
               }
             }
@@ -12487,10 +12485,6 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
                           "workspaceId": {
                             "type": "string",
                             "format": "uuid"
@@ -12681,7 +12675,6 @@
                           }
                         },
                         "required": [
-                          "id",
                           "workspaceId",
                           "productId",
                           "productEnvironmentId",
@@ -13646,6 +13639,9 @@
                       ],
                       "type": "string"
                     },
+                    "failureCode": {
+                      "type": "string"
+                    },
                     "activation": {
                       "anyOf": [
                         {
@@ -14366,6 +14362,9 @@
                               "type": "string"
                             },
                             "enabled": {
+                              "type": "boolean"
+                            },
+                            "dnsPublished": {
                               "type": "boolean"
                             }
                           },
@@ -15723,6 +15722,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "urlDnsPublished": {
+                      "type": "boolean"
                     },
                     "createdAt": {
                       "type": "string",
@@ -20412,6 +20414,869 @@
         "operationId": "deleteV1PreviewAccessByIdBySecretId"
       }
     },
+    "/v1/workspaces/": {
+      "get": {
+        "summary": "List workspaces",
+        "description": "Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.",
+        "tags": [
+          "Workspaces"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 50,
+                            "pattern": "^[a-z0-9-]+$"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "image": {
+                            "type": "string"
+                          },
+                          "isStarter": {
+                            "type": "boolean"
+                          },
+                          "lifecycleCapabilities": {
+                            "type": "object",
+                            "properties": {
+                              "deleteWorkspace": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              },
+                              "transferOwnership": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              },
+                              "transferResources": {
+                                "type": "object",
+                                "properties": {
+                                  "allowed": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "NOT_OWNER",
+                                          "STARTER_RESTRICTED",
+                                          "WORKSPACE_NOT_ACTIVE",
+                                          "BILLING_PERIOD_NOT_ACTIVE",
+                                          "ACCOUNT_DELETION_ACTIVE",
+                                          "RETIREMENT_ACTIVE",
+                                          "PLAN_TRANSITION_UNSTABLE",
+                                          "DUNNING_OPEN",
+                                          "OWNERSHIP_TRANSFER_REQUIRED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "allowed",
+                                  "reason"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "deleteWorkspace",
+                              "transferOwnership",
+                              "transferResources"
+                            ]
+                          },
+                          "require2Fa": {
+                            "type": "boolean"
+                          },
+                          "role": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "OWNER",
+                                  "ADMIN",
+                                  "CONTRIBUTOR",
+                                  "MEMBER",
+                                  "BILLING",
+                                  "DEVELOPER",
+                                  "VIEWER"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "customRoleId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "permissions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "name",
+                          "image",
+                          "isStarter",
+                          "lifecycleCapabilities",
+                          "require2Fa",
+                          "role",
+                          "customRoleId",
+                          "permissions",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "workspaces",
+                    "hasMore",
+                    "nextCursor"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1Workspaces"
+      }
+    },
+    "/v1/workspaces/{slug}/hobby/activity": {
+      "post": {
+        "operationId": "postV1WorkspacesBySlugHobbyActivity",
+        "summary": "Record an interactive HOBBY workspace visit",
+        "tags": [
+          "Workspaces"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "pattern": "^[a-z0-9-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "inactive",
+                        "active",
+                        "warning",
+                        "suspended",
+                        "resuming",
+                        "cleaning"
+                      ],
+                      "type": "string"
+                    },
+                    "deleteAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "Z$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "deleteAt"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{slug}/hobby/resume": {
+      "post": {
+        "operationId": "postV1WorkspacesBySlugHobbyResume",
+        "summary": "Resume a HOBBY workspace suspended for inactivity",
+        "tags": [
+          "Workspaces"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "pattern": "^[a-z0-9-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "inactive",
+                        "active",
+                        "warning",
+                        "suspended",
+                        "resuming",
+                        "cleaning"
+                      ],
+                      "type": "string"
+                    },
+                    "deleteAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "Z$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "deleteAt"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{id}/function-activations/environments/{environmentId}/functions": {
       "get": {
         "security": [
@@ -21535,6 +22400,264 @@
           }
         },
         "operationId": "getV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRules"
+      }
+    },
+    "/v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain": {
+      "post": {
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "environmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 8192,
+                    "format": "uri"
+                  },
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "DELETE",
+                      "PATCH",
+                      "HEAD",
+                      "OPTIONS"
+                    ],
+                    "type": "string"
+                  },
+                  "edgeRules": {
+                    "$ref": "#/components/schemas/EdgeRuleSetAuthoring2"
+                  },
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 8192
+                    },
+                    "maxProperties": 64
+                  },
+                  "country": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{2}$"
+                  },
+                  "asn": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  },
+                  "clientIp": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeRulesExplainResponse",
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain"
       }
     },
     "/v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/status": {
@@ -25427,6 +26550,725 @@
         "operationId": "postV1KvV2StoresByStoreIdBranchesByBranchIdFork"
       }
     },
+    "/v1/kv-browser/{projectId}/attachment": {
+      "get": {
+        "operationId": "getV1KvBrowserByProjectIdAttachment",
+        "summary": "Read a project environment's KV attachment",
+        "tags": [
+          "KV Browser"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "generation": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
+                    },
+                    "attachment": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "storeId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "branchId": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "required": [
+                            "storeId",
+                            "branchId"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revokesAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "generation",
+                    "attachment",
+                    "revokesAt",
+                    "available"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putV1KvBrowserByProjectIdAttachment",
+        "summary": "Attach a KV branch to a project environment",
+        "tags": [
+          "KV Browser"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "environmentId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedGeneration": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
+                  },
+                  "storeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "branchId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "environmentId",
+                  "expectedGeneration",
+                  "storeId",
+                  "branchId"
+                ],
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "generation": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
+                    },
+                    "attachment": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "storeId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "branchId": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "required": [
+                            "storeId",
+                            "branchId"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revokesAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "available": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "generation",
+                    "attachment",
+                    "revokesAt",
+                    "available"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteV1KvBrowserByProjectIdAttachment",
+        "summary": "Detach a KV branch from a project environment",
+        "tags": [
+          "KV Browser"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expectedGeneration",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "const": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/kaiki/databases/": {
       "get": {
         "tags": [
@@ -27544,7 +29386,7 @@
           "Managed Databases"
         ],
         "summary": "Create managed database",
-        "description": "Creates a managed PostgreSQL database and returns its generated password. V2 requires an Idempotency-Key UUIDv7 header: keep one key for retries of the same attempt; a changed request with that key returns a conflict. Legacy V1 preserves its existing behavior and ignores the optional key.",
+        "description": "Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -35215,6 +37057,9 @@
                                     ],
                                     "type": "string"
                                   },
+                                  "reasonKnown": {
+                                    "type": "boolean"
+                                  },
                                   "startedAt": {
                                     "type": "string",
                                     "format": "date-time"
@@ -35916,295 +37761,6 @@
           }
         },
         "operationId": "getV1DeploymentsByIdStatus"
-      }
-    },
-    "/v1/deployments/{id}/upload-failed": {
-      "post": {
-        "summary": "Mark source upload failed",
-        "description": "Recovers a terminal failure for an existing historical source upload session.",
-        "tags": [
-          "Deployments"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "deploymentId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "uploadSessionId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "deploymentAttemptId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "operationId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "artifactFormat": {
-                    "const": "SOURCE_BUNDLE_V1",
-                    "type": "string"
-                  },
-                  "sourceArtifactId": {
-                    "type": "string",
-                    "pattern": "^[0-9a-f]{64}$"
-                  },
-                  "errorCode": {
-                    "type": "string",
-                    "pattern": "^[A-Z0-9_]{1,64}$"
-                  },
-                  "errorLog": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4096
-                  }
-                },
-                "required": [
-                  "deploymentId",
-                  "uploadSessionId",
-                  "deploymentAttemptId",
-                  "operationId",
-                  "artifactFormat",
-                  "sourceArtifactId",
-                  "errorCode",
-                  "errorLog"
-                ],
-                "additionalProperties": false,
-                "$schema": "https://json-schema.org/draft/2020-12/schema"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "const": "source-upload-failed",
-                          "type": "string"
-                        },
-                        "deploymentId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "uploadSessionId": {
-                          "type": "string",
-                          "format": "uuid"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "deploymentId",
-                        "uploadSessionId"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "const": "noop_already_accepted",
-                          "type": "string"
-                        },
-                        "deploymentId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "uploadSessionId": {
-                          "type": "string",
-                          "format": "uuid"
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "deploymentId",
-                        "uploadSessionId"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "postV1DeploymentsByIdUploadFailed"
       }
     },
     "/v1/deployments/{id}/static-source-v2/admit": {
@@ -36984,16 +38540,8 @@
                         "workspaceSlug": {
                           "type": "string"
                         },
-                        "projectId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
                         "projectName": {
                           "type": "string"
-                        },
-                        "environmentId": {
-                          "type": "string",
-                          "format": "uuid"
                         },
                         "environmentName": {
                           "type": "string"
@@ -37036,9 +38584,7 @@
                         "serviceId",
                         "sourceId",
                         "workspaceSlug",
-                        "projectId",
                         "projectName",
-                        "environmentId",
                         "environmentName",
                         "environmentType",
                         "sourceRef",
@@ -37327,16 +38873,8 @@
                         "workspaceSlug": {
                           "type": "string"
                         },
-                        "projectId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
                         "projectName": {
                           "type": "string"
-                        },
-                        "environmentId": {
-                          "type": "string",
-                          "format": "uuid"
                         },
                         "environmentName": {
                           "type": "string"
@@ -37379,9 +38917,7 @@
                         "serviceId",
                         "sourceId",
                         "workspaceSlug",
-                        "projectId",
                         "projectName",
-                        "environmentId",
                         "environmentName",
                         "environmentType",
                         "sourceRef",
@@ -37765,16 +39301,8 @@
                         "workspaceSlug": {
                           "type": "string"
                         },
-                        "projectId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
                         "projectName": {
                           "type": "string"
-                        },
-                        "environmentId": {
-                          "type": "string",
-                          "format": "uuid"
                         },
                         "environmentName": {
                           "type": "string"
@@ -37817,9 +39345,7 @@
                         "serviceId",
                         "sourceId",
                         "workspaceSlug",
-                        "projectId",
                         "projectName",
-                        "environmentId",
                         "environmentName",
                         "environmentType",
                         "sourceRef",
@@ -38519,16 +40045,8 @@
                         "workspaceSlug": {
                           "type": "string"
                         },
-                        "projectId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
                         "projectName": {
                           "type": "string"
-                        },
-                        "environmentId": {
-                          "type": "string",
-                          "format": "uuid"
                         },
                         "environmentName": {
                           "type": "string"
@@ -38571,9 +40089,7 @@
                         "serviceId",
                         "sourceId",
                         "workspaceSlug",
-                        "projectId",
                         "projectName",
-                        "environmentId",
                         "environmentName",
                         "environmentType",
                         "sourceRef",
@@ -39252,16 +40768,8 @@
                         "workspaceSlug": {
                           "type": "string"
                         },
-                        "projectId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
                         "projectName": {
                           "type": "string"
-                        },
-                        "environmentId": {
-                          "type": "string",
-                          "format": "uuid"
                         },
                         "environmentName": {
                           "type": "string"
@@ -39304,9 +40812,7 @@
                         "serviceId",
                         "sourceId",
                         "workspaceSlug",
-                        "projectId",
                         "projectName",
-                        "environmentId",
                         "environmentName",
                         "environmentType",
                         "sourceRef",
@@ -40503,7 +42009,7 @@
                         "maxItems": 1000
                       },
                       "edgeRules": {
-                        "$ref": "#/components/schemas/EdgeRuleSetAuthoring3"
+                        "$ref": "#/components/schemas/EdgeRuleSetAuthoring4"
                       },
                       "edgeRulesForce": {
                         "type": "boolean",
@@ -40525,7 +42031,7 @@
                               "maxLength": 128
                             },
                             "edgeRules": {
-                              "$ref": "#/components/schemas/EdgeRuleSetAuthoring3"
+                              "$ref": "#/components/schemas/EdgeRuleSetAuthoring4"
                             }
                           },
                           "required": [
@@ -42492,1867 +43998,6 @@
         },
         "operationId": "deleteV1ProjectsByIdServicesByServiceIdConfigByKey"
       }
-    },
-    "/v1/workspaces/": {
-      "get": {
-        "summary": "List workspaces",
-        "description": "Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.",
-        "tags": [
-          "Workspaces"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": 100
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "workspaces": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "slug": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 50,
-                            "pattern": "^[a-z0-9-]+$"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "image": {
-                            "type": "string"
-                          },
-                          "isStarter": {
-                            "type": "boolean"
-                          },
-                          "lifecycleCapabilities": {
-                            "type": "object",
-                            "properties": {
-                              "deleteWorkspace": {
-                                "type": "object",
-                                "properties": {
-                                  "allowed": {
-                                    "type": "boolean"
-                                  },
-                                  "reason": {
-                                    "anyOf": [
-                                      {
-                                        "enum": [
-                                          "NOT_OWNER",
-                                          "STARTER_RESTRICTED",
-                                          "WORKSPACE_NOT_ACTIVE",
-                                          "BILLING_PERIOD_NOT_ACTIVE",
-                                          "ACCOUNT_DELETION_ACTIVE",
-                                          "RETIREMENT_ACTIVE",
-                                          "PLAN_TRANSITION_UNSTABLE",
-                                          "DUNNING_OPEN",
-                                          "OWNERSHIP_TRANSFER_REQUIRED"
-                                        ],
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "allowed",
-                                  "reason"
-                                ]
-                              },
-                              "transferOwnership": {
-                                "type": "object",
-                                "properties": {
-                                  "allowed": {
-                                    "type": "boolean"
-                                  },
-                                  "reason": {
-                                    "anyOf": [
-                                      {
-                                        "enum": [
-                                          "NOT_OWNER",
-                                          "STARTER_RESTRICTED",
-                                          "WORKSPACE_NOT_ACTIVE",
-                                          "BILLING_PERIOD_NOT_ACTIVE",
-                                          "ACCOUNT_DELETION_ACTIVE",
-                                          "RETIREMENT_ACTIVE",
-                                          "PLAN_TRANSITION_UNSTABLE",
-                                          "DUNNING_OPEN",
-                                          "OWNERSHIP_TRANSFER_REQUIRED"
-                                        ],
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "allowed",
-                                  "reason"
-                                ]
-                              },
-                              "transferResources": {
-                                "type": "object",
-                                "properties": {
-                                  "allowed": {
-                                    "type": "boolean"
-                                  },
-                                  "reason": {
-                                    "anyOf": [
-                                      {
-                                        "enum": [
-                                          "NOT_OWNER",
-                                          "STARTER_RESTRICTED",
-                                          "WORKSPACE_NOT_ACTIVE",
-                                          "BILLING_PERIOD_NOT_ACTIVE",
-                                          "ACCOUNT_DELETION_ACTIVE",
-                                          "RETIREMENT_ACTIVE",
-                                          "PLAN_TRANSITION_UNSTABLE",
-                                          "DUNNING_OPEN",
-                                          "OWNERSHIP_TRANSFER_REQUIRED"
-                                        ],
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "allowed",
-                                  "reason"
-                                ]
-                              },
-                              "requestEnterprise": {
-                                "type": "object",
-                                "properties": {
-                                  "allowed": {
-                                    "const": false,
-                                    "type": "boolean"
-                                  },
-                                  "reason": {
-                                    "type": "null"
-                                  }
-                                },
-                                "required": [
-                                  "allowed",
-                                  "reason"
-                                ],
-                                "default": {
-                                  "allowed": false,
-                                  "reason": null
-                                }
-                              }
-                            },
-                            "required": [
-                              "deleteWorkspace",
-                              "transferOwnership",
-                              "transferResources",
-                              "requestEnterprise"
-                            ]
-                          },
-                          "require2Fa": {
-                            "type": "boolean"
-                          },
-                          "role": {
-                            "anyOf": [
-                              {
-                                "enum": [
-                                  "OWNER",
-                                  "ADMIN",
-                                  "CONTRIBUTOR",
-                                  "MEMBER",
-                                  "BILLING",
-                                  "DEVELOPER",
-                                  "VIEWER"
-                                ],
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "customRoleId": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "permissions": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "slug",
-                          "name",
-                          "image",
-                          "isStarter",
-                          "lifecycleCapabilities",
-                          "require2Fa",
-                          "role",
-                          "customRoleId",
-                          "permissions",
-                          "createdAt"
-                        ]
-                      }
-                    },
-                    "hasMore": {
-                      "type": "boolean"
-                    },
-                    "nextCursor": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "workspaces",
-                    "hasMore",
-                    "nextCursor"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "getV1Workspaces"
-      }
-    },
-    "/v1/kv-browser/{projectId}/attachment": {
-      "get": {
-        "operationId": "getV1KvBrowserByProjectIdAttachment",
-        "summary": "Read a project environment's KV attachment",
-        "tags": [
-          "KV Browser"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "environmentId",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "generation": {
-                      "type": "string",
-                      "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
-                    },
-                    "attachment": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "storeId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string",
-                              "format": "uuid"
-                            }
-                          },
-                          "required": [
-                            "storeId",
-                            "branchId"
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "revokesAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "available": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "generation",
-                    "attachment",
-                    "revokesAt",
-                    "available"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "putV1KvBrowserByProjectIdAttachment",
-        "summary": "Attach a KV branch to a project environment",
-        "tags": [
-          "KV Browser"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "environmentId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "expectedGeneration": {
-                    "type": "string",
-                    "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
-                  },
-                  "storeId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "branchId": {
-                    "type": "string",
-                    "format": "uuid"
-                  }
-                },
-                "required": [
-                  "environmentId",
-                  "expectedGeneration",
-                  "storeId",
-                  "branchId"
-                ],
-                "$schema": "https://json-schema.org/draft/2020-12/schema"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "generation": {
-                      "type": "string",
-                      "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
-                    },
-                    "attachment": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "storeId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string",
-                              "format": "uuid"
-                            }
-                          },
-                          "required": [
-                            "storeId",
-                            "branchId"
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "revokesAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "available": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "generation",
-                    "attachment",
-                    "revokesAt",
-                    "available"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "deleteV1KvBrowserByProjectIdAttachment",
-        "summary": "Detach a KV branch from a project environment",
-        "tags": [
-          "KV Browser"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "environmentId",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "expectedGeneration",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": {
-                      "const": true,
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "success"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain": {
-      "post": {
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "environmentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "serviceId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "url": {
-                    "type": "string",
-                    "maxLength": 8192,
-                    "format": "uri"
-                  },
-                  "method": {
-                    "enum": [
-                      "GET",
-                      "POST",
-                      "PUT",
-                      "DELETE",
-                      "PATCH",
-                      "HEAD",
-                      "OPTIONS"
-                    ],
-                    "type": "string"
-                  },
-                  "edgeRules": {
-                    "$ref": "#/components/schemas/EdgeRuleSetAuthoring2"
-                  },
-                  "headers": {
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "maxLength": 8192
-                    },
-                    "maxProperties": 64
-                  },
-                  "country": {
-                    "type": "string",
-                    "pattern": "^[A-Z]{2}$"
-                  },
-                  "asn": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 4294967295
-                  },
-                  "clientIp": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "url"
-                ],
-                "additionalProperties": false,
-                "$schema": "https://json-schema.org/draft/2020-12/schema"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EdgeRulesExplainResponse",
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "postV1ProjectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplain"
-      }
-    },
-    "/v1/workspaces/{slug}/hobby/activity": {
-      "post": {
-        "operationId": "postV1WorkspacesBySlugHobbyActivity",
-        "summary": "Record an interactive HOBBY workspace visit",
-        "tags": [
-          "Workspaces"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 50,
-              "pattern": "^[a-z0-9-]+$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-                "additionalProperties": false,
-                "$schema": "https://json-schema.org/draft/2020-12/schema"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "state": {
-                      "enum": [
-                        "inactive",
-                        "active",
-                        "warning",
-                        "suspended",
-                        "resuming",
-                        "cleaning"
-                      ],
-                      "type": "string"
-                    },
-                    "deleteAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "Z$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "state",
-                    "deleteAt"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspaces/{slug}/hobby/resume": {
-      "post": {
-        "operationId": "postV1WorkspacesBySlugHobbyResume",
-        "summary": "Resume a HOBBY workspace suspended for inactivity",
-        "tags": [
-          "Workspaces"
-        ],
-        "security": [
-          {
-            "sessionCookieAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "bearerApiKeyAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 50,
-              "pattern": "^[a-z0-9-]+$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-                "additionalProperties": false,
-                "$schema": "https://json-schema.org/draft/2020-12/schema"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response for status 200",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "state": {
-                      "enum": [
-                        "inactive",
-                        "active",
-                        "warning",
-                        "suspended",
-                        "resuming",
-                        "cleaning"
-                      ],
-                      "type": "string"
-                    },
-                    "deleteAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "Z$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "state",
-                    "deleteAt"
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response for status 400",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError400"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response for status 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError401"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "Response for status 402",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError402"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response for status 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError403"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Response for status 404",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError404"
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "Response for status 408",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError408"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response for status 409",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError409"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Response for status 410",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError410"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response for status 413",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError413"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Response for status 422",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError422"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Response for status 426",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError426"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response for status 429",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError429"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError500"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Response for status 503",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError503"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -44891,7 +44536,8 @@
         "additionalProperties": false,
         "required": [
           "code",
-          "message"
+          "message",
+          "details"
         ],
         "properties": {
           "code": {
@@ -44903,10 +44549,69 @@
             "description": "Human-readable localized error message."
           },
           "details": {
-            "$ref": "#/components/schemas/ApiErrorFeatureDetails"
+            "$ref": "#/components/schemas/ApiErrorBillingRestrictionDetails"
           }
         },
-        "description": "Standard ONREZA API error response for PAYMENT_REQUIRED."
+        "description": "An overdue invoice (DUNNING) prevents this operation in the workspace."
+      },
+      "ApiErrorBillingRestrictionDetails": {
+        "type": "object",
+        "properties": {
+          "restriction": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "DUNNING",
+                      "PAYMENT_DISPUTE",
+                      "REFUND_REVIEW",
+                      "HOBBY_LIMIT",
+                      "USER_BUDGET",
+                      "SAFETY_CAP",
+                      "PLAN_ENTITLEMENT",
+                      "ADMIN",
+                      "PLAN_TRANSITION",
+                      "PLAN_VIOLATION",
+                      "BANK_ADVANCE_EXHAUSTION",
+                      "PARTIAL_INVOICE_DEBT",
+                      "FREE_ABANDONED"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "const": "STORAGE_RETENTION",
+                    "type": "string"
+                  }
+                ]
+              },
+              "action": {
+                "enum": [
+                  "contact_support",
+                  "pay_overdue_invoice",
+                  "top_up_bank_advance",
+                  "increase_usage_budget",
+                  "upgrade_plan",
+                  "resolve_plan_compliance",
+                  "review_storage_retention"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "action"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "restriction"
+        ],
+        "additionalProperties": false,
+        "description": "Workspace billing restriction and the action available to resolve it.",
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
       },
       "ApiError403": {
         "type": "object",
@@ -45079,34 +44784,6 @@
           "planSlug": {
             "type": "string"
           },
-          "userBudget": {
-            "type": "object",
-            "properties": {
-              "extraUsageBudgetCents": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "extraUsageBudgetCents"
-            ]
-          },
-          "usageCredit": {
-            "type": "object",
-            "properties": {
-              "includedUsageCreditCents": {
-                "type": "number"
-              },
-              "grossUsageCents": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "includedUsageCreditCents",
-              "grossUsageCents"
-            ]
-          },
           "usedMb": {
             "type": "number"
           },
@@ -45193,9 +44870,39 @@
           "message": {
             "type": "string",
             "description": "Human-readable localized error message."
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiErrorBillingRestrictionDetails"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "HOBBY_ALREADY_OWNED",
+                      "HOBBY_ALLOWANCE_CLOSE_PENDING",
+                      "PRO_REQUIRED",
+                      "CANCELLATION_REQUIRED",
+                      "ZERO_BUDGET_REQUIRED",
+                      "PAYMENT_METHOD_ACTIVE",
+                      "OVERDUE",
+                      "RECIPIENT_INELIGIBLE",
+                      "LIFECYCLE_UNSTABLE",
+                      "ACCOUNT_DELETION_ACTIVE"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         },
-        "description": "Standard ONREZA API error response for OPERATION_NOT_ALLOWED."
+        "description": "The operation is unavailable. Billing, HOBBY creation and ownership transfer can include details."
       },
       "ApiErrorTwoFactorSetupRequired": {
         "type": "object",
@@ -46657,6 +46364,9 @@
                     "activeRevision"
                   ]
                 },
+                "invocationSummary": {
+                  "type": "null"
+                },
                 "triggers": {
                   "type": "array",
                   "items": {
@@ -46831,323 +46541,6 @@
                       "sourceSnapshot"
                     ]
                   }
-                },
-                "invocationSummary": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "lastInvocation": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "format": "uuid"
-                                },
-                                "invocationId": {
-                                  "type": "string"
-                                },
-                                "method": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "path": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "statusCode": {
-                                  "anyOf": [
-                                    {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "durationUs": {
-                                  "anyOf": [
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "durationMs": {
-                                  "anyOf": [
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "outcome": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "errorCategory": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "errorCode": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "requestId": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "observedAt": {
-                                  "type": "string",
-                                  "format": "date-time"
-                                }
-                              },
-                              "required": [
-                                "id",
-                                "invocationId",
-                                "method",
-                                "path",
-                                "statusCode",
-                                "durationUs",
-                                "durationMs",
-                                "outcome",
-                                "errorCategory",
-                                "errorCode",
-                                "requestId",
-                                "observedAt"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lastFailure": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "format": "uuid"
-                                },
-                                "invocationId": {
-                                  "type": "string"
-                                },
-                                "method": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "path": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "statusCode": {
-                                  "anyOf": [
-                                    {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "durationUs": {
-                                  "anyOf": [
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "durationMs": {
-                                  "anyOf": [
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "outcome": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "errorCategory": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "errorCode": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "requestId": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "observedAt": {
-                                  "type": "string",
-                                  "format": "date-time"
-                                }
-                              },
-                              "required": [
-                                "id",
-                                "invocationId",
-                                "method",
-                                "path",
-                                "statusCode",
-                                "durationUs",
-                                "durationMs",
-                                "outcome",
-                                "errorCategory",
-                                "errorCode",
-                                "requestId",
-                                "observedAt"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "last24h": {
-                          "type": "object",
-                          "properties": {
-                            "invocationCount": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "failureCount": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "timeoutCount": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "coldStartCount": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "avgDurationMs": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            }
-                          },
-                          "required": [
-                            "invocationCount",
-                            "failureCount",
-                            "timeoutCount",
-                            "coldStartCount",
-                            "avgDurationMs"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "lastInvocation",
-                        "lastFailure",
-                        "last24h"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
                 }
               },
               "required": [
@@ -47156,9 +46549,9 @@
                 "createdAt",
                 "updatedAt",
                 "activation",
+                "invocationSummary",
                 "triggers",
-                "revisions",
-                "invocationSummary"
+                "revisions"
               ]
             }
           },
@@ -48720,6 +48113,931 @@
           "effectiveImageSources"
         ]
       },
+      "EdgeRuleSetAuthoring2": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "const": "EDGE_RULE_SET_V1",
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EdgeRuleAuthoring2"
+            }
+          },
+          "imageSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemoteImageSourceAuthoring2"
+            },
+            "maxItems": 128
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "origin": {
+                "enum": [
+                  "build",
+                  "ui"
+                ],
+                "type": "string"
+              },
+              "revisionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "origin"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "rules"
+        ],
+        "additionalProperties": false
+      },
+      "EdgeRuleAuthoring2": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "condition": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "exact",
+                      "prefix",
+                      "glob"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "type",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              "methods": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE",
+                    "PATCH",
+                    "HEAD",
+                    "OPTIONS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "query": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cookies": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "geo": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                }
+              },
+              "asn": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                }
+              },
+              "device": {
+                "enum": [
+                  "desktop",
+                  "mobile",
+                  "tablet",
+                  "bot"
+                ],
+                "type": "string"
+              },
+              "sourceIpCidrs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "method": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE",
+                    "PATCH",
+                    "HEAD",
+                    "OPTIONS"
+                  ],
+                  "type": "string"
+                }
+              },
+              "any": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "exact",
+                            "prefix",
+                            "glob"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "methods": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "GET",
+                          "POST",
+                          "PUT",
+                          "DELETE",
+                          "PATCH",
+                          "HEAD",
+                          "OPTIONS"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "host": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "query": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "cookies": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "geo": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 2
+                      }
+                    },
+                    "asn": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "device": {
+                      "enum": [
+                        "desktop",
+                        "mobile",
+                        "tablet",
+                        "bot"
+                      ],
+                      "type": "string"
+                    },
+                    "sourceIpCidrs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "method": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "GET",
+                          "POST",
+                          "PUT",
+                          "DELETE",
+                          "PATCH",
+                          "HEAD",
+                          "OPTIONS"
+                        ],
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              },
+              "not": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "exact",
+                          "prefix",
+                          "glob"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "methods": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "DELETE",
+                        "PATCH",
+                        "HEAD",
+                        "OPTIONS"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "headers": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "query": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "cookies": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "geo": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 2,
+                      "maxLength": 2
+                    }
+                  },
+                  "asn": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "device": {
+                    "enum": [
+                      "desktop",
+                      "mobile",
+                      "tablet",
+                      "bot"
+                    ],
+                    "type": "string"
+                  },
+                  "sourceIpCidrs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "method": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "DELETE",
+                        "PATCH",
+                        "HEAD",
+                        "OPTIONS"
+                      ],
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "action": {
+            "$ref": "#/components/schemas/EdgeRuleActionAuthoring2"
+          }
+        },
+        "required": [
+          "id",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "EdgeRuleActionAuthoring2": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "allow",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "log",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "deny",
+                "type": "string"
+              },
+              "statusCode": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599
+              },
+              "mode": {
+                "enum": [
+                  "shadow",
+                  "enforce"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "redirect",
+                "type": "string"
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1
+              },
+              "statusCode": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "ifNoFile": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "rewrite",
+                "type": "string"
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1
+              },
+              "external": {
+                "type": "boolean"
+              },
+              "ifNoFile": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "set_headers",
+                "type": "string"
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "headers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "remove_headers",
+                "type": "string"
+              },
+              "headers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "type",
+              "headers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "cache",
+                "type": "string"
+              },
+              "ttlSeconds": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "exclusiveMinimum": 0
+              },
+              "swrSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "vary": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "geo",
+                    "asn",
+                    "device",
+                    "header",
+                    "cookie",
+                    "query"
+                  ],
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "ttlSeconds"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "bypass_cache",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "pipeline",
+                "type": "string"
+              },
+              "override": {
+                "type": "boolean"
+              },
+              "inheritGate": {
+                "type": "boolean"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "use": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+                        },
+                        "mode": {
+                          "enum": [
+                            "request",
+                            "response",
+                            "observe"
+                          ],
+                          "type": "string"
+                        },
+                        "as": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "failure": {
+                          "enum": [
+                            "closed",
+                            "open"
+                          ],
+                          "type": "string"
+                        },
+                        "cachePosition": {
+                          "enum": [
+                            "before",
+                            "after"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "use",
+                        "mode"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/PipelineHandleStep2"
+                    }
+                  ]
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "type",
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "rate_limit",
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "windowSeconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 600
+              },
+              "key": {
+                "enum": [
+                  "ip",
+                  "ip_path",
+                  "ip_host",
+                  "host"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "shadow",
+                  "enforce"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "limit",
+              "windowSeconds"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "PipelineHandleStep2": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "RemoteImageSourceAuthoring2": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "protocol": {
+            "const": "https",
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "pathname": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "protocol",
+          "hostname",
+          "pathname"
+        ],
+        "additionalProperties": false
+      },
+      "EdgeRulesExplainResponse": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runtimeReleaseId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deploymentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explanation": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "producer": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "outcome": {
+                      "enum": [
+                        "disabled",
+                        "miss",
+                        "continue",
+                        "stop",
+                        "unknown",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "producer",
+                    "action",
+                    "outcome"
+                  ]
+                }
+              },
+              "unresolved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rewrite": {
+                "type": "string"
+              },
+              "handler": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "steps",
+              "unresolved"
+            ]
+          }
+        },
+        "required": [
+          "serviceId",
+          "runtimeReleaseId",
+          "deploymentId",
+          "explanation"
+        ]
+      },
       "EdgeRuleSetAuthoring3": {
         "type": "object",
         "properties": {
@@ -50169,7 +50487,7 @@
         ],
         "type": "string"
       },
-      "EdgeRuleSetAuthoring2": {
+      "EdgeRuleSetAuthoring4": {
         "type": "object",
         "properties": {
           "schemaVersion": {
@@ -50179,13 +50497,13 @@
           "rules": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EdgeRuleAuthoring2"
+              "$ref": "#/components/schemas/EdgeRuleAuthoring4"
             }
           },
           "imageSources": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteImageSourceAuthoring2"
+              "$ref": "#/components/schemas/RemoteImageSourceAuthoring4"
             },
             "maxItems": 128
           },
@@ -50216,7 +50534,7 @@
         ],
         "additionalProperties": false
       },
-      "EdgeRuleAuthoring2": {
+      "EdgeRuleAuthoring4": {
         "type": "object",
         "properties": {
           "id": {
@@ -50610,7 +50928,7 @@
             "additionalProperties": false
           },
           "action": {
-            "$ref": "#/components/schemas/EdgeRuleActionAuthoring2"
+            "$ref": "#/components/schemas/EdgeRuleActionAuthoring4"
           }
         },
         "required": [
@@ -50619,7 +50937,7 @@
         ],
         "additionalProperties": false
       },
-      "EdgeRuleActionAuthoring2": {
+      "EdgeRuleActionAuthoring4": {
         "oneOf": [
           {
             "type": "object",
@@ -50880,7 +51198,7 @@
                       "additionalProperties": false
                     },
                     {
-                      "$ref": "#/components/schemas/PipelineHandleStep2"
+                      "$ref": "#/components/schemas/PipelineHandleStep4"
                     }
                   ]
                 },
@@ -50936,7 +51254,7 @@
           }
         ]
       },
-      "PipelineHandleStep2": {
+      "PipelineHandleStep4": {
         "type": "object",
         "properties": {
           "handle": {
@@ -50950,7 +51268,7 @@
         ],
         "additionalProperties": false
       },
-      "RemoteImageSourceAuthoring2": {
+      "RemoteImageSourceAuthoring4": {
         "type": "object",
         "properties": {
           "id": {
@@ -50993,106 +51311,6 @@
           "pathname"
         ],
         "additionalProperties": false
-      },
-      "EdgeRulesExplainResponse": {
-        "type": "object",
-        "properties": {
-          "serviceId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "runtimeReleaseId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "deploymentId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "explanation": {
-            "type": "object",
-            "properties": {
-              "steps": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "producer": {
-                      "type": "string"
-                    },
-                    "action": {
-                      "type": "string"
-                    },
-                    "outcome": {
-                      "enum": [
-                        "disabled",
-                        "miss",
-                        "continue",
-                        "stop",
-                        "unknown",
-                        "skipped"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "producer",
-                    "action",
-                    "outcome"
-                  ]
-                }
-              },
-              "unresolved": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "location": {
-                "type": "string"
-              },
-              "status": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "rewrite": {
-                "type": "string"
-              },
-              "handler": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "steps",
-              "unresolved"
-            ]
-          }
-        },
-        "required": [
-          "serviceId",
-          "runtimeReleaseId",
-          "deploymentId",
-          "explanation"
-        ]
       }
     },
     "securitySchemes": {

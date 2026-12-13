@@ -126,7 +126,7 @@ async fn add(
         )
         .await?
     };
-    let env_id = context.environment_id;
+    let env_id = context.product_environment_id;
 
     let zones = client
         .domain_zones()

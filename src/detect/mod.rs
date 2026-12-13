@@ -894,19 +894,6 @@ fn resolve_package_entry(fs: &dyn Fs, raw: Option<&str>) -> Option<PathBuf> {
     None
 }
 
-// ── Public convenience wrappers (for init/deploy) ────────────
-
-/// Detect framework slug only (backward-compatible wrapper for init).
-#[allow(dead_code)]
-pub fn detect_framework_slug(project_dir: &Path) -> Option<String> {
-    let result = detect(project_dir);
-    if result.framework == "other" {
-        None
-    } else {
-        Some(result.framework)
-    }
-}
-
 /// Known entry point for a framework's build output (relative to output dir).
 fn framework_entry_point(slug: &str) -> Option<String> {
     match slug {
@@ -1732,7 +1719,7 @@ pub fn resolve_entry_point(
     }
 }
 
-/// Detect package manager name (backward-compatible wrapper for init/deploy).
+/// Detect the package manager used by deploy.
 pub fn detect_package_manager_name(project_dir: &Path) -> String {
     let fs = LocalFs::new(project_dir);
     let pkg = PackageJson::load_from_fs(&fs);

@@ -318,7 +318,7 @@ impl PlatformClient {
     }
     /// Create project
     ///
-    /// Creates a project in the current workspace.
+    /// Creates a project in the current workspace. If name is omitted, uses an available repository slug or generates a readable name.
     ///
     /// * Path: `POST /v1/projects/`
     pub async fn post_v1projects(
@@ -1043,6 +1043,63 @@ impl PlatformClient {
         let response = self.client.delete(url).send().await?;
         Ok(DeleteV1previewAccessByIdBySecretIdRequest::parse_response(response).await?)
     }
+    /// List workspaces
+    ///
+    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+    ///
+    /// * Path: `GET /v1/workspaces/`
+    pub async fn get_v1workspaces(
+        &self,
+        request: GetV1workspacesRequest,
+    ) -> anyhow::Result<GetV1workspacesResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push("");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1workspacesRequest::parse_response(response).await?)
+    }
+    /// Record an interactive HOBBY workspace visit
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
+    pub async fn post_v1workspaces_by_slug_hobby_activity(
+        &self,
+        request: PostV1workspacesBySlugHobbyActivityRequest,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("activity");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1workspacesBySlugHobbyActivityRequest::parse_response(response).await?)
+    }
+    /// Resume a HOBBY workspace suspended for inactivity
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
+    pub async fn post_v1workspaces_by_slug_hobby_resume(
+        &self,
+        request: PostV1workspacesBySlugHobbyResumeRequest,
+    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("resume");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1workspacesBySlugHobbyResumeRequest::parse_response(response).await?)
+    }
     /// * Path: `GET /v1/projects/{id}/function-activations/environments/{environmentId}/functions`
     pub async fn get_v1projects_by_id_function_activations_environments_by_environment_id_functions(
         &self,
@@ -1147,6 +1204,39 @@ impl PlatformClient {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(
             GetV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesRequest::parse_response(
+                    response,
+                )
+                .await?,
+        )
+    }
+    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
+    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
+        &self,
+        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
+    ) -> anyhow::Result<
+        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
+    > {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("function-activations")
+            .push("environments")
+            .push(&request.path.environment_id.to_string())
+            .push("edge-rules")
+            .push("explain");
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
+        Ok(
+            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest::parse_response(
                     response,
                 )
                 .await?,
@@ -1443,6 +1533,60 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// Read a project environment's KV attachment
+    ///
+    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
+    pub async fn get_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: GetV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
+    /// Attach a KV branch to a project environment
+    ///
+    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
+    pub async fn put_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: PutV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.put(url).json(&request.body).send().await?;
+        Ok(PutV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
+    /// Detach a KV branch from a project environment
+    ///
+    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
+    pub async fn delete_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.delete(url).query(&request.query).send().await?;
+        Ok(DeleteV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
+    }
     /// List managed databases
     ///
     /// Returns managed PostgreSQL databases for the workspace with plan and runtime status metadata.
@@ -1465,7 +1609,7 @@ impl PlatformClient {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. V2 requires an Idempotency-Key UUIDv7 header: keep one key for retries of the same attempt; a changed request with that key returns a conflict. Legacy V1 preserves its existing behavior and ignores the optional key.
+    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -1868,26 +2012,6 @@ impl PlatformClient {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1deploymentsByIdStatusRequest::parse_response(response).await?)
     }
-    /// Mark source upload failed
-    ///
-    /// Recovers a terminal failure for an existing historical source upload session.
-    ///
-    /// * Path: `POST /v1/deployments/{id}/upload-failed`
-    pub async fn post_v1deployments_by_id_upload_failed(
-        &self,
-        request: PostV1deploymentsByIdUploadFailedRequest,
-    ) -> anyhow::Result<PostV1deploymentsByIdUploadFailedResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("deployments")
-            .push(&request.path.id.to_string())
-            .push("upload-failed");
-        let response = self.client.post(url).json(&request.body).send().await?;
-        Ok(PostV1deploymentsByIdUploadFailedRequest::parse_response(response).await?)
-    }
     /// Admit static source publication metadata
     ///
     /// Creates or replays a Source V2 operation with a scoped transfer grant when ingress is configured.
@@ -2172,150 +2296,6 @@ impl PlatformClient {
                 .await?,
         )
     }
-    /// List workspaces
-    ///
-    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
-    ///
-    /// * Path: `GET /v1/workspaces/`
-    pub async fn get_v1workspaces(
-        &self,
-        request: GetV1workspacesRequest,
-    ) -> anyhow::Result<GetV1workspacesResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push("");
-        let response = self.client.get(url).query(&request.query).send().await?;
-        Ok(GetV1workspacesRequest::parse_response(response).await?)
-    }
-    /// Read a project environment's KV attachment
-    ///
-    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
-    pub async fn get_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: GetV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.get(url).query(&request.query).send().await?;
-        Ok(GetV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
-    }
-    /// Attach a KV branch to a project environment
-    ///
-    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
-    pub async fn put_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: PutV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.put(url).json(&request.body).send().await?;
-        Ok(PutV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
-    }
-    /// Detach a KV branch from a project environment
-    ///
-    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
-    pub async fn delete_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<DeleteV1kvV2storesByStoreIdResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.delete(url).query(&request.query).send().await?;
-        Ok(DeleteV1kvBrowserByProjectIdAttachmentRequest::parse_response(response).await?)
-    }
-    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
-    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
-        &self,
-        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
-    ) -> anyhow::Result<
-        PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainResponse,
-    > {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("projects")
-            .push(&request.path.id.to_string())
-            .push("function-activations")
-            .push("environments")
-            .push(&request.path.environment_id.to_string())
-            .push("edge-rules")
-            .push("explain");
-        let response = self
-            .client
-            .post(url)
-            .query(&request.query)
-            .json(&request.body)
-            .send()
-            .await?;
-        Ok(
-            PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest::parse_response(
-                    response,
-                )
-                .await?,
-        )
-    }
-    /// Record an interactive HOBBY workspace visit
-    ///
-    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
-    pub async fn post_v1workspaces_by_slug_hobby_activity(
-        &self,
-        request: PostV1workspacesBySlugHobbyActivityRequest,
-    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push(&request.path.slug.to_string())
-            .push("hobby")
-            .push("activity");
-        let response = self.client.post(url).json(&request.body).send().await?;
-        Ok(PostV1workspacesBySlugHobbyActivityRequest::parse_response(response).await?)
-    }
-    /// Resume a HOBBY workspace suspended for inactivity
-    ///
-    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
-    pub async fn post_v1workspaces_by_slug_hobby_resume(
-        &self,
-        request: PostV1workspacesBySlugHobbyResumeRequest,
-    ) -> anyhow::Result<PostV1workspacesBySlugHobbyResumeResponse> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push(&request.path.slug.to_string())
-            .push("hobby")
-            .push("resume");
-        let response = self.client.post(url).json(&request.body).send().await?;
-        Ok(PostV1workspacesBySlugHobbyResumeRequest::parse_response(response).await?)
-    }
 }
 /// Typed operation transport without consuming response status, headers, or body.
 #[derive(Debug, Clone)]
@@ -2550,7 +2530,7 @@ impl PlatformClientRaw {
     }
     /// Create project
     ///
-    /// Creates a project in the current workspace.
+    /// Creates a project in the current workspace. If name is omitted, uses an available repository slug or generates a readable name.
     ///
     /// * Path: `POST /v1/projects/`
     pub async fn post_v1projects(
@@ -3261,6 +3241,63 @@ impl PlatformClientRaw {
         let response = self.client.delete(url).send().await?;
         Ok(response)
     }
+    /// List workspaces
+    ///
+    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
+    ///
+    /// * Path: `GET /v1/workspaces/`
+    pub async fn get_v1workspaces(
+        &self,
+        request: GetV1workspacesRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push("");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Record an interactive HOBBY workspace visit
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
+    pub async fn post_v1workspaces_by_slug_hobby_activity(
+        &self,
+        request: PostV1workspacesBySlugHobbyActivityRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("activity");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Resume a HOBBY workspace suspended for inactivity
+    ///
+    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
+    pub async fn post_v1workspaces_by_slug_hobby_resume(
+        &self,
+        request: PostV1workspacesBySlugHobbyResumeRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspaces")
+            .push(&request.path.slug.to_string())
+            .push("hobby")
+            .push("resume");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
     /// * Path: `GET /v1/projects/{id}/function-activations/environments/{environmentId}/functions`
     pub async fn get_v1projects_by_id_function_activations_environments_by_environment_id_functions(
         &self,
@@ -3340,6 +3377,32 @@ impl PlatformClientRaw {
             .push(&request.path.environment_id.to_string())
             .push("edge-rules");
         let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
+    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
+        &self,
+        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("function-activations")
+            .push("environments")
+            .push(&request.path.environment_id.to_string())
+            .push("edge-rules")
+            .push("explain");
+        let response = self
+            .client
+            .post(url)
+            .query(&request.query)
+            .json(&request.body)
+            .send()
+            .await?;
         Ok(response)
     }
     /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/status`
@@ -3615,6 +3678,60 @@ impl PlatformClientRaw {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
+    /// Read a project environment's KV attachment
+    ///
+    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
+    pub async fn get_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: GetV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Attach a KV branch to a project environment
+    ///
+    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
+    pub async fn put_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: PutV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.put(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Detach a KV branch from a project environment
+    ///
+    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
+    pub async fn delete_v1kv_browser_by_project_id_attachment(
+        &self,
+        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kv-browser")
+            .push(&request.path.project_id.to_string())
+            .push("attachment");
+        let response = self.client.delete(url).query(&request.query).send().await?;
+        Ok(response)
+    }
     /// List managed databases
     ///
     /// Returns managed PostgreSQL databases for the workspace with plan and runtime status metadata.
@@ -3637,7 +3754,7 @@ impl PlatformClientRaw {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. V2 requires an Idempotency-Key UUIDv7 header: keep one key for retries of the same attempt; a changed request with that key returns a conflict. Legacy V1 preserves its existing behavior and ignores the optional key.
+    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -4034,26 +4151,6 @@ impl PlatformClientRaw {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
-    /// Mark source upload failed
-    ///
-    /// Recovers a terminal failure for an existing historical source upload session.
-    ///
-    /// * Path: `POST /v1/deployments/{id}/upload-failed`
-    pub async fn post_v1deployments_by_id_upload_failed(
-        &self,
-        request: PostV1deploymentsByIdUploadFailedRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("deployments")
-            .push(&request.path.id.to_string())
-            .push("upload-failed");
-        let response = self.client.post(url).json(&request.body).send().await?;
-        Ok(response)
-    }
     /// Admit static source publication metadata
     ///
     /// Creates or replays a Source V2 operation with a scoped transfer grant when ingress is configured.
@@ -4324,143 +4421,6 @@ impl PlatformClientRaw {
             .push("config")
             .push(&request.path.key.to_string());
         let response = self.client.delete(url).json(&request.body).send().await?;
-        Ok(response)
-    }
-    /// List workspaces
-    ///
-    /// Returns a cursor page of user memberships. API keys return only their bound workspace with scope-limited permission metadata.
-    ///
-    /// * Path: `GET /v1/workspaces/`
-    pub async fn get_v1workspaces(
-        &self,
-        request: GetV1workspacesRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push("");
-        let response = self.client.get(url).query(&request.query).send().await?;
-        Ok(response)
-    }
-    /// Read a project environment's KV attachment
-    ///
-    /// * Path: `GET /v1/kv-browser/{projectId}/attachment`
-    pub async fn get_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: GetV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.get(url).query(&request.query).send().await?;
-        Ok(response)
-    }
-    /// Attach a KV branch to a project environment
-    ///
-    /// * Path: `PUT /v1/kv-browser/{projectId}/attachment`
-    pub async fn put_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: PutV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.put(url).json(&request.body).send().await?;
-        Ok(response)
-    }
-    /// Detach a KV branch from a project environment
-    ///
-    /// * Path: `DELETE /v1/kv-browser/{projectId}/attachment`
-    pub async fn delete_v1kv_browser_by_project_id_attachment(
-        &self,
-        request: DeleteV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("kv-browser")
-            .push(&request.path.project_id.to_string())
-            .push("attachment");
-        let response = self.client.delete(url).query(&request.query).send().await?;
-        Ok(response)
-    }
-    /// * Path: `POST /v1/projects/{id}/function-activations/environments/{environmentId}/edge-rules/explain`
-    pub async fn post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(
-        &self,
-        request: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("projects")
-            .push(&request.path.id.to_string())
-            .push("function-activations")
-            .push("environments")
-            .push(&request.path.environment_id.to_string())
-            .push("edge-rules")
-            .push("explain");
-        let response = self
-            .client
-            .post(url)
-            .query(&request.query)
-            .json(&request.body)
-            .send()
-            .await?;
-        Ok(response)
-    }
-    /// Record an interactive HOBBY workspace visit
-    ///
-    /// * Path: `POST /v1/workspaces/{slug}/hobby/activity`
-    pub async fn post_v1workspaces_by_slug_hobby_activity(
-        &self,
-        request: PostV1workspacesBySlugHobbyActivityRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push(&request.path.slug.to_string())
-            .push("hobby")
-            .push("activity");
-        let response = self.client.post(url).json(&request.body).send().await?;
-        Ok(response)
-    }
-    /// Resume a HOBBY workspace suspended for inactivity
-    ///
-    /// * Path: `POST /v1/workspaces/{slug}/hobby/resume`
-    pub async fn post_v1workspaces_by_slug_hobby_resume(
-        &self,
-        request: PostV1workspacesBySlugHobbyResumeRequest,
-    ) -> anyhow::Result<reqwest::Response> {
-        request.validate().context("parameter validation")?;
-        let mut url = self.base_url.clone();
-        url.path_segments_mut()
-            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
-            .push("v1")
-            .push("workspaces")
-            .push(&request.path.slug.to_string())
-            .push("hobby")
-            .push("resume");
-        let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
 }

@@ -46,7 +46,7 @@ pub async fn run(
     )
     .await
     .context("failed to resolve rollback environment")?;
-    let environment_id = context.environment_id;
+    let environment_id = context.product_environment_id;
 
     if args.list {
         let serving = client.environment_serving(&environment_id).await?;

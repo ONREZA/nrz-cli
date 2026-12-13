@@ -6,6 +6,12 @@ required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior
 and must receive exact `from`/`to` versions before release.
 
+## 0.60.0 — Product identifiers
+
+Upgrade from 0.59.1 or earlier with `nrz upgrade` before deploying. The CLI
+reads `productId` and `productEnvironmentId` from the API. Existing project
+configuration and environment selections require no changes.
+
 ## 0.54.2 — Local native toolchains
 
 The built-in Go, Dart, Flutter, and Hugo recipes for local `nrz deploy`

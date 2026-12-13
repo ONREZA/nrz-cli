@@ -110,7 +110,7 @@ async fn attachments(
             client
                 .kv2_set_attachment(
                     mutation.target.project_id,
-                    AttachmentRequestBody2 {
+                    AttachmentRequestBody {
                         environment_id: mutation.target.environment_id,
                         store_id: store,
                         branch_id: branch,

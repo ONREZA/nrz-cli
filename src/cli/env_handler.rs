@@ -144,7 +144,7 @@ async fn run_for_client(
             .await?;
             let environment_id = context
                 .as_ref()
-                .map(|context| context.environment_id.parse::<Uuid>())
+                .map(|context| context.product_environment_id.parse::<Uuid>())
                 .transpose()
                 .context("invalid environment ID")?;
             let safety_prompt = describe_safety_change(
@@ -194,7 +194,7 @@ async fn run_for_client(
             .await?;
             let environment_id = context
                 .as_ref()
-                .map(|context| context.environment_id.parse::<Uuid>())
+                .map(|context| context.product_environment_id.parse::<Uuid>())
                 .transpose()
                 .context("invalid environment ID")?;
             confirm_safety(
@@ -294,7 +294,7 @@ async fn list(
     json: bool,
 ) -> anyhow::Result<()> {
     let environment_id = context
-        .map(|context| context.environment_id.parse::<Uuid>())
+        .map(|context| context.product_environment_id.parse::<Uuid>())
         .transpose()
         .context("invalid environment ID")?;
     let resp: EnvListResponse = client
@@ -425,7 +425,7 @@ async fn delete(
     json: bool,
 ) -> anyhow::Result<()> {
     let environment_id = context
-        .map(|context| context.environment_id.parse::<Uuid>())
+        .map(|context| context.product_environment_id.parse::<Uuid>())
         .transpose()
         .context("invalid environment ID")?;
     let resp = client

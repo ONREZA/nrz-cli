@@ -29,9 +29,7 @@ pub struct ExecutionContext {
     pub source_id: String,
     pub workspace_id: String,
     pub workspace_slug: String,
-    pub project_id: String,
     pub project_name: String,
-    pub environment_id: String,
     pub environment_name: String,
     pub environment_type: String,
     pub source_ref: Option<String>,
@@ -47,8 +45,6 @@ impl ExecutionContext {
             && self.workspace_binding_generation == other.workspace_binding_generation
             && self.service_id == other.service_id
             && self.source_id == other.source_id
-            && self.project_id == other.project_id
-            && self.environment_id == other.environment_id
     }
 }
 
@@ -373,12 +369,12 @@ pub async fn materialize_desired(
 ) -> anyhow::Result<MaterializedExecutionContext> {
     let response: MaterializedExecutionContext = client
         .materialize_execution_context(
-            &context.project_id,
+            &context.product_id,
             nrz_api::MaterializeRequestBody {
                 additional_properties: Default::default(),
                 service_id: Some(context.service_id.parse().context("invalid Service ID")?),
                 environment_id: context
-                    .environment_id
+                    .product_environment_id
                     .parse()
                     .context("invalid environment ID")?,
                 source_ref: Some(source_ref.map(str::to_owned)),
@@ -613,7 +609,7 @@ fn save(project_dir: &Path, context: &ExecutionContext) -> anyhow::Result<()> {
     crate::init::add_to_gitignore(project_dir);
     let saved = SavedExecutionContext {
         version: SAVED_CONTEXT_VERSION,
-        environment_id: context.environment_id.clone(),
+        environment_id: context.product_environment_id.clone(),
         service_id: Some(context.service_id.clone()),
     };
     std::fs::write(&path, serde_json::to_vec_pretty(&saved)?)
@@ -629,12 +625,12 @@ fn report_context_human(context: &ExecutionContext) {
     eprintln!(
         "  Project:     {} ({})",
         output::terminal_line(&context.project_name),
-        output::terminal_line(&context.project_id)
+        output::terminal_line(&context.product_id)
     );
     eprintln!(
         "  Environment: {} ({}, {})",
         output::terminal_line(&context.environment_name),
-        output::terminal_line(&context.environment_id),
+        output::terminal_line(&context.product_environment_id),
         output::terminal_line(&context.environment_type)
     );
     eprintln!(

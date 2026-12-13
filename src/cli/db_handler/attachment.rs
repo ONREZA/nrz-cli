@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn binding_body(
     args: &ConfigArgs,
-) -> anyhow::Result<Option<nrz_api::AttachmentRequestBody>> {
+) -> anyhow::Result<Option<nrz_api::AttachmentRequestBody2>> {
     let has_updates = args.auto_inject.is_some()
         || args.env_var.is_some()
         || args.preview_branches.is_some()
@@ -38,7 +38,7 @@ pub(super) fn binding_body(
                 "--provider-branch-id must identify the exact provider branch",
             )
         })?;
-    Ok(Some(nrz_api::AttachmentRequestBody {
+    Ok(Some(nrz_api::AttachmentRequestBody2 {
         service_id,
         product_environment_id,
         owner_product_environment_id,

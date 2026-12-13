@@ -30,11 +30,6 @@ pub(crate) use application_runtime::{
 mod build_logs;
 #[cfg(test)]
 mod build_logs_tests;
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) mod bundle;
-#[cfg(test)]
-mod bundle_tests;
 mod command;
 mod dependency_scripts;
 #[cfg(test)]

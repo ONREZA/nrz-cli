@@ -84,8 +84,7 @@ pub(super) fn workspace_page(slug: &str) -> serde_json::Value {
             "lifecycleCapabilities": {
                 "deleteWorkspace": denied,
                 "transferOwnership": denied,
-                "transferResources": denied,
-                "requestEnterprise": { "allowed": false, "reason": null }
+                "transferResources": denied
             }
         }],
         "hasMore": false,

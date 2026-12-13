@@ -217,7 +217,7 @@ async fn invoke(
         args.service_id.as_deref(),
     )
     .await?;
-    let environment_id = context.environment_id;
+    let environment_id = context.product_environment_id;
     let functions =
         list_remote_functions(&client, &project_id, &environment_id, &context.service_id).await?;
     let function = resolve_function_by_name(&functions.functions, &args.name)?;

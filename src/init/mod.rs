@@ -278,7 +278,7 @@ async fn create_on_platform(
     );
 
     let body = nrz_api::ProjectRequestBody {
-        name: name.to_string(),
+        name: Some(name.to_string()),
         framework_preset: framework.clone(),
         ..Default::default()
     };

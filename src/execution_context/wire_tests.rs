@@ -12,7 +12,7 @@ fn context_json() -> Value {
         "productId":PROJECT_ID, "productEnvironmentId":ENVIRONMENT_ID,
         "workspaceEnvironmentId":"00000000-0000-0000-0000-000000000005", "workspaceBindingGeneration":"1",
         "serviceId":"00000000-0000-0000-0000-000000000006", "sourceId":"00000000-0000-0000-0000-000000000007",
-        "projectId":PROJECT_ID, "projectName":"project", "environmentId":ENVIRONMENT_ID,
+        "projectName":"project",
         "environmentName":"Production", "environmentType":"PRODUCTION", "sourceRef":null, "selectionSource":"EXPLICIT"})
 }
 
@@ -41,7 +41,7 @@ async fn generated_execution_requests_preserve_selection_and_validate_snapshot_b
     let context = resolve_service(&client, PROJECT_ID, "Production", None, "EXPLICIT", None)
         .await
         .unwrap();
-    assert_eq!(context.environment_id, ENVIRONMENT_ID);
+    assert_eq!(context.product_environment_id, ENVIRONMENT_ID);
     assert_eq!(
         context.service_id,
         context_json()["serviceId"].as_str().unwrap()
