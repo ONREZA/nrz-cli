@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.60.0] - 2026-12-13
+
+### ♻️ Changed
+
+- **cli:** use canonical product identifiers ([5798597](https://github.com/ONREZA/nrz-cli/commit/57985972fe370fd75e123c5917cc6dd4ac282b62))
+
+### 🐛 Bug Fixes
+
+- **build:** preserve retained bun dependencies ([2dbcb7b](https://github.com/ONREZA/nrz-cli/commit/2dbcb7bf0f2efede3fcb4fab65f0d3844d21264f))
+
 ## [0.59.1] - 2026-12-12
 
 ### 🐛 Bug Fixes
