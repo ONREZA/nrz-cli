@@ -736,6 +736,145 @@ fn cli_candidates_materialize_bun_provenance_without_a_candidate_allowlist() {
     }
 }
 
+#[test]
+fn retained_bun_packages_keep_the_exact_frozen_node_dependencies() {
+    use crate::source_v2_materialization::{
+        materialize_retained_source_v2_runtime, materialize_source_v2_runtime,
+    };
+
+    let staging = tempfile::tempdir().unwrap();
+    let tools_root = tempfile::tempdir().unwrap();
+    let (tools, calls) = app_tools(
+        tools_root.path(),
+        false,
+        Retained::default(),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let target = "bun-1.4.2";
+    let targets = [LayerBuildTarget {
+        layer_name: "app",
+        build_runtime_target: target,
+    }];
+    let root = "node_modules";
+    let fixture = || fixture_runtime_entries(&[root], false, false, "BUN", target);
+    for version in ["node-22", "node-24", "node-26"] {
+        let mut wire: Value = serde_json::from_str(include_str!(
+            "../../nrz-contract/fixtures/dependency-materialization-v1-bun.json"
+        ))
+        .unwrap();
+        wire["compatibility"]["runtimeFamily"] = json!("javascript");
+        wire["compatibility"]["runtimeVersion"] = json!(version);
+        let manifest =
+            nrz_runtime_artifact::verify_dependency_materialization_manifest(wire).unwrap();
+        let mut dependency = AdmittedRuntimeDependency {
+            root: AdmittedDependencyRoot {
+                layer_name: "app",
+                source_root: root,
+                kind: crate::DependencyMaterializationKind::JavaScriptNodeModules,
+                build_runtime_target: version,
+            },
+            materialization: SourceDependencyMaterializationV3 {
+                layer_name: "app",
+                mount_point: "/output/node_modules",
+                manifest: &manifest,
+                physical_blob: None,
+            },
+        };
+        let initial_calls = calls.load(Ordering::Relaxed);
+        let mut ordinary_source = fixture();
+        let ordinary = materialize_source_v2_runtime(
+            ordinary_source.source.take().unwrap(),
+            staging.path(),
+            &tools,
+            &targets,
+            std::slice::from_ref(&dependency),
+            app_limits(),
+            runtime_limits(),
+        );
+        assert!(matches!(
+            ordinary,
+            Err(SourceV2MaterializationError::Runtime(_))
+        ));
+        let mut retained_source = fixture();
+        let retained = materialize_retained_source_v2_runtime(
+            retained_source.source.take().unwrap(),
+            staging.path(),
+            &tools,
+            &targets,
+            std::slice::from_ref(&dependency),
+            app_limits(),
+            runtime_limits(),
+        );
+        if version == "node-26" {
+            assert!(matches!(
+                retained,
+                Err(SourceV2MaterializationError::Runtime(_))
+            ));
+            assert_eq!(calls.load(Ordering::Relaxed), initial_calls);
+            continue;
+        }
+        let retained = retained.unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), initial_calls + 2);
+        let graph = retained.graph().wire();
+        let [descriptor] = graph.dependencies.as_slice() else {
+            panic!("expected exactly one frozen dependency");
+        };
+        assert_eq!(
+            descriptor.legacy.materialization_id.as_str(),
+            manifest.materialization_id()
+        );
+        assert_eq!(
+            descriptor.legacy.manifest_digest.as_str(),
+            manifest.manifest_digest()
+        );
+        assert_eq!(
+            serde_json::to_value(&descriptor.legacy.compatibility).unwrap(),
+            serde_json::to_value(&manifest.wire().compatibility).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&descriptor.legacy.blob_descriptor).unwrap(),
+            serde_json::to_value(&manifest.wire().blob_descriptor).unwrap()
+        );
+        assert!(descriptor.physical_blob.is_none());
+        let nrz_contract::runtime_artifact_graph_v3::Layer::Compute {
+            launch,
+            build_runtime_target,
+            dependency_mounts,
+            ..
+        } = &graph.layers[0]
+        else {
+            panic!("expected retained Compute layer");
+        };
+        assert_eq!(launch.profile, nrz_runtime_artifact::RuntimeProfile::Bun);
+        assert_eq!(build_runtime_target, target);
+        assert_eq!(
+            dependency_mounts[0].mount_point.as_str(),
+            "/output/node_modules"
+        );
+
+        dependency.root.build_runtime_target = if version == "node-22" {
+            "node-24"
+        } else {
+            "node-22"
+        };
+        let mut mismatch_source = fixture();
+        assert!(matches!(
+            materialize_retained_source_v2_runtime(
+                mismatch_source.source.take().unwrap(),
+                staging.path(),
+                &tools,
+                &targets,
+                &[dependency],
+                app_limits(),
+                runtime_limits(),
+            ),
+            Err(SourceV2MaterializationError::Dependency(
+                "frozen build target mismatch"
+            ))
+        ));
+    }
+}
+
 #[derive(Clone)]
 struct Selection {
     root: String,

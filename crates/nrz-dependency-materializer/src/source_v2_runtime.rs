@@ -15,6 +15,7 @@ use nrz_runtime_artifact::{
 };
 use nrz_source_bundle::{
     PathWorkBudget, PathWorkError, PythonMinor, SourceArchivePathIndex, SourceLogicalManifestLayer,
+    application_runtime::supported_bun_build_target,
     dependency::{
         DependencySourceTreeError, dependency_source_root, validate_dependency_source_symlink,
     },
@@ -188,6 +189,28 @@ pub(crate) fn verify_prepared_source_v2_runtime(
     dependencies: &[AdmittedDependencyRoot<'_>],
     limits: RuntimeVerificationLimits,
 ) -> Result<()> {
+    verify_prepared_source_v2_runtime_with_policy(
+        source,
+        targets,
+        dependencies,
+        limits,
+        DependencyTargetPolicy::Exact,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DependencyTargetPolicy {
+    Exact,
+    RetainedShaV1,
+}
+
+pub(crate) fn verify_prepared_source_v2_runtime_with_policy(
+    source: &PreparedSourceV2,
+    targets: &[LayerBuildTarget<'_>],
+    dependencies: &[AdmittedDependencyRoot<'_>],
+    limits: RuntimeVerificationLimits,
+    policy: DependencyTargetPolicy,
+) -> Result<()> {
     let manifest = source.manifest().wire();
     if targets.len() > MAX_RUNTIME_LAYERS
         || dependencies.len() > MAX_RUNTIME_LAYERS * MAX_LAYER_DEPENDENCIES
@@ -225,7 +248,7 @@ pub(crate) fn verify_prepared_source_v2_runtime(
         .map_err(RuntimeArtifactError::from)?;
         compile_source_runtime_layer_for_target(&bounded, &[], Some(target.build_runtime_target))?;
     }
-    verify_dependencies(source, targets, dependencies)?;
+    verify_dependencies(source, targets, dependencies, policy)?;
 
     let needs_index = manifest.files.iter().any(|file| {
         matches!(file, FileEntry::Symlink { .. })
@@ -451,6 +474,7 @@ fn verify_dependencies(
     source: &PreparedSourceV2,
     targets: &[LayerBuildTarget<'_>],
     dependencies: &[AdmittedDependencyRoot<'_>],
+    policy: DependencyTargetPolicy,
 ) -> Result<()> {
     for (index, root) in dependencies.iter().enumerate() {
         if normalize_source_path(root.source_root).ok().as_deref() != Some(root.source_root)
@@ -472,7 +496,20 @@ fn verify_dependencies(
             .ok_or(RuntimeVerificationError::Invalid(
                 "dependency policy references an unknown compute layer",
             ))?;
-        if root.build_runtime_target != target.build_runtime_target {
+        let matches_retained_bun = policy == DependencyTargetPolicy::RetainedShaV1
+            && root.kind == DependencyMaterializationKind::JavaScriptNodeModules
+            && matches!(root.build_runtime_target, "node-22" | "node-24")
+            && supported_bun_build_target(target.build_runtime_target)
+            && source.manifest().wire().layers.iter().any(|layer| {
+                layer.name.0 == target.layer_name
+                    && layer.runtime_config.as_ref().is_some_and(|config| {
+                        config.build_runtime_version.as_deref() == Some(target.build_runtime_target)
+                            && config.application_runtime.as_ref().is_some_and(|runtime| {
+                                runtime.family == ApplicationRuntimeFamily::Bun
+                            })
+                    })
+            });
+        if root.build_runtime_target != target.build_runtime_target && !matches_retained_bun {
             return invalid("dependency policy target differs from its compute layer target");
         }
         let compatible = match root.kind {

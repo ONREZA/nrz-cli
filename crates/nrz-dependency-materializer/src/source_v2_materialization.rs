@@ -21,8 +21,8 @@ use crate::{
     },
     source_v2_preparation::PreparedSourceV2,
     source_v2_runtime::{
-        AdmittedDependencyRoot, RuntimeVerificationError, RuntimeVerificationLimits,
-        verify_prepared_source_v2_runtime,
+        AdmittedDependencyRoot, DependencyTargetPolicy, RuntimeVerificationError,
+        RuntimeVerificationLimits, verify_prepared_source_v2_runtime_with_policy,
     },
 };
 
@@ -113,12 +113,93 @@ pub fn materialize_source_v2_runtime(
     package_limits: ApplicationMaterializationLimits,
     runtime_limits: RuntimeVerificationLimits,
 ) -> Result<MaterializedSourceV2Runtime, SourceV2MaterializationError> {
+    verify_materialization_runtime(
+        &source,
+        targets,
+        dependencies,
+        runtime_limits,
+        DependencyTargetPolicy::Exact,
+    )?;
+    materialize_verified_runtime(
+        source,
+        staging_parent,
+        tools,
+        targets,
+        dependencies,
+        package_limits,
+    )
+}
+
+/// Repackage a retained archive whose owner has proven the exact original
+/// dependency manifests, SHA locations, source roots and runtime mounts.
+/// A Bun layer may keep the existing Node 22 or 24 dependency image. Its
+/// historical build target stays bound to the original manifest.
+pub fn materialize_retained_source_v2_runtime(
+    source: PreparedSourceV2,
+    staging_parent: &Path,
+    tools: &ApplicationErofsTools,
+    targets: &[LayerBuildTarget<'_>],
+    dependencies: &[AdmittedRuntimeDependency<'_>],
+    package_limits: ApplicationMaterializationLimits,
+    runtime_limits: RuntimeVerificationLimits,
+) -> Result<MaterializedSourceV2Runtime, SourceV2MaterializationError> {
+    for dependency in dependencies {
+        let materialization = &dependency.materialization;
+        if materialization.physical_blob.is_some() {
+            return Err(SourceV2MaterializationError::Dependency(
+                "retained dependency must preserve the admitted SHA image",
+            ));
+        }
+        let compatibility = &materialization.manifest.wire().compatibility;
+        if matches!(dependency.root.build_runtime_target, "node-22" | "node-24")
+            && compatibility.runtime_family.as_str() != "javascript"
+        {
+            return Err(SourceV2MaterializationError::Dependency(
+                "retained Node dependency must preserve its JavaScript build family",
+            ));
+        }
+    }
+    verify_materialization_runtime(
+        &source,
+        targets,
+        dependencies,
+        runtime_limits,
+        DependencyTargetPolicy::RetainedShaV1,
+    )?;
+    materialize_verified_runtime(
+        source,
+        staging_parent,
+        tools,
+        targets,
+        dependencies,
+        package_limits,
+    )
+}
+
+fn verify_materialization_runtime(
+    source: &PreparedSourceV2,
+    targets: &[LayerBuildTarget<'_>],
+    dependencies: &[AdmittedRuntimeDependency<'_>],
+    limits: RuntimeVerificationLimits,
+    policy: DependencyTargetPolicy,
+) -> Result<(), SourceV2MaterializationError> {
     validate_dependency_bindings(dependencies)?;
     let roots: Vec<_> = dependencies
         .iter()
         .map(|dependency| dependency.root)
         .collect();
-    verify_prepared_source_v2_runtime(&source, targets, &roots, runtime_limits)?;
+    verify_prepared_source_v2_runtime_with_policy(source, targets, &roots, limits, policy)?;
+    Ok(())
+}
+
+fn materialize_verified_runtime(
+    source: PreparedSourceV2,
+    staging_parent: &Path,
+    tools: &ApplicationErofsTools,
+    targets: &[LayerBuildTarget<'_>],
+    dependencies: &[AdmittedRuntimeDependency<'_>],
+    package_limits: ApplicationMaterializationLimits,
+) -> Result<MaterializedSourceV2Runtime, SourceV2MaterializationError> {
     let packages = materialize_application_packages(source, staging_parent, tools, package_limits)?;
     let descriptors: Vec<_> = packages.descriptors().collect();
     let dependencies: Vec<_> = dependencies

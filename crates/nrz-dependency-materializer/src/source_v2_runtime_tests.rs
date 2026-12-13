@@ -301,6 +301,35 @@ fn dependency_roots_require_exact_independent_kind_target_and_file_ownership() {
 }
 
 #[test]
+fn retained_bun_still_rejects_a_windows_node_addon() {
+    let path = "node_modules/pkg/query_engine-windows.dll.node";
+    let source = prepare(
+        manifest(
+            "BUN",
+            "bun-1.4.2",
+            vec![file(path, "dependency", Some("app"))],
+        ),
+        &[(path, b"MZ\x90\0")],
+    );
+    let root = dependency(
+        "node_modules",
+        "node-22",
+        DependencyMaterializationKind::JavaScriptNodeModules,
+    );
+    assert!(matches!(
+        verify_prepared_source_v2_runtime_with_policy(
+            &source,
+            &target("bun-1.4.2"),
+            &[root],
+            limits(),
+            DependencyTargetPolicy::RetainedShaV1,
+        ),
+        Err(RuntimeVerificationError::FileContext { source, .. })
+            if matches!(*source, RuntimeVerificationError::NativeAddonFormatMismatch)
+    ));
+}
+
+#[test]
 fn dependency_symlinks_keep_same_layer_cross_root_traversal_and_reject_application_targets() {
     let files = vec![
         file("one/node_modules/a/index.js", "dependency", Some("app")),
