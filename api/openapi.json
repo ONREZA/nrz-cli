@@ -27846,6 +27846,9 @@
                                 "autoInjectDbUrl": {
                                   "type": "boolean"
                                 },
+                                "usePooler": {
+                                  "type": "boolean"
+                                },
                                 "autoCreatePreviewBranch": {
                                   "type": "boolean"
                                 },
@@ -30242,6 +30245,9 @@
                             "type": "string"
                           },
                           "autoInjectDbUrl": {
+                            "type": "boolean"
+                          },
+                          "usePooler": {
                             "type": "boolean"
                           },
                           "autoCreatePreviewBranch": {
@@ -35478,6 +35484,9 @@
                   },
                   "isFunctionsDefault": {
                     "type": "boolean"
+                  },
+                  "usePooler": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -35560,6 +35569,9 @@
                       "type": "string"
                     },
                     "autoInjectDbUrl": {
+                      "type": "boolean"
+                    },
+                    "usePooler": {
                       "type": "boolean"
                     },
                     "autoCreatePreviewBranch": {

@@ -4,7 +4,7 @@ use std::io::{IsTerminal, Write};
 
 use anyhow::{Context, bail};
 
-use super::db::{BranchesCommand, ConfigArgs, DbArgs, DbCommand};
+use super::db::{BranchesCommand, ConfigArgs, ConnectionMode, DbArgs, DbCommand};
 use crate::api::ApiClient;
 use crate::auth;
 use crate::output;
@@ -100,10 +100,14 @@ async fn execute(
                 resolve_db(client, project_id.as_deref(), database.as_deref(), config).await?;
             cmd_start_stop(client, &db_id, json, "stop").await
         }
-        DbCommand::Connection { database, branch } => {
+        DbCommand::Connection {
+            database,
+            branch,
+            mode,
+        } => {
             let db_id =
                 resolve_db(client, project_id.as_deref(), database.as_deref(), config).await?;
-            cmd_connection(client, &db_id, json, branch.as_deref()).await
+            cmd_connection(client, &db_id, json, branch.as_deref(), mode).await
         }
         DbCommand::Query {
             database,
@@ -133,8 +137,8 @@ async fn execute(
                 Some(BranchesCommand::Delete { branch }) => {
                     cmd_branches_delete(client, &db_id, json, &branch).await
                 }
-                Some(BranchesCommand::Connection { branch }) => {
-                    cmd_branch_connection(client, &db_id, json, &branch).await
+                Some(BranchesCommand::Connection { branch, mode }) => {
+                    cmd_connection(client, &db_id, json, Some(&branch), mode).await
                 }
             }
         }
@@ -277,6 +281,15 @@ async fn fetch_connection_uri(
     db_id: &str,
     branch: Option<&str>,
 ) -> anyhow::Result<String> {
+    fetch_selected_uri(client, db_id, branch, Some(ConnectionMode::Direct)).await
+}
+
+async fn fetch_selected_uri(
+    client: &ApiClient,
+    db_id: &str,
+    branch: Option<&str>,
+    mode: Option<ConnectionMode>,
+) -> anyhow::Result<String> {
     let response = if let Some(branch_name) = branch {
         let branch_id = resolve_branch(client, db_id, branch_name).await?;
         client
@@ -289,7 +302,35 @@ async fn fetch_connection_uri(
             .await
             .context("failed to get connection")?
     };
-    Ok(response.connection_uri)
+    selected_uri(response, mode)
+}
+
+fn selected_uri(
+    response: nrz_api::Connection200Response,
+    mode: Option<ConnectionMode>,
+) -> anyhow::Result<String> {
+    use nrz_api::Connection200ResponseConnectionTargetsDirectMode as WireMode;
+    let (target, expected) = match mode {
+        None => return Ok(response.connection_uri),
+        Some(ConnectionMode::Direct) => (response.connection_targets.direct, WireMode::Direct),
+        Some(ConnectionMode::Pooled) => (
+            response
+                .connection_targets
+                .pooled
+                .flatten()
+                .ok_or_else(|| {
+                    output::coded_error(
+                        "POOLER_UNAVAILABLE",
+                        "transaction pooling is unavailable for this endpoint",
+                    )
+                })?,
+            WireMode::Pooled,
+        ),
+    };
+    if target.mode != expected || target.connection_uri.is_empty() {
+        bail!("invalid database connection target");
+    }
+    Ok(target.connection_uri)
 }
 
 async fn resolve_branch(client: &ApiClient, db_id: &str, branch: &str) -> anyhow::Result<String> {

@@ -86,3 +86,16 @@ async fn live_db_query_uses_local_postgres_client() {
     );
     assert_eq!(result.row_count, 1);
 }
+
+#[test]
+fn postgres_config_preserves_database_names_that_are_not_url_segments() {
+    for name in [".", "..", "a%2Fb"] {
+        let uri = format!(
+            "postgresql://user:pass@db.example.com?dbname={}&sslmode=verify-full",
+            name.replace('%', "%25")
+        );
+        let config = postgres_config_from_uri(&uri).expect("dbname query option");
+        assert_eq!(config.get_dbname(), Some(name));
+    }
+    assert!(postgres_config_from_uri("postgresql://user:pass@db.example.com?dbname=").is_err());
+}

@@ -160,6 +160,7 @@ pub(super) async fn attach(
         body.owner_product_environment_id,
         body.provider_branch_id.clone(),
     );
+    let requested = body.use_pooler;
     let value = client.attach_database(db_id, project_id, body).await?;
     anyhow::ensure!(
         value.managed_database_id == db_id.parse::<uuid::Uuid>()?
@@ -174,6 +175,10 @@ pub(super) async fn attach(
             value.provider_branch_id.as_str()
         ) == (selected.0, selected.1, selected.2, selected.3.as_str()),
         "attachment response belongs to another Service, ProductEnvironment or provider branch"
+    );
+    anyhow::ensure!(
+        requested.is_none() || requested == value.use_pooler,
+        "server did not confirm the requested database connection mode"
     );
     Ok(value)
 }

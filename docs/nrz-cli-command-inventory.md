@@ -192,14 +192,16 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz db start [DATABASE]` | Запускает stopped DB. | DB optional, auto-resolve требует единственного подходящего ресурса в выбранном scope. |
 | `nrz db stop [DATABASE]` | Останавливает running DB. | DB optional, auto-resolve требует единственного подходящего ресурса в выбранном scope. |
 | `nrz db operation <OPERATION_ID>` | Читает durable operation, в том числе после удаления DB. | `--database <UUID>` или сохранённый `[db].database`; `--wait` ждёт терминального статуса. |
-| `nrz db connection [DATABASE]` | Печатает connection string. | `--branch` для branch connection. |
+| `nrz db connection [DATABASE]` | Печатает connection string. | `--branch` для ветки, `--mode direct` или `--mode pooled` для выбора адреса. По умолчанию действует рекомендация провайдера. |
 | `nrz db query [SQL]` | Выполняет SQL локально с устройства через PostgreSQL connection URI. | API используется только для auth/project/database resolution и получения connection URI. `--database`, `--file`, `--branch`; если SQL и file не заданы, читает stdin. |
 | `nrz db branches [list]` | Список branches. | `--database`; subcommand optional, отсутствие subcommand = `list`. |
 | `nrz db branches create <NAME>` | Создает branch. | `--database`, `--idempotency-key <UUIDv7>`. |
 | `nrz db branches delete <BRANCH>` | Удаляет branch по ID/name. | `--database`. |
-| `nrz db branches connection <BRANCH>` | Печатает branch connection string. | `--database`. |
-| `nrz db config [DATABASE]` | Показывает все Service bindings выбранного Product или создаёт/меняет один точный binding. | Для изменения обязательны `--service-id`, `--product-environment-id`, `--owner-product-environment-id`, `--provider-branch-id`. Настройки: `--auto-inject true|false`, `--env-var`, `--preview-branches true|false`, `--functions-default true|false`. |
+| `nrz db branches connection <BRANCH>` | Печатает URI ветки. | `--database`, `--mode direct` или `--mode pooled`. |
+| `nrz db config [DATABASE]` | Показывает все Service bindings выбранного Product или создаёт/меняет один точный binding. | Для изменения обязательны `--service-id`, `--product-environment-id`, `--owner-product-environment-id`, `--provider-branch-id`. Для настройки используйте `--auto-inject`, `--env-var`, `--preview-branches`, `--functions-default`. Для привязок V2 доступен `--mode direct` или `--mode pooled`. |
 | `nrz db schema [DATABASE]` | Локальная интроспекция `public` schema через PostgreSQL connection URI. | `--branch`. |
+
+Для миграций, LISTEN и сессионных блокировок используйте direct. В режиме pooled серверное соединение закреплено на время транзакции. При отсутствии pooled явный запрос завершается ошибкой. Команды `query` и `schema` используют direct.
 
 Текущее DB-семейство - managed PostgreSQL. Старые D1/SQLite migration команды в текущем CLI отсутствуют.
 

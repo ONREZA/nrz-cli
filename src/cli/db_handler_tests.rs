@@ -242,3 +242,16 @@ fn database_only_product_resolves_its_owned_database_without_attachment() {
     assert!(select_database(&databases, Some(project), Some("legacy")).is_err());
     assert!(select_database(&databases, None, None).is_err());
 }
+
+#[test]
+fn binding_mode_is_explicit_and_preserves_omission() {
+    let mut args = explicit_binding_args();
+    for (mode, expected) in [
+        (ConnectionMode::Direct, false),
+        (ConnectionMode::Pooled, true),
+    ] {
+        args.mode = Some(mode);
+        let wire = serde_json::to_value(binding_body(&args).unwrap().unwrap()).unwrap();
+        assert_eq!(wire["usePooler"], expected);
+    }
+}

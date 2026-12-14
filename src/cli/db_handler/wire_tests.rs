@@ -328,13 +328,20 @@ async fn attachment_preserves_explicit_targets_and_rejects_another_binding() {
         owner_product_environment_id: DB.parse().unwrap(),
         provider_branch_id: "provider/exact".into(),
         auto_inject_db_url: Some(true),
+        use_pooler: Some(true),
         ..Default::default()
     };
-    for changed in [false, true] {
+    for (changed, confirmed) in [
+        (false, Some(true)),
+        (false, None),
+        (false, Some(false)),
+        (true, Some(true)),
+    ] {
         let response = nrz_api::Database200ResponseDatumProjectAttachment {
             managed_database_id: DB.parse().unwrap(),
             project_id: PROJECT.parse().unwrap(),
             service_id: body.service_id,
+            use_pooler: confirmed,
             product_environment_id: body.product_environment_id,
             owner_product_environment_id: body.owner_product_environment_id,
             provider_branch_id: if changed {
@@ -361,6 +368,8 @@ async fn attachment_preserves_explicit_targets_and_rejects_another_binding() {
                     .to_string()
                     .contains("another Service, ProductEnvironment or provider branch")
             );
+        } else if confirmed != body.use_pooler {
+            assert!(result.unwrap_err().to_string().contains("connection mode"));
         } else {
             assert_eq!(result.unwrap().provider_branch_id, body.provider_branch_id);
         }
@@ -692,4 +701,34 @@ async fn native_commands_preserve_http_denials_without_falling_back_or_retrying(
         server.abort();
     }
     assert!(DbArgs::try_parse_from(["db", "create", "--idempotency-key", DB]).is_err());
+}
+
+#[test]
+fn explicit_mode_selects_the_canonical_target_and_never_falls_back() {
+    let mut payload = connection();
+    let direct = payload["connection_uri"].clone();
+    let parse = |v: &Value| serde_json::from_value(v.clone()).unwrap();
+    let err = selected_uri(parse(&payload), Some(ConnectionMode::Pooled)).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<output::CodedError>().unwrap().code,
+        "POOLER_UNAVAILABLE"
+    );
+    let pooled = "postgres://user:password@db-pooler.example.com/app?sslmode=verify-full";
+    payload["connection_targets"]["pooled"] = json!({
+        "host":"db-pooler.example.com", "port":5432, "mode":"pooled",
+        "sslmode":"verify-full", "connection_uri":pooled
+    });
+    assert_eq!(
+        selected_uri(parse(&payload), Some(ConnectionMode::Pooled)).unwrap(),
+        pooled
+    );
+    payload["default_connection_mode"] = json!("pooled");
+    payload["connection_uri"] = json!(pooled);
+    assert_eq!(selected_uri(parse(&payload), None).unwrap(), pooled);
+    assert_eq!(
+        selected_uri(parse(&payload), Some(ConnectionMode::Direct)).unwrap(),
+        direct
+    );
+    payload["connection_targets"]["pooled"]["mode"] = json!("direct");
+    assert!(selected_uri(parse(&payload), Some(ConnectionMode::Pooled)).is_err());
 }

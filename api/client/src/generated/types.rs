@@ -17031,6 +17031,8 @@ pub struct AttachmentRequestBody2 {
     pub auto_create_preview_branch: Option<bool>,
     #[serde(rename = "isFunctionsDefault")]
     pub is_functions_default: Option<bool>,
+    #[serde(rename = "usePooler")]
+    pub use_pooler: Option<bool>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -29781,6 +29783,8 @@ pub struct Database200ResponseDatumProjectAttachment {
     pub env_var_name: String,
     #[serde(rename = "autoInjectDbUrl")]
     pub auto_inject_db_url: bool,
+    #[serde(rename = "usePooler")]
+    pub use_pooler: Option<bool>,
     #[serde(rename = "autoCreatePreviewBranch")]
     pub auto_create_preview_branch: bool,
     #[serde(rename = "createdAt")]

@@ -127,19 +127,3 @@ pub(super) async fn cmd_branches_delete(
     }
     Ok(())
 }
-
-pub(super) async fn cmd_branch_connection(
-    client: &ApiClient,
-    db_id: &str,
-    json: bool,
-    branch: &str,
-) -> anyhow::Result<()> {
-    let uri = fetch_connection_uri(client, db_id, Some(branch)).await?;
-
-    if json {
-        output::json_output(&serde_json::json!({"connectionUri": uri}));
-    } else {
-        println!("{}", uri);
-    }
-    Ok(())
-}

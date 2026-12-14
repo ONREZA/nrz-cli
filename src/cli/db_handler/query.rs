@@ -5,8 +5,9 @@ pub(super) async fn cmd_connection(
     db_id: &str,
     json: bool,
     branch: Option<&str>,
+    mode: Option<ConnectionMode>,
 ) -> anyhow::Result<()> {
-    let uri = fetch_connection_uri(client, db_id, branch).await?;
+    let uri = fetch_selected_uri(client, db_id, branch, mode).await?;
 
     if json {
         output::json_output(&serde_json::json!({"connectionUri": uri}));

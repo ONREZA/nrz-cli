@@ -72,10 +72,16 @@ fn postgres_config_from_uri(uri: &str) -> anyhow::Result<tokio_postgres::Config>
     if user.is_empty() {
         bail!("PostgreSQL connection URI is missing username");
     }
-    let database = decode_uri_component(url.path().trim_start_matches('/'), "database")?;
-    if database.is_empty() {
-        bail!("PostgreSQL connection URI is missing database name");
-    }
+    let path = url.path().trim_start_matches('/');
+    let database = if path.is_empty() {
+        // URL parsers normalize literal "." and ".." path segments.
+        url.query_pairs()
+            .find(|(key, value)| key == "dbname" && !value.is_empty())
+            .map(|(_, value)| value.into_owned())
+            .context("PostgreSQL connection URI is missing database name")?
+    } else {
+        decode_uri_component(path, "database")?
+    };
 
     let mut config = tokio_postgres::Config::new();
     config

@@ -1,5 +1,11 @@
 use clap::{Parser, Subcommand};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+pub enum ConnectionMode {
+    Direct,
+    Pooled,
+}
+
 /// Managed PostgreSQL databases (kaiki)
 #[derive(Parser)]
 pub struct DbArgs {
@@ -81,6 +87,10 @@ pub enum DbCommand {
 
     /// Show connection string
     Connection {
+        /// Select the direct session or transaction pool (default: provider recommendation)
+        #[arg(long, value_enum)]
+        mode: Option<ConnectionMode>,
+
         /// Database ID or name (default: auto-resolved from config)
         database: Option<String>,
 
@@ -157,6 +167,10 @@ pub enum BranchesCommand {
 
     /// Show branch connection string
     Connection {
+        /// Select the direct session or transaction pool (default: provider recommendation)
+        #[arg(long, value_enum)]
+        mode: Option<ConnectionMode>,
+
         /// Branch ID or name
         branch: String,
     },
@@ -164,6 +178,10 @@ pub enum BranchesCommand {
 
 #[derive(Parser)]
 pub struct ConfigArgs {
+    /// Select direct or transaction-pooled connections for this Service binding
+    #[arg(long, value_enum)]
+    pub mode: Option<ConnectionMode>,
+
     /// Application Service receiving this SQL binding
     #[arg(long)]
     pub service_id: Option<uuid::Uuid>,

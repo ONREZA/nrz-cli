@@ -3,7 +3,8 @@ use super::*;
 pub(super) fn binding_body(
     args: &ConfigArgs,
 ) -> anyhow::Result<Option<nrz_api::AttachmentRequestBody2>> {
-    let has_updates = args.auto_inject.is_some()
+    let has_updates = args.mode.is_some()
+        || args.auto_inject.is_some()
         || args.env_var.is_some()
         || args.preview_branches.is_some()
         || args.functions_default.is_some()
@@ -47,6 +48,7 @@ pub(super) fn binding_body(
         auto_inject_db_url: args.auto_inject,
         auto_create_preview_branch: args.preview_branches,
         is_functions_default: args.functions_default,
+        use_pooler: args.mode.map(|mode| mode == ConnectionMode::Pooled),
         additional_properties: Default::default(),
     }))
 }
@@ -84,6 +86,12 @@ pub(super) async fn cmd_config(
             );
         } else {
             for binding in bindings {
+                if let Some(pooled) = binding.use_pooler {
+                    eprintln!(
+                        "  Connection mode: {}",
+                        if pooled { "pooled" } else { "direct" }
+                    );
+                }
                 eprintln!(
                     "  Service: {}  ProductEnvironment: {}",
                     binding.service_id, binding.product_environment_id
