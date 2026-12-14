@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.0] - 2026-12-14
+
+### ✨ Features
+
+- **db:** support pooled Kaiki connections ([4bf0c8d](https://github.com/ONREZA/nrz-cli/commit/4bf0c8d180f69f5e8cdfdd20dcbb90fcfd969216))
+
 ## [0.60.0] - 2026-12-13
 
 ### ♻️ Changed
