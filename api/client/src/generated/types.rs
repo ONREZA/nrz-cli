@@ -16160,10 +16160,17 @@ pub enum PostV1kaikiDatabasesByIdStopResponse {
 pub struct GetV1kaikiDatabasesByIdConnectionRequestPath {
     pub id: uuid::Uuid,
 }
-/// Returns connection strings for the main database branch and includes the decrypted password when available.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdConnectionRequestQuery {
+    #[default(Some("direct".to_string()))]
+    pub mode: Option<String>,
+}
+/// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdConnectionRequest {
     pub path: GetV1kaikiDatabasesByIdConnectionRequestPath,
+    pub query: GetV1kaikiDatabasesByIdConnectionRequestQuery,
 }
 impl GetV1kaikiDatabasesByIdConnectionRequest {
     /// Parse the HTTP response into the response enum.
@@ -16901,11 +16908,18 @@ pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath {
     #[validate(length(min = 1u64))]
     pub branch_id: String,
 }
-/// Returns connection strings for a managed PostgreSQL branch.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery {
+    #[default(Some("direct".to_string()))]
+    pub mode: Option<String>,
+}
+/// Returns branch connection strings. Use mode=direct to select a direct connection URI.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
     #[validate(nested)]
     pub path: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath,
+    pub query: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery,
 }
 impl GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
     /// Parse the HTTP response into the response enum.
@@ -24803,6 +24817,7 @@ pub struct Plan200ResponseService {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Plan200ResponseBinding {
     #[serde(rename = "sourceDatabaseEnvironmentId")]
@@ -24815,6 +24830,8 @@ pub struct Plan200ResponseBinding {
     pub auto_inject_db_url: bool,
     #[serde(rename = "isFunctionsDefault")]
     pub is_functions_default: bool,
+    #[serde(rename = "usePooler")]
+    pub use_pooler: Option<bool>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

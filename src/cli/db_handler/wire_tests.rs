@@ -174,7 +174,7 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
     assert_eq!(branch.is_preview_branch, Some(true));
     assert_eq!(branch.status.as_deref(), Some("active"));
     let uri = client
-        .database_branch_connection(DB, &branch.id)
+        .database_branch_connection(DB, &branch.id, false)
         .await
         .unwrap()
         .connection_uri;
@@ -223,7 +223,7 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
             status: 200,
             key: None,
             method: "GET",
-            path: format!("/v1/kaiki/databases/{DB}/connection"),
+            path: format!("/v1/kaiki/databases/{DB}/connection?mode=direct"),
             body: None,
             response: connection(),
         },
@@ -701,6 +701,56 @@ async fn native_commands_preserve_http_denials_without_falling_back_or_retrying(
         server.abort();
     }
     assert!(DbArgs::try_parse_from(["db", "create", "--idempotency-key", DB]).is_err());
+}
+
+#[tokio::test]
+async fn only_direct_reads_request_the_override_on_main_and_branch() {
+    for branch in [None, Some(PROJECT)] {
+        let path = match branch {
+            Some(id) => format!("/v1/kaiki/databases/{DB}/branches/{id}/connection"),
+            None => format!("/v1/kaiki/databases/{DB}/connection"),
+        };
+        let mut payload = connection();
+        let direct = payload["connection_uri"].clone();
+        let pooled = "postgres://user:password@db-pooler.example.com/app?sslmode=verify-full";
+        payload["connection_targets"]["pooled"] = json!({
+            "host":"db-pooler.example.com", "port":5432, "mode":"pooled",
+            "sslmode":"verify-full", "connection_uri":pooled
+        });
+        payload["default_connection_mode"] = json!("pooled");
+        payload["connection_uri"] = json!(pooled);
+        // Older servers ignore the query; the CLI still selects the explicit target.
+        let exchanges = ["?mode=direct", "", ""]
+            .into_iter()
+            .map(|suffix| Exchange {
+                status: 200,
+                key: None,
+                method: "GET",
+                path: format!("{path}{suffix}"),
+                body: None,
+                response: payload.clone(),
+            })
+            .collect();
+        let (client, pending, server) = serve(exchanges).await;
+        assert_eq!(
+            fetch_selected_uri(&client, DB, branch, Some(ConnectionMode::Direct))
+                .await
+                .unwrap(),
+            direct
+        );
+        assert_eq!(
+            fetch_selected_uri(&client, DB, branch, None).await.unwrap(),
+            pooled
+        );
+        assert_eq!(
+            fetch_selected_uri(&client, DB, branch, Some(ConnectionMode::Pooled))
+                .await
+                .unwrap(),
+            pooled
+        );
+        assert!(pending.lock().unwrap().is_empty());
+        server.abort();
+    }
 }
 
 #[test]

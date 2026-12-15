@@ -1739,7 +1739,7 @@ impl PlatformClient {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings for the main database branch and includes the decrypted password when available.
+    /// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -1755,7 +1755,7 @@ impl PlatformClient {
             .push("databases")
             .push(&request.path.id.to_string())
             .push("connection");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1kaikiDatabasesByIdConnectionRequest::parse_response(response).await?)
     }
     /// List database branches
@@ -1854,7 +1854,7 @@ impl PlatformClient {
     }
     /// Get branch connection details
     ///
-    /// Returns connection strings for a managed PostgreSQL branch.
+    /// Returns branch connection strings. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
@@ -1872,7 +1872,7 @@ impl PlatformClient {
             .push("branches")
             .push(&request.path.branch_id.to_string())
             .push("connection");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(
             GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest::parse_response(response)
                 .await?,
@@ -3884,7 +3884,7 @@ impl PlatformClientRaw {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings for the main database branch and includes the decrypted password when available.
+    /// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -3900,7 +3900,7 @@ impl PlatformClientRaw {
             .push("databases")
             .push(&request.path.id.to_string())
             .push("connection");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// List database branches
@@ -3999,7 +3999,7 @@ impl PlatformClientRaw {
     }
     /// Get branch connection details
     ///
-    /// Returns connection strings for a managed PostgreSQL branch.
+    /// Returns branch connection strings. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
@@ -4017,7 +4017,7 @@ impl PlatformClientRaw {
             .push("branches")
             .push(&request.path.branch_id.to_string())
             .push("connection");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// Attach database to project

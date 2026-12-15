@@ -140,10 +140,17 @@ impl ApiClient {
             GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Ok
         )
     }
-    pub async fn database_connection(&self, id: &str) -> anyhow::Result<Connection200Response> {
+    pub async fn database_connection(
+        &self,
+        id: &str,
+        direct: bool,
+    ) -> anyhow::Result<Connection200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_connection(GetV1kaikiDatabasesByIdConnectionRequest {
+                query: GetV1kaikiDatabasesByIdConnectionRequestQuery {
+                    mode: direct.then(|| "direct".to_owned()),
+                },
                 path: GetV1kaikiDatabasesByIdConnectionRequestPath {
                     id: id.parse().context("invalid resource ID")?,
                 },
@@ -224,11 +231,15 @@ impl ApiClient {
         &self,
         id: &str,
         branch_id: &str,
+        direct: bool,
     ) -> anyhow::Result<Connection200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
                 GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
+                    query: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery {
+                        mode: direct.then(|| "direct".to_owned()),
+                    },
                     path: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath {
                         id: id.parse().context("invalid resource ID")?,
                         branch_id: branch_id.to_string(),

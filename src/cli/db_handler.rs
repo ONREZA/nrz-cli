@@ -290,15 +290,16 @@ async fn fetch_selected_uri(
     branch: Option<&str>,
     mode: Option<ConnectionMode>,
 ) -> anyhow::Result<String> {
+    let direct = mode == Some(ConnectionMode::Direct);
     let response = if let Some(branch_name) = branch {
         let branch_id = resolve_branch(client, db_id, branch_name).await?;
         client
-            .database_branch_connection(db_id, &branch_id)
+            .database_branch_connection(db_id, &branch_id, direct)
             .await
             .context("failed to get branch connection")?
     } else {
         client
-            .database_connection(db_id)
+            .database_connection(db_id, direct)
             .await
             .context("failed to get connection")?
     };

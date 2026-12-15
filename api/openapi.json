@@ -7155,6 +7155,9 @@
                           },
                           "isFunctionsDefault": {
                             "type": "boolean"
+                          },
+                          "usePooler": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -8191,6 +8194,9 @@
                               },
                               "isFunctionsDefault": {
                                 "type": "boolean"
+                              },
+                              "usePooler": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -8809,6 +8815,9 @@
                                 "type": "boolean"
                               },
                               "isFunctionsDefault": {
+                                "type": "boolean"
+                              },
+                              "usePooler": {
                                 "type": "boolean"
                               }
                             },
@@ -9447,6 +9456,9 @@
                               },
                               "isFunctionsDefault": {
                                 "type": "boolean"
+                              },
+                              "usePooler": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -10063,6 +10075,9 @@
                                 "type": "boolean"
                               },
                               "isFunctionsDefault": {
+                                "type": "boolean"
+                              },
+                              "usePooler": {
                                 "type": "boolean"
                               }
                             },
@@ -10755,6 +10770,9 @@
                                 "type": "boolean"
                               },
                               "isFunctionsDefault": {
+                                "type": "boolean"
+                              },
+                              "usePooler": {
                                 "type": "boolean"
                               }
                             },
@@ -33227,7 +33245,7 @@
           "Managed Databases"
         ],
         "summary": "Get database connection details",
-        "description": "Returns connection strings for the main database branch and includes the decrypted password when available.",
+        "description": "Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -33247,6 +33265,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -35106,7 +35135,7 @@
           "Managed Database Branches"
         ],
         "summary": "Get branch connection details",
-        "description": "Returns connection strings for a managed PostgreSQL branch.",
+        "description": "Returns branch connection strings. Use mode=direct to select a direct connection URI.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -35135,6 +35164,17 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "direct"
+              ],
+              "type": "string"
             }
           }
         ],
