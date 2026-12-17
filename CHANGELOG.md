@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.1] - 2026-12-17
+
+### 🐛 Bug Fixes
+
+- **deploy:** reconcile interrupted source opens ([44d7874](https://github.com/ONREZA/nrz-cli/commit/44d78747702e57c31091898192b02c1ac0601409))
+- **db:** request direct kaiki connections ([1a01489](https://github.com/ONREZA/nrz-cli/commit/1a014890b5d672af8b52a310252452699f427d01))
+
 ## [0.61.0] - 2026-12-14
 
 ### ✨ Features
