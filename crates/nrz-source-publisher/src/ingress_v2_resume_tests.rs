@@ -840,6 +840,57 @@ async fn active_reconciliation_keeps_frozen_producer_until_publication() {
 }
 
 #[tokio::test]
+async fn close_before_acceptance_reconciles_the_original_open_and_resume() {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let receiver = receiver(wire::RESUME_ALPN).await;
+        let (provider, hash, _) = fixture().await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut calls = 0;
+        let mut task = tokio::spawn(provider.publish_resume_with_reconciliation(
+            target(&receiver, hash),
+            "original-grant".into(),
+            deadline,
+            deadline,
+            move || {
+                calls += 1;
+                async move {
+                    if calls == 1 {
+                        Ok(PublicationOutcome::Reconcile)
+                    } else {
+                        anyhow::bail!("authenticated terminal failure")
+                    }
+                }
+            },
+        ));
+        let connection = receiver.accept().await.unwrap().await.unwrap();
+        let (_send, mut receive) = connection.accept_bi().await.unwrap();
+        let _: Open = read_frame(&mut receive, wire::MAX_OPEN_BYTES)
+            .await
+            .unwrap();
+        connection.close(1u32.into(), b"lost opening reply");
+        let resumed = tokio::select! {
+            result = receiver.accept() => result.unwrap().await.unwrap(),
+            result = &mut task => panic!("missing authenticated reconciliation: {result:?}"),
+        };
+        assert_eq!(resumed.remote_id(), connection.remote_id());
+        let (_send, mut receive) = resumed.accept_bi().await.unwrap();
+        let request: Resume = read_frame(&mut receive, wire::MAX_OPEN_BYTES)
+            .await
+            .unwrap();
+        assert_eq!(request.operation_id, Uuid::from_u128(1));
+        assert_eq!(request.session_id, Uuid::from_u128(2));
+        resumed.close(1u32.into(), b"lost resume reply");
+        assert_eq!(
+            task.await.unwrap().unwrap_err().to_string(),
+            "authenticated terminal failure"
+        );
+        receiver.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn accepted_ingress_failure_reaches_authenticated_reconciliation() {
     tokio::time::timeout(Duration::from_secs(8), async {
         let receiver = receiver(wire::RESUME_ALPN).await;
@@ -863,6 +914,20 @@ async fn accepted_ingress_failure_reaches_authenticated_reconciliation() {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn repeated_unavailable_backs_off_without_delaying_a_live_reconnect() {
+    let remaining = Duration::from_secs(1800);
+    let delays = (1..=8)
+        .map(|failures| resume_delay(failures, failures, remaining).as_millis())
+        .collect::<Vec<_>>();
+    assert_eq!(delays, [100, 200, 400, 5000, 10000, 20000, 30000, 30000]);
+    assert_eq!(resume_delay(9, 0, remaining), Duration::from_secs(5));
+    assert_eq!(
+        resume_delay(9, 9, Duration::from_secs(12)),
+        Duration::from_secs(7)
+    );
 }
 
 #[tokio::test]

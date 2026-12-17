@@ -90,6 +90,20 @@ pub enum PublicationOutcome {
 const MAX_FAST_GENERATIONS: u32 = 4;
 const MAX_FAST_GENERATION_TIME: Duration = Duration::from_secs(5);
 
+fn resume_delay(failures: u32, unavailable: u32, remaining: Duration) -> Duration {
+    if failures < MAX_FAST_GENERATIONS {
+        return Duration::from_millis(100u64 << (failures - 1));
+    }
+    // A missing live owner can persist until the original operation expires.
+    // Back off repeated refusals, preserving normal recovery after a disconnect
+    // and a final opportunity to observe publication close to the deadline.
+    let slow = Duration::from_secs(5);
+    let shift = unavailable.saturating_sub(MAX_FAST_GENERATIONS).min(3);
+    (slow * (1 << shift))
+        .min(Duration::from_secs(30))
+        .min(remaining.saturating_sub(slow).max(slow))
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("Source V2 opening deadline")]
 struct OpeningDeadlineElapsed;
@@ -392,6 +406,7 @@ impl TransferProvider {
         };
         let mut attaching = false;
         let mut failures = 0u32;
+        let mut unavailable = 0u32;
         let can_reconcile = reconcile.is_some();
         loop {
             let until = if attaching {
@@ -485,6 +500,7 @@ impl TransferProvider {
                         return Err(OpeningDeadlineElapsed.into());
                     }
                     if (attaching || can_reconcile) && matches!(first, Reply::Unavailable) {
+                        unavailable += 1;
                         connection.close(0u32.into(), b"resume unavailable");
                         return Ok(None);
                     }
@@ -493,6 +509,7 @@ impl TransferProvider {
                     if operation_id == target.operation_id && session_id == target.session_id),
                         "receiver did not accept exact granted session"
                     );
+                    unavailable = 0;
                     Ok::<_, anyhow::Error>(Some((connection, receive)))
                 })
                 .await?;
@@ -510,22 +527,23 @@ impl TransferProvider {
                     )
                     .await;
                 connection.close(0u32.into(), b"provider generation retired");
-                match result {
-                    // This close can arrive instead of a terminal frame after exact acceptance.
-                    Err(error)
-                        if can_reconcile
-                            && matches!(connection_error(&error), Some(ConnectionError::ApplicationClosed(close))
-                                if close.error_code == INGRESS_FAILED_CLOSE_CODE) =>
-                    {
-                        Ok(PublicationOutcome::Reconcile)
-                    }
-                    result => result,
-                }
+                result
             }
             .await;
             match generation {
                 Ok(PublicationOutcome::Published) => return Ok(PublicationOutcome::Published),
                 Ok(PublicationOutcome::Reconcile) => failures += 1,
+                // The receiver can close instead of either the opening or terminal reply.
+                // Only an attempted Open permits authenticated reconciliation.
+                Err(error)
+                    if can_reconcile
+                        && *attempted
+                        && matches!(connection_error(&error), Some(ConnectionError::ApplicationClosed(close))
+                            if close.error_code == INGRESS_FAILED_CLOSE_CODE) =>
+                {
+                    failures += 1;
+                    unavailable += 1;
+                }
                 Err(error)
                     if resume
                         && (retryable_connection(&error)
@@ -566,12 +584,8 @@ impl TransferProvider {
                 // ACTIVE permits the same owner's continuation, without renewing its deadline or fast retries.
                 if resumable {
                     attaching = true;
-                    let delay = if failures < MAX_FAST_GENERATIONS {
-                        Duration::from_millis(100u64 << (failures - 1))
-                    } else {
-                        Duration::from_secs(5)
-                    };
-                    tokio::time::sleep(delay).await;
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    tokio::time::sleep(resume_delay(failures, unavailable, remaining)).await;
                     break;
                 }
                 tokio::time::sleep(Duration::from_secs(5)).await;
