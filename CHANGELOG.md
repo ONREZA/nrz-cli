@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.2] - 2026-12-18
+
+### 🐛 Bug Fixes
+
+- **deploy:** recover interrupted source transfers ([0739c96](https://github.com/ONREZA/nrz-cli/commit/0739c96a822a1aa749d8bcd8742c593e8e6698d9))
+
 ## [0.61.1] - 2026-12-17
 
 ### 🐛 Bug Fixes
