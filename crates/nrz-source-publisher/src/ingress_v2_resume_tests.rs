@@ -464,28 +464,52 @@ async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
 
 #[tokio::test]
 async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
-    let receiver = receiver(wire::RESUME_ALPN).await;
+    recover_udp_path(false).await;
+}
+
+#[tokio::test]
+async fn lost_path_after_acceptance_resumes_on_a_fresh_socket() {
+    recover_udp_path(true).await;
+}
+
+async fn recover_udp_path(after_acceptance: bool) {
+    let receiver = receiver_builder(wire::RESUME_ALPN)
+        .transport_config(
+            QuicTransportConfig::builder()
+                .max_idle_timeout(Some(Duration::from_secs(3).try_into().unwrap()))
+                .build(),
+        )
+        .bind()
+        .await
+        .unwrap();
     let (provider, hash, _) = fixture().await;
     let original = provider.endpoint.clone();
     let mut target = target(&receiver, hash);
     let server = target.direct_addresses[0];
     let proxy = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     target.direct_addresses = vec![proxy.local_addr().unwrap()];
-    // Simulate a stale NAT mapping: drop the first flow for its whole lifetime.
+    // Blackhole only the original mapping, either immediately or during transfer.
+    let drop_original = std::cell::Cell::new(!after_acceptance);
+    let fresh_path = std::cell::Cell::new(false);
     let forward = async {
         let mut packet = [0; 65536];
-        let (_, blocked) = proxy.recv_from(&mut packet).await.unwrap();
+        let mut original_flow = None;
         let mut client = None;
         loop {
             let (len, from) = proxy.recv_from(&mut packet).await.unwrap();
-            let to = if from == blocked {
-                continue;
-            } else if from == server {
+            let to = if from == server {
                 client.unwrap()
             } else {
+                original_flow.get_or_insert(from);
+                if Some(from) != original_flow {
+                    fresh_path.set(true);
+                }
                 client = Some(from);
                 server
             };
+            if drop_original.get() && client == original_flow {
+                continue;
+            }
             proxy.send_to(&packet[..len], to).await.unwrap();
         }
     };
@@ -495,10 +519,17 @@ async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
         "original-grant".into(),
         deadline,
         deadline,
-        || async { panic!("no Open was sent on the failed path") },
+        || async { panic!("expected fast path recovery") },
     );
     let serve = async {
-        let (connection, mut reply) = accept(&receiver, false).await;
+        if after_acceptance {
+            let (connection, _reply) = accept(&receiver, false).await;
+            assert_eq!(connection.remote_id(), original.id());
+            assert!(!fetch(&connection, hash, 0, true).await.is_empty());
+            drop_original.set(true);
+            connection.closed().await;
+        }
+        let (connection, mut reply) = accept(&receiver, after_acceptance).await;
         assert_eq!(connection.remote_id(), original.id());
         published(&mut reply, hash).await;
         connection
@@ -507,6 +538,7 @@ async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
         () = forward => unreachable!(),
         (result, _connection) = async { tokio::join!(transfer, serve) } => {
             assert_eq!(result.unwrap(), PublicationOutcome::Published);
+            assert!(fresh_path.get(), "resume bypassed the UDP proxy");
             assert!(original.is_closed(), "superseded endpoint was not closed");
         }
         () = tokio::time::sleep_until(deadline + Duration::from_secs(1)) => panic!("retry timed out"),
@@ -638,7 +670,7 @@ async fn truncated_terminal_uses_exact_readback_but_wrong_publication_fails() {
                     async { Ok(PublicationOutcome::Published) }
                 },
             ));
-            let (_connection, mut send) = accept(&receiver, false).await;
+            let (connection, mut send) = accept(&receiver, false).await;
             if let Some(fragment) = fragment {
                 send.write_all(&fragment).await.unwrap();
                 send.finish().unwrap();
@@ -655,11 +687,53 @@ async fn truncated_terminal_uses_exact_readback_but_wrong_publication_fails() {
                 );
                 assert!(readback_observed.await.is_err());
             }
+            assert!(matches!(connection.closed().await,
+                ConnectionError::ApplicationClosed(close) if close.error_code != VarInt::from_u32(0)));
             receiver.close().await;
         })
         .await
         .unwrap();
     }
+}
+
+#[tokio::test]
+async fn truncated_acceptance_checks_custody_before_resuming() {
+    let receiver = receiver(wire::RESUME_ALPN).await;
+    let (provider, hash, _) = fixture().await;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (started, observed) = tokio::sync::oneshot::channel();
+    let mut started = Some(started);
+    let task = tokio::spawn(provider.publish_resume_with_reconciliation(
+        target(&receiver, hash),
+        "original-grant".into(),
+        deadline,
+        deadline,
+        move || {
+            started.take().unwrap().send(()).unwrap();
+            async { Ok(PublicationOutcome::Reconcile) }
+        },
+    ));
+    tokio::time::timeout_at(deadline, async {
+        let first = receiver.accept().await.unwrap().await.unwrap();
+        let (mut send, mut receive) = first.accept_bi().await.unwrap();
+        let _: Open = read_frame(&mut receive, wire::MAX_OPEN_BYTES)
+            .await
+            .unwrap();
+        send.write_all(&[0, 0]).await.unwrap();
+        send.finish().unwrap();
+        observed.await.unwrap();
+        assert!(matches!(first.closed().await,
+            ConnectionError::ApplicationClosed(close) if close.error_code != VarInt::from_u32(0)));
+        let (next, mut reply) = accept(&receiver, true).await;
+        assert_eq!(next.remote_id(), first.remote_id());
+        published(&mut reply, hash).await;
+        assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Published);
+        assert!(matches!(next.closed().await,
+            ConnectionError::ApplicationClosed(close) if close.error_code == VarInt::from_u32(0)));
+    })
+    .await
+    .unwrap();
+    receiver.close().await;
 }
 
 #[tokio::test]

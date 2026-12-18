@@ -87,8 +87,35 @@ pub enum PublicationOutcome {
     Reconcile,
 }
 
+// The receiver interprets a zero close code as confirmation of the exact Published
+// frame. An implicit close on cancellation or a truncated reply must not acknowledge it.
+struct PublicationConnection {
+    connection: Connection,
+    observed: bool,
+}
+
+impl Drop for PublicationConnection {
+    fn drop(&mut self) {
+        if self.observed {
+            self.connection.close(0u32.into(), b"publication observed");
+        } else {
+            self.connection
+                .close(1u32.into(), b"publication unconfirmed");
+        }
+    }
+}
+
 const MAX_FAST_GENERATIONS: u32 = 4;
 const MAX_FAST_GENERATION_TIME: Duration = Duration::from_secs(5);
+
+fn retry_time(failures: u32, unavailable: u32, deadline: Instant) -> Instant {
+    let now = Instant::now();
+    now + resume_delay(
+        failures,
+        unavailable,
+        deadline.saturating_duration_since(now),
+    )
+}
 
 fn resume_delay(failures: u32, unavailable: u32, remaining: Duration) -> Duration {
     if failures < MAX_FAST_GENERATIONS {
@@ -209,9 +236,16 @@ impl TransferProvider {
             .await?)
     }
 
+    async fn wait_for_retry(&mut self, retry_at: Instant, lost_path: bool) {
+        if lost_path {
+            self.rebind_before_retry(retry_at).await;
+        }
+        tokio::time::sleep_until(retry_at).await;
+    }
+
     // A stale UDP mapping can blackhole every retry on the same socket.
-    // Reuse the admitted key and spend only the pre-Open backoff on a new path.
-    async fn rebind_before_open(&mut self, retry_at: Instant) {
+    // Reuse the admitted key and spend only the retry backoff on a new path.
+    async fn rebind_before_retry(&mut self, retry_at: Instant) {
         let binding = Self::bind_endpoint(self.endpoint.secret_key().clone());
         if let Ok(Ok(endpoint)) = tokio::time::timeout_at(retry_at, binding).await {
             let previous = std::mem::replace(&mut self.endpoint, endpoint);
@@ -461,6 +495,11 @@ impl TransferProvider {
                             Err(error) => return Err(error),
                         }
                     };
+                    let pending = PublicationConnection {
+                        connection,
+                        observed: false,
+                    };
+                    let connection = &pending.connection;
                     opening_progress.enter(PreOpenStage::Alpn);
                     let alpn = connection.alpn();
                     ensure!(
@@ -495,13 +534,17 @@ impl TransferProvider {
                         write_frame(&mut send, &open, wire::MAX_OPEN_BYTES).await?;
                     }
                     send.finish()?;
-                    let first: Reply = read_frame(&mut receive, wire::MAX_REPLY_BYTES).await?;
+                    let first: Reply = match read_frame(&mut receive, wire::MAX_REPLY_BYTES).await {
+                        Err(error) if can_reconcile && truncated_reply(&error) => {
+                            return Ok(None);
+                        }
+                        reply => reply?,
+                    };
                     if Instant::now() >= attempt_deadline {
                         return Err(OpeningDeadlineElapsed.into());
                     }
                     if (attaching || can_reconcile) && matches!(first, Reply::Unavailable) {
                         unavailable += 1;
-                        connection.close(0u32.into(), b"resume unavailable");
                         return Ok(None);
                     }
                     ensure!(
@@ -510,15 +553,15 @@ impl TransferProvider {
                         "receiver did not accept exact granted session"
                     );
                     unavailable = 0;
-                    Ok::<_, anyhow::Error>(Some((connection, receive)))
+                    Ok::<_, anyhow::Error>(Some((pending, receive)))
                 })
                 .await?;
-                let Some((connection, mut receive)) = opening? else {
+                let Some((mut pending, mut receive)) = opening? else {
                     return Ok(PublicationOutcome::Reconcile);
                 };
                 let result = self
                     .serve_generation(
-                        &connection,
+                        &pending.connection,
                         &mut receive,
                         &target,
                         producer,
@@ -526,10 +569,11 @@ impl TransferProvider {
                         can_reconcile,
                     )
                     .await;
-                connection.close(0u32.into(), b"provider generation retired");
+                pending.observed = matches!(result, Ok(PublicationOutcome::Published));
                 result
             }
             .await;
+            let mut lost_path = false;
             match generation {
                 Ok(PublicationOutcome::Published) => return Ok(PublicationOutcome::Published),
                 Ok(PublicationOutcome::Reconcile) => failures += 1,
@@ -551,21 +595,21 @@ impl TransferProvider {
                             || error.is::<OpeningDeadlineElapsed>()) =>
                 {
                     failures += 1;
+                    if *attempted && resumable {
+                        lost_path = error.is::<tokio::time::error::Elapsed>()
+                            || matches!(connection_error(&error), Some(ConnectionError::TimedOut));
+                    }
                     if failures < MAX_FAST_GENERATIONS && (!*attempted || resumable) {
-                        let retry_at =
-                            Instant::now() + Duration::from_millis(100u64 << (failures - 1));
+                        let retry_at = retry_time(failures, unavailable, deadline);
                         if !*attempted {
                             if retry_at >= opening_deadline {
                                 return Err(error);
                             }
-                            let timed_out = opening_progress.record(&error).handshake_timed_out();
+                            lost_path = opening_progress.record(&error).handshake_timed_out();
                             opening_progress.enter(PreOpenStage::RetryDelay);
-                            if timed_out {
-                                self.rebind_before_open(retry_at).await;
-                            }
                         }
                         attaching = *attempted;
-                        tokio::time::sleep_until(retry_at).await;
+                        self.wait_for_retry(retry_at, lost_path).await;
                         continue;
                     }
                     if !*attempted {
@@ -584,8 +628,8 @@ impl TransferProvider {
                 // ACTIVE permits the same owner's continuation, without renewing its deadline or fast retries.
                 if resumable {
                     attaching = true;
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    tokio::time::sleep(resume_delay(failures, unavailable, remaining)).await;
+                    let retry_at = retry_time(failures, unavailable, deadline);
+                    self.wait_for_retry(retry_at, lost_path).await;
                     break;
                 }
                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -680,10 +724,7 @@ impl TransferProvider {
             tokio::select! {
                 terminal = &mut terminal => {
                     let reply = match terminal {
-                        Err(error) if can_reconcile && matches!(
-                            error.downcast_ref::<ReadExactError>(),
-                            Some(ReadExactError::FinishedEarly(_)),
-                        ) => return Ok(PublicationOutcome::Reconcile),
+                        Err(error) if can_reconcile && truncated_reply(&error) => return Ok(PublicationOutcome::Reconcile),
                         Err(error) if error.is::<serde_json::Error>() => {
                             anyhow::bail!("invalid terminal source reply")
                         }
@@ -692,7 +733,6 @@ impl TransferProvider {
                     ensure!(matches!(reply, Reply::Published {operation_id,session_id,manifest_blake3}
                         if operation_id == target.operation_id && session_id == target.session_id
                         && manifest_blake3 == target.manifest_blake3), "exact family publication not confirmed");
-                    connection.close(0u32.into(), b"publication observed");
                     return Ok(PublicationOutcome::Published);
                 }
                 streams = connection.accept_bi() => {
@@ -861,6 +901,12 @@ fn consumer_closed(error: &anyhow::Error) -> bool {
             .and_then(|error| error.get_ref())
             .is_some_and(|error| error.is::<ConsumerClosed>())
     })
+}
+fn truncated_reply(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<ReadExactError>(),
+        Some(ReadExactError::FinishedEarly(_))
+    )
 }
 fn stream_interrupted(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
