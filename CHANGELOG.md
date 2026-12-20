@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.3] - 2026-12-20
+
+### 🐛 Bug Fixes
+
+- **build:** align Bun targets with 1.5.0 ([312ecdd](https://github.com/ONREZA/nrz-cli/commit/312ecdda78866f5da78d0e69d1512699a034096b))
+
 ## [0.61.2] - 2026-12-18
 
 ### 🐛 Bug Fixes
