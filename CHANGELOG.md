@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.5] - 2026-12-21
+
+### 🔧 Changed
+
+- **deps:** refresh Python toolchain pins ([4f7c7ea](https://github.com/ONREZA/nrz-cli/commit/4f7c7ea813180c9ede568211e1ec7574d0c23dc1))
+- **deps:** refresh shared iroh forks ([475c97b](https://github.com/ONREZA/nrz-cli/commit/475c97b12b62bd8bddb8255d7791a398ae2860aa))
+
+### 🐛 Bug Fixes
+
+- **ci:** use pinned tools for cargo tests ([101991f](https://github.com/ONREZA/nrz-cli/commit/101991f38018053877410b4210d3abfac9662b98))
+
 ## [0.61.4] - 2026-12-21
 
 ### 🐛 Bug Fixes
