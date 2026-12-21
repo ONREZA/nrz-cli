@@ -126,7 +126,7 @@ fn requirements_install_uses_managed_python_and_copy_materialization() {
         )
         .unwrap()
         .display
-        .contains("uv 0.13.10 / CPython 3.14")
+        .contains("uv 0.13.17 / CPython 3.14")
     );
 }
 
@@ -186,7 +186,7 @@ fn platform_runner_uses_the_pinned_rootfs_python() {
         ]
         .map(OsString::from)
     );
-    assert!(command.display.contains("uv 0.13.10 / CPython 3.14"));
+    assert!(command.display.contains("uv 0.13.17 / CPython 3.14"));
     assert!(!command.arguments.contains(&OsString::from("--only-binary")));
 }
 
@@ -622,7 +622,7 @@ async fn python_poetry_real_old_and_pep621_project_and_stale_lock_qualification(
             lock_arguments.extend(
                 [
                     "--from",
-                    "poetry==2.5.2",
+                    "poetry==2.5.3",
                     "--with",
                     "poetry-plugin-export==1.10.2",
                     "poetry",

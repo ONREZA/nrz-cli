@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use nrz_source_bundle::{PythonMinor, python_toolchain_versions};
 
-const QUALIFIED_UV_VERSION: &str = "0.13.10";
+const QUALIFIED_UV_VERSION: &str = "0.13.17";
 const UV_RELEASE_ORIGIN: &str = "https://github.com";
 const MAX_UV_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_UV_BINARY_BYTES: u64 = 96 * 1024 * 1024;
@@ -1121,32 +1121,32 @@ pub(super) fn artifact_for(os: &str, arch: &str) -> anyhow::Result<UvArtifact> {
         ("linux", "x86_64") => Ok(UvArtifact {
             target: "x86_64-unknown-linux-musl",
             archive_name: "uv-x86_64-unknown-linux-musl.tar.gz",
-            archive_sha256: "5597970380083a340b7983af05a84824b4db1c62b7059c796935b7fd6dc95fd2",
-            binary_sha256: "5e6321edc3a35a1b43abc599e3cd9a2de24f192a3b2ace054990ef5e35af0aa8",
+            archive_sha256: "fc144c577172cbfa374cba6d7c5495007e9d176cc8eea57b028797e8cce817d5",
+            binary_sha256: "7099dce2b762c1ef4f647d5ba8523365e1d14096f0ec0efa98d14bbafba8bc3e",
             binary_name: "uv",
             format: ArchiveFormat::TarGz,
         }),
         ("macos", "x86_64") => Ok(UvArtifact {
             target: "x86_64-apple-darwin",
             archive_name: "uv-x86_64-apple-darwin.tar.gz",
-            archive_sha256: "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4",
-            binary_sha256: "4ae0c9d36977fe47218549301930c4f7f9cf6706a9a30d75ad23ed496769d589",
+            archive_sha256: "eb37547e938896bcaa35fb0d7e52b41cb5f62cf4e41f5ea5cc676216e8ef25ff",
+            binary_sha256: "0bf46d68d64a170a0b76f4a43a39c74bd798098977858bcae8d0a724dd572985",
             binary_name: "uv",
             format: ArchiveFormat::TarGz,
         }),
         ("macos", "aarch64") => Ok(UvArtifact {
             target: "aarch64-apple-darwin",
             archive_name: "uv-aarch64-apple-darwin.tar.gz",
-            archive_sha256: "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
-            binary_sha256: "4ff271e49765b1d8ed72cfbf720401941efccac6b2997ce87bb05ee790312ab3",
+            archive_sha256: "12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab",
+            binary_sha256: "96789f214f87b69ec979132e7cd2c75bcbd94f7e5c3475ccd3b5ed905cabca59",
             binary_name: "uv",
             format: ArchiveFormat::TarGz,
         }),
         ("windows", "x86_64") => Ok(UvArtifact {
             target: "x86_64-pc-windows-msvc",
             archive_name: "uv-x86_64-pc-windows-msvc.zip",
-            archive_sha256: "297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683",
-            binary_sha256: "9f9f3631112f847c81b2063637ce01f4dd8d65e8ac2a8f4bb1c121f7effa5c76",
+            archive_sha256: "36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55",
+            binary_sha256: "88e1da56b980e1b03661779904ef6f4f8a4626f8efe02545322ca272cff74014",
             binary_name: "uv.exe",
             format: ArchiveFormat::Zip,
         }),
