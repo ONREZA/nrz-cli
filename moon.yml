@@ -60,7 +60,7 @@ tasks:
     inputs: ["@group(rust)", "$RUSTFLAGS", "$RUSTC_WRAPPER"]
     options: {mutex: cargo-workspace}
   test:
-    command: proto exec bun node -- cargo test --locked --workspace --features nrz-contract/codegen
+    command: proto exec --config-mode local --tools-from-config -- cargo test --locked --workspace --features nrz-contract/codegen
     inputs: ["@group(rust)"]
     options: {cache: false, mutex: cargo-workspace}
   scripts-test:
@@ -144,13 +144,13 @@ tasks:
     inputs: []
     options: {cache: false, runInCI: false}
   mutants:
-    command: proto exec bun node -- cargo mutants --workspace --baseline run --jobs 2
+    command: proto exec --config-mode local --tools-from-config -- cargo mutants --workspace --baseline run --jobs 2
     env:
       CARGO_TARGET_DIR: null
     inputs: ["@group(rust)"]
     options: {cache: false, mutex: cargo-workspace}
   mutants-diff:
-    command: proto exec bun node -- cargo mutants --workspace --baseline run --jobs 2 --in-diff
+    command: proto exec --config-mode local --tools-from-config -- cargo mutants --workspace --baseline run --jobs 2 --in-diff
     env:
       CARGO_TARGET_DIR: null
     inputs: ["@group(rust)"]
