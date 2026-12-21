@@ -1901,7 +1901,7 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "iroh"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/iroh?rev=57daad081fd8e47a609af7aebaaf0c24abfcd890#57daad081fd8e47a609af7aebaaf0c24abfcd890"
+source = "git+https://github.com/ONREZA/iroh?rev=59d05c37c735609de2c8710e8a01fbd9f2c5914b#59d05c37c735609de2c8710e8a01fbd9f2c5914b"
 dependencies = [
  "backon",
  "blake3",
@@ -1949,7 +1949,7 @@ dependencies = [
 [[package]]
 name = "iroh-base"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/iroh?rev=57daad081fd8e47a609af7aebaaf0c24abfcd890#57daad081fd8e47a609af7aebaaf0c24abfcd890"
+source = "git+https://github.com/ONREZA/iroh?rev=59d05c37c735609de2c8710e8a01fbd9f2c5914b#59d05c37c735609de2c8710e8a01fbd9f2c5914b"
 dependencies = [
  "curve25519-dalek",
  "data-encoding",
@@ -1968,7 +1968,7 @@ dependencies = [
 [[package]]
 name = "iroh-blobs"
 version = "0.105.0"
-source = "git+https://github.com/ONREZA/iroh-blobs?rev=980796dc466e71541ff046f13563e08366375ac7#980796dc466e71541ff046f13563e08366375ac7"
+source = "git+https://github.com/ONREZA/iroh-blobs?rev=3e5228fc4d78dfd07a43ff8d54ce0c042f60a5cf#3e5228fc4d78dfd07a43ff8d54ce0c042f60a5cf"
 dependencies = [
  "bao-tree",
  "bytes",
@@ -2004,7 +2004,7 @@ dependencies = [
 [[package]]
 name = "iroh-dns"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/iroh?rev=57daad081fd8e47a609af7aebaaf0c24abfcd890#57daad081fd8e47a609af7aebaaf0c24abfcd890"
+source = "git+https://github.com/ONREZA/iroh?rev=59d05c37c735609de2c8710e8a01fbd9f2c5914b#59d05c37c735609de2c8710e8a01fbd9f2c5914b"
 dependencies = [
  "arc-swap",
  "cfg_aliases",
@@ -2066,7 +2066,7 @@ dependencies = [
 [[package]]
 name = "iroh-relay"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/iroh?rev=57daad081fd8e47a609af7aebaaf0c24abfcd890#57daad081fd8e47a609af7aebaaf0c24abfcd890"
+source = "git+https://github.com/ONREZA/iroh?rev=59d05c37c735609de2c8710e8a01fbd9f2c5914b#59d05c37c735609de2c8710e8a01fbd9f2c5914b"
 dependencies = [
  "blake3",
  "bytes",
@@ -2109,7 +2109,7 @@ dependencies = [
 [[package]]
 name = "iroh-tickets"
 version = "1.0.0"
-source = "git+https://github.com/ONREZA/iroh-tickets?rev=0aa7ba6987c6f5ecb7221946c445d5d71354b5ab#0aa7ba6987c6f5ecb7221946c445d5d71354b5ab"
+source = "git+https://github.com/ONREZA/iroh-tickets?rev=873c5885bd981d6abb1bfb7ed0754be32701ddac#873c5885bd981d6abb1bfb7ed0754be32701ddac"
 dependencies = [
  "data-encoding",
  "derive_more",
@@ -2792,7 +2792,7 @@ dependencies = [
 [[package]]
 name = "noq"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/noq?rev=e3cb70fbf0d333619c8414ae654e88d641f8b14d#e3cb70fbf0d333619c8414ae654e88d641f8b14d"
+source = "git+https://github.com/ONREZA/noq?rev=dace2d8d2a4c9c4be941c9cb9787aedf3a37adc9#dace2d8d2a4c9c4be941c9cb9787aedf3a37adc9"
 dependencies = [
  "bytes",
  "cfg_aliases",
@@ -2813,7 +2813,7 @@ dependencies = [
 [[package]]
 name = "noq-proto"
 version = "1.7.0"
-source = "git+https://github.com/ONREZA/noq?rev=e3cb70fbf0d333619c8414ae654e88d641f8b14d#e3cb70fbf0d333619c8414ae654e88d641f8b14d"
+source = "git+https://github.com/ONREZA/noq?rev=dace2d8d2a4c9c4be941c9cb9787aedf3a37adc9#dace2d8d2a4c9c4be941c9cb9787aedf3a37adc9"
 dependencies = [
  "aes-gcm",
  "bytes",
