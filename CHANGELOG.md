@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.61.4] - 2026-12-21
+
+### 🐛 Bug Fixes
+
+- **build:** pin signed Functions runtime for Bun 1.5.0 ([72e7eeb](https://github.com/ONREZA/nrz-cli/commit/72e7eeb1183b363309b9b4c51bc8fc1800110cee))
+
 ## [0.61.3] - 2026-12-20
 
 ### 🐛 Bug Fixes
