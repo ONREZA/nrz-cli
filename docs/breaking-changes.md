@@ -6,6 +6,20 @@ required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior
 and must receive exact `from`/`to` versions before release.
 
+## UNRELEASED — Product fork plans with SQL
+
+Run `nrz upgrade` before planning a Product fork. The plan endpoint returns
+HTTP 426 (`CLI_UPDATE_REQUIRED`) to CLI versions through 0.61.5 because they
+require obsolete database fields. To check a saved specification, run
+`nrz fork --product-id "$PRODUCT_ID" plan --spec plan.json`.
+
+In the specification, set each database decision to `fork` to copy it or `omit`
+to exclude it. The `existing` mode is no longer available. Review that choice
+before creating a fork. In scripts, read `targetAvailable` once at the top
+level of the plan. Database entries in the plan omit `targetAvailable` and
+`targetDatabaseEnvironmentId`. Read the actual target database identifier
+from the fork operation after creation.
+
 ## 0.60.0 — Product identifiers
 
 Upgrade from 0.59.1 or earlier with `nrz upgrade` before deploying. The CLI
