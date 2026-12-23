@@ -6996,28 +6996,6 @@
                             "sourceDatabaseEnvironmentId",
                             "mode"
                           ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "sourceDatabaseEnvironmentId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "mode": {
-                              "const": "existing",
-                              "type": "string"
-                            },
-                            "targetDatabaseEnvironmentId": {
-                              "type": "string",
-                              "format": "uuid"
-                            }
-                          },
-                          "required": [
-                            "sourceDatabaseEnvironmentId",
-                            "mode",
-                            "targetDatabaseEnvironmentId"
-                          ]
                         }
                       ]
                     },
@@ -7158,6 +7136,10 @@
                           },
                           "usePooler": {
                             "type": "boolean"
+                          },
+                          "managedUserId": {
+                            "type": "string",
+                            "format": "uuid"
                           }
                         },
                         "required": [
@@ -7195,28 +7177,13 @@
                           "configuredCu": {
                             "type": "string"
                           },
-                          "targetAvailable": {
-                            "type": "boolean"
-                          },
                           "mode": {
                             "enum": [
                               "fork",
                               "omit",
-                              "existing",
                               "undecided"
                             ],
                             "type": "string"
-                          },
-                          "targetDatabaseEnvironmentId": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
                           }
                         },
                         "required": [
@@ -7226,9 +7193,7 @@
                           "sourceProviderBranchId",
                           "ownerProductId",
                           "configuredCu",
-                          "targetAvailable",
-                          "mode",
-                          "targetDatabaseEnvironmentId"
+                          "mode"
                         ]
                       }
                     },
@@ -8039,28 +8004,6 @@
                             "sourceDatabaseEnvironmentId",
                             "mode"
                           ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "sourceDatabaseEnvironmentId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "mode": {
-                              "const": "existing",
-                              "type": "string"
-                            },
-                            "targetDatabaseEnvironmentId": {
-                              "type": "string",
-                              "format": "uuid"
-                            }
-                          },
-                          "required": [
-                            "sourceDatabaseEnvironmentId",
-                            "mode",
-                            "targetDatabaseEnvironmentId"
-                          ]
                         }
                       ]
                     },
@@ -8197,6 +8140,10 @@
                               },
                               "usePooler": {
                                 "type": "boolean"
+                              },
+                              "managedUserId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -8406,8 +8353,7 @@
                           "mode": {
                             "enum": [
                               "fork",
-                              "omit",
-                              "existing"
+                              "omit"
                             ],
                             "type": "string"
                           },
@@ -8819,6 +8765,10 @@
                               },
                               "usePooler": {
                                 "type": "boolean"
+                              },
+                              "managedUserId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -9028,8 +8978,7 @@
                           "mode": {
                             "enum": [
                               "fork",
-                              "omit",
-                              "existing"
+                              "omit"
                             ],
                             "type": "string"
                           },
@@ -9459,6 +9408,10 @@
                               },
                               "usePooler": {
                                 "type": "boolean"
+                              },
+                              "managedUserId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -9668,8 +9621,7 @@
                           "mode": {
                             "enum": [
                               "fork",
-                              "omit",
-                              "existing"
+                              "omit"
                             ],
                             "type": "string"
                           },
@@ -10079,6 +10031,10 @@
                               },
                               "usePooler": {
                                 "type": "boolean"
+                              },
+                              "managedUserId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -10288,8 +10244,7 @@
                           "mode": {
                             "enum": [
                               "fork",
-                              "omit",
-                              "existing"
+                              "omit"
                             ],
                             "type": "string"
                           },
@@ -10774,6 +10729,10 @@
                               },
                               "usePooler": {
                                 "type": "boolean"
+                              },
+                              "managedUserId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -10983,8 +10942,7 @@
                           "mode": {
                             "enum": [
                               "fork",
-                              "omit",
-                              "existing"
+                              "omit"
                             ],
                             "type": "string"
                           },

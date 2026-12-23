@@ -170,6 +170,20 @@ fn product_fork_service_url_is_required_and_preserves_value_or_null() {
 }
 
 #[test]
+fn product_fork_database_decisions_preserve_fork_or_omit_only() {
+    let mut decision =
+        json!({"sourceDatabaseEnvironmentId": "00000000-0000-4000-8000-000000000003"});
+    for mode in ["fork", "omit"] {
+        decision["mode"] = json!(mode);
+        let parsed: nrz_api::DatabaseKind = serde_json::from_value(decision.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), decision);
+    }
+    decision["mode"] = json!("existing");
+    decision["targetDatabaseEnvironmentId"] = json!("00000000-0000-4000-8000-000000000004");
+    assert!(serde_json::from_value::<nrz_api::DatabaseKind>(decision).is_err());
+}
+
+#[test]
 fn product_fork_cleanup_evidence_preserves_its_scalar_union() {
     let mut resource = json!({
         "id": "00000000-0000-4000-8000-000000000001",

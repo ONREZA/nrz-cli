@@ -24849,68 +24849,11 @@ impl DatabaseKindObject2 {
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct DatabaseKindObject3 {
-    #[serde(rename = "sourceDatabaseEnvironmentId")]
-    pub source_database_environment_id: uuid::Uuid,
-    #[serde(deserialize_with = "DatabaseKindObject3::deserialize_const_mode")]
-    #[serde(serialize_with = "DatabaseKindObject3::serialize_const_mode")]
-    #[default("existing".to_string())]
-    pub mode: String,
-    #[serde(rename = "targetDatabaseEnvironmentId")]
-    pub target_database_environment_id: uuid::Uuid,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-impl DatabaseKindObject3 {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_mode<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String =
-            serde_json::from_str::<String>("\"existing\"").map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_mode<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String =
-            serde_json::from_str::<String>("\"existing\"").map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(untagged)]
 pub enum DatabaseKind {
     #[default]
     Object(DatabaseKindObject),
     Object2(DatabaseKindObject2),
-    Object3(DatabaseKindObject3),
 }
 impl DatabaseKind {
     pub fn object(source_database_environment_id: uuid::Uuid) -> Self {
@@ -24980,6 +24923,8 @@ pub struct Plan200ResponseBinding {
     pub is_functions_default: bool,
     #[serde(rename = "usePooler")]
     pub use_pooler: Option<bool>,
+    #[serde(rename = "managedUserId")]
+    pub managed_user_id: Option<uuid::Uuid>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -24992,8 +24937,6 @@ pub enum Plan200ResponseResourceMode {
     Fork,
     #[serde(rename = "omit")]
     Omit,
-    #[serde(rename = "existing")]
-    Existing,
     #[serde(rename = "undecided")]
     Undecided,
 }
@@ -25002,12 +24945,10 @@ impl core::fmt::Display for Plan200ResponseResourceMode {
         match self {
             Self::Fork => write!(f, "fork"),
             Self::Omit => write!(f, "omit"),
-            Self::Existing => write!(f, "existing"),
             Self::Undecided => write!(f, "undecided"),
         }
     }
 }
-#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Plan200ResponseResource {
     #[serde(rename = "sourceDatabaseEnvironmentId")]
@@ -25022,15 +24963,7 @@ pub struct Plan200ResponseResource {
     pub owner_product_id: uuid::Uuid,
     #[serde(rename = "configuredCu")]
     pub configured_cu: String,
-    #[serde(rename = "targetAvailable")]
-    pub target_available: bool,
     pub mode: Plan200ResponseResourceMode,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "targetDatabaseEnvironmentId"
-    )]
-    #[serialize_always]
-    pub target_database_environment_id: Option<uuid::Uuid>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -25402,15 +25335,12 @@ pub enum ProductFork200ResponseResourceMode {
     Fork,
     #[serde(rename = "omit")]
     Omit,
-    #[serde(rename = "existing")]
-    Existing,
 }
 impl core::fmt::Display for ProductFork200ResponseResourceMode {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Fork => write!(f, "fork"),
             Self::Omit => write!(f, "omit"),
-            Self::Existing => write!(f, "existing"),
         }
     }
 }
@@ -25572,27 +25502,11 @@ pub enum ServiceKind {
     Object(ServiceKindObject),
     Object2(ServiceKindObject2),
 }
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum ProductForkPolicy200ResponsePolicyDatabaseMode {
-    #[serde(rename = "fork")]
-    #[default]
-    Fork,
-    #[serde(rename = "omit")]
-    Omit,
-}
-impl core::fmt::Display for ProductForkPolicy200ResponsePolicyDatabaseMode {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Fork => write!(f, "fork"),
-            Self::Omit => write!(f, "omit"),
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct ProductForkPolicy200ResponsePolicyDatabase {
     #[serde(rename = "sourceDatabaseEnvironmentId")]
     pub source_database_environment_id: uuid::Uuid,
-    pub mode: ProductForkPolicy200ResponsePolicyDatabaseMode,
+    pub mode: ProductFork200ResponseResourceMode,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

@@ -74,12 +74,19 @@ fn invoke(api: &str, directory: &Path, args: &[&str]) -> std::process::Output {
 fn fork_plan_and_usage_preserve_explicit_parent_and_precise_costs() {
     let directory = tempfile::tempdir().unwrap();
     let spec = json!({"parentEnvironmentId": ENVIRONMENT, "expiresAt": "2026-11-20T00:00:00Z",
-        "idempotencyKey": "copy-intent-1", "databases": [], "approvedSecretIds": []});
+        "idempotencyKey": "copy-intent-1", "approvedSecretIds": [],
+        "databases": [{"sourceDatabaseEnvironmentId": SOURCE, "mode": "fork"}]});
     let spec_path = directory.path().join("plan.json");
     std::fs::write(&spec_path, spec.to_string()).unwrap();
     let plan = json!({"targetAvailable": true, "parent": {"environmentId": ENVIRONMENT, "productId": PRODUCT,
         "workspaceId": PRODUCT, "sourceReleaseId": RELEASE, "permanent": true, "working": true},
-        "services": [], "bindings": [], "resources": [], "secrets": [], "blockers": [], "access": "restricted",
+        "services": [], "bindings": [{"sourceDatabaseEnvironmentId": SOURCE, "serviceId": SERVICE,
+            "envVarName": "DATABASE_URL", "autoInjectDbUrl": true, "isFunctionsDefault": false,
+            "managedUserId": KEY}],
+        "resources": [{"sourceDatabaseEnvironmentId": SOURCE, "databaseId": PREPARATION,
+            "providerDatabaseId": "db-parent", "sourceProviderBranchId": "br-parent",
+            "ownerProductId": PRODUCT, "configuredCu": "0.5", "mode": "fork"}],
+        "secrets": [], "blockers": [], "access": "restricted",
         "expiresAt": "2026-11-20T00:00:00Z", "estimate": {"currency": "RUB", "knownCostCents": "123.456789",
             "coverage": "PARTIAL", "components": [], "assumptions": ["Usage is not final"]}});
     let (api, requests) = mock_api(&format!("/v1/product-forks/{PRODUCT}/plan"), plan.clone());
