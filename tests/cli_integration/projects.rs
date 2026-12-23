@@ -493,10 +493,36 @@ fn service_removal_requires_force_and_preserves_explicit_target_and_pending_stat
 }
 
 #[test]
-fn service_removal_requires_project_id_and_rejects_invalid_ids_before_transport() {
+fn service_commands_require_explicit_targets_and_concurrency_changes_before_transport() {
     let directory = tempfile::tempdir().unwrap();
     let (api_url, requests) = project_api(json!({}));
     for arguments in [
+        vec!["services", "concurrency", PROJECT, "--allow", "true"],
+        vec![
+            "services",
+            "concurrency",
+            "--project-id",
+            PROJECT,
+            "--allow",
+            "true",
+        ],
+        vec![
+            "services",
+            "concurrency",
+            PROJECT,
+            "--project-id",
+            PROJECT,
+            "--allow",
+        ],
+        vec![
+            "services",
+            "concurrency",
+            PROJECT,
+            "--project-id",
+            PROJECT,
+            "--allow",
+            "auto",
+        ],
         vec!["services", "delete", PROJECT, "--force"],
         vec![
             "services",

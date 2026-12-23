@@ -13,6 +13,16 @@ pub enum ServicesCommand {
         #[arg(long)]
         project_id: uuid::Uuid,
     },
+    /// Read or change whether instances of one Service may overlap during replacement
+    Concurrency {
+        service_id: uuid::Uuid,
+        #[arg(long)]
+        project_id: uuid::Uuid,
+        /// Explicitly allow or forbid overlap in every environment, including background jobs.
+        /// Omit this option to read the current setting.
+        #[arg(long, action = clap::ArgAction::Set)]
+        allow: Option<bool>,
+    },
     /// Create an independent Source for a Service (CLI by default, Git with --git-url)
     CreateSource {
         #[arg(long)]

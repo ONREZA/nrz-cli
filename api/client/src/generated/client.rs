@@ -1275,6 +1275,25 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// Get project compute config
+    ///
+    /// Returns ONREZA Compute settings for a project, including defaults when no config row exists.
+    ///
+    /// * Path: `GET /v1/compute-config/{projectId}`
+    pub async fn get_v1compute_config_by_project_id(
+        &self,
+        request: GetV1computeConfigByProjectIdRequest,
+    ) -> anyhow::Result<GetV1computeConfigByProjectIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("compute-config")
+            .push(&request.path.project_id.to_string());
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1computeConfigByProjectIdRequest::parse_response(response).await?)
+    }
     /// Upsert project compute config
     ///
     /// Creates or updates ONREZA Compute settings. The health check path is captured by the next deployment that becomes LIVE.
@@ -3429,6 +3448,25 @@ impl PlatformClientRaw {
             .json(&request.body)
             .send()
             .await?;
+        Ok(response)
+    }
+    /// Get project compute config
+    ///
+    /// Returns ONREZA Compute settings for a project, including defaults when no config row exists.
+    ///
+    /// * Path: `GET /v1/compute-config/{projectId}`
+    pub async fn get_v1compute_config_by_project_id(
+        &self,
+        request: GetV1computeConfigByProjectIdRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("compute-config")
+            .push(&request.path.project_id.to_string());
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// Upsert project compute config

@@ -23,6 +23,25 @@ pub async fn run(
                 ServicesCommand::List { project_id } => {
                     serde_json::to_value(client.list_services(project_id).await?)?
                 }
+                ServicesCommand::Concurrency {
+                    service_id,
+                    project_id,
+                    allow,
+                } => {
+                    let allowed = concurrency(&client, project_id, service_id, allow).await?;
+                    if !json {
+                        let status = if allowed { "allowed" } else { "forbidden" };
+                        eprintln!(
+                            "Service {service_id} in project {project_id}: concurrent instances {status} in all environments."
+                        );
+                        return Ok(());
+                    }
+                    serde_json::json!({
+                        "projectId": project_id,
+                        "serviceId": service_id,
+                        "allowConcurrentInstances": allowed,
+                    })
+                }
                 ServicesCommand::CreateSource {
                     project_id,
                     git_url,
@@ -90,6 +109,31 @@ pub async fn run(
             Ok(())
         }
     }
+}
+
+async fn concurrency(
+    client: &ApiClient,
+    project_id: uuid::Uuid,
+    service_id: uuid::Uuid,
+    allow: Option<bool>,
+) -> anyhow::Result<bool> {
+    let Some(allowed) = allow else {
+        let result = client.get_compute_config(project_id, service_id).await?;
+        return Ok(result.config.allow_concurrent_instances);
+    };
+    let patch = nrz_api::ComputeConfigRequestBody {
+        service_id: Some(service_id),
+        allow_concurrent_instances: Some(allowed),
+        ..Default::default()
+    };
+    let result = client
+        .update_compute_config(&project_id.to_string(), patch)
+        .await?;
+    anyhow::ensure!(
+        result.config.allow_concurrent_instances == allowed,
+        "platform did not confirm allowConcurrentInstances={allowed} for Service {service_id}"
+    );
+    Ok(allowed)
 }
 
 async fn configure(

@@ -164,11 +164,32 @@ impl ApiClient {
             PostV1deploymentsByIdStaticSourceV2admitResponse::Ok
         )
     }
+    pub async fn get_compute_config(
+        &self,
+        project_id: uuid::Uuid,
+        service_id: uuid::Uuid,
+    ) -> anyhow::Result<ComputeConfig200Response> {
+        let response = self
+            .platform()?
+            .get_v1compute_config_by_project_id(GetV1computeConfigByProjectIdRequest {
+                path: GetV1computeConfigByProjectIdRequestPath { project_id },
+                query: GetV1computeConfigByProjectIdRequestQuery {
+                    service_id: Some(service_id),
+                },
+            })
+            .await?;
+        api_success!(
+            response,
+            GetV1computeConfigByProjectIdRequest,
+            GetV1computeConfigByProjectIdResponse::Ok
+        )
+    }
+
     pub async fn update_compute_config(
         &self,
         id: &str,
         body: ComputeConfigRequestBody,
-    ) -> anyhow::Result<ComputeConfig200Response> {
+    ) -> anyhow::Result<ComputeConfig200Response2> {
         let response = self
             .platform()?
             .put_v1compute_config_by_project_id(PutV1computeConfigByProjectIdRequest {

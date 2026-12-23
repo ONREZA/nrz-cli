@@ -161,6 +161,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz env ...` | Безопасное управление platform env vars, проверка и запуск команд с материализованным snapshot. | `--project-id` global внутри группы; точный context выбирается через `--environment`/`NRZ_ENVIRONMENT`/`nrz context`. Dotenv pull/push отсутствуют. |
 | `nrz domains ...` | Custom domain hostnames проекта через workspace-domain API. | `--project-id` global внутри `domains`; `add --environment` использует единый execution-context resolver и создает/переиспользует workspace domain zone. |
 | `nrz services ...` | Список Services/Sources, создание отдельного CLI или Git Source, создание/редактирование точного Service и асинхронное удаление с сохранением Product DB/KV. | `list`, `create-source`, `create`, `update <SERVICE_ID>`, `delete <SERVICE_ID>`; `--project-id`, для Git Source — `--git-url`, optional `--git-connection-id`; для configure — `--name`, `--source-id`, `--source-ref`, `--root-directory`; при создании также `--framework`, `--package-manager`, `--install-command`, `--build-command`, `--output-directory`. |
+| `nrz services concurrency <SERVICE_ID>` | Показать или изменить разрешение на одновременную работу экземпляров одного сервиса при замене. | Обязателен `--project-id <PROJECT_ID>`. Без `--allow` команда только читает настройку. Для изменения укажите `--allow true` или `--allow false`. |
 | `nrz endpoints ...` | Сеть, exports/imports и фактический applied state точного Service+layer. | Обязательны `--project-id`, `--service-id`, `--environment-id`; `list`, `export <LAYER>`, `import <LAYER>`, `network <LAYER> --file`, `exposure <LAYER> public|private`. Mutations используют `--expected-generation`; grant import требует оба Product права, `--revoke` отзывает свой существующий импорт по его generation. |
 | `nrz projects ...` | CRUD projects через API. | `create --link` также пишет `onreza.toml` в cwd. |
 | `nrz login` | Device flow login или сохранение explicit token. | Если передан `--token`, валидирует `/v1/user`, получает привязанный Workspace через `/v1/workspaces/` и сохраняет контекст под его slug. |
@@ -180,6 +181,14 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 действительную default branch Git Source (для CLI Source — `main`) и корень `.`;
 на обновлении пропущенные поля сохраняют текущие значения Service. `--name` и
 `--source-id` обязательны в обоих случаях.
+
+Разрешение `services concurrency` действует во всех окружениях сервиса.
+По умолчанию экземпляры заменяются последовательно. Включайте параллельный
+запуск только для приложений, где несколько экземпляров могут одновременно
+обрабатывать запросы, фоновые задания и очереди. Обычный `nrz deploy` сохраняет
+выбор. В режиме `--json` команда возвращает `projectId`, `serviceId` и
+`allowConcurrentInstances`. Если платформа не подтверждает настройку,
+команда завершается с ошибкой.
 
 ## DB subcommands
 

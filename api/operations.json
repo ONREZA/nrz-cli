@@ -13,6 +13,7 @@
   "deleteV1ProjectsByIdServicesByServiceIdConfigByKey",
   "deleteV1WorkspaceDomainsDomainsByZoneIdHostnamesByBindingId",
   "getV1BuildLogSessionsWorkspacePolicy",
+  "getV1ComputeConfigByProjectId",
   "getV1DeploymentsById",
   "getV1DeploymentsByIdRunnerContext",
   "getV1DeploymentsByIdStatus",

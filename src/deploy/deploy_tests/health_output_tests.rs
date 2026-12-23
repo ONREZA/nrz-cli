@@ -183,6 +183,7 @@ fn compute_config_body_with_health_check_path_serializes_camel_case() {
         Some("/api/health")
     );
     assert!(value.get("health_check_path").is_none());
+    assert!(value.get("allowConcurrentInstances").is_none());
 }
 
 #[test]

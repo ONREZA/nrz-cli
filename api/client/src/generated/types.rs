@@ -12918,6 +12918,152 @@ pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRul
     ///default: Unknown response
     Unknown,
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1computeConfigByProjectIdRequestPath {
+    pub project_id: uuid::Uuid,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
+pub struct GetV1computeConfigByProjectIdRequestQuery {
+    #[serde(rename = "serviceId")]
+    pub service_id: Option<uuid::Uuid>,
+}
+/// Returns ONREZA Compute settings for a project, including defaults when no config row exists.
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1computeConfigByProjectIdRequest {
+    pub path: GetV1computeConfigByProjectIdRequestPath,
+    pub query: GetV1computeConfigByProjectIdRequestQuery,
+}
+impl GetV1computeConfigByProjectIdRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1computeConfigByProjectIdResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<ComputeConfig200Response>::json_with_diagnostics(
+                    req,
+                )
+                .await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1computeConfigByProjectIdResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1computeConfigByProjectIdResponse::Unknown);
+    }
+}
+/// Response types for getV1ComputeConfigByProjectId
+#[derive(Debug, Clone)]
+pub enum GetV1computeConfigByProjectIdResponse {
+    ///200: Response for status 200
+    Ok(ComputeConfig200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
@@ -12926,6 +13072,8 @@ pub enum PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRul
 pub struct ComputeConfigRequestBody {
     #[serde(rename = "computeMode")]
     pub compute_mode: Option<ComputeConfigRequestBodyComputeMode>,
+    #[serde(rename = "allowConcurrentInstances")]
+    pub allow_concurrent_instances: Option<bool>,
     /// Validation: Must be a multiple of 250
     #[serde(rename = "processCpuLimitMillis")]
     #[validate(range(min = 250i64, max = 16_000i64))]
@@ -12957,7 +13105,7 @@ impl PutV1computeConfigByProjectIdRequest {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<ComputeConfig200Response>::json_with_diagnostics(
+                oas3_gen_support::Diagnostics::<ComputeConfig200Response2>::json_with_diagnostics(
                     req,
                 )
                 .await?;
@@ -13047,7 +13195,7 @@ impl PutV1computeConfigByProjectIdRequest {
 #[derive(Debug, Clone)]
 pub enum PutV1computeConfigByProjectIdResponse {
     ///200: Response for status 200
-    Ok(ComputeConfig200Response),
+    Ok(ComputeConfig200Response2),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -28473,22 +28621,6 @@ pub struct PublishRequestBodyGeneratedEdgeRuleSet {
     #[validate(nested)]
     pub edge_rules: EdgeRuleSetAuthoring,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum ComputeConfigRequestBodyComputeMode {
-    #[serde(rename = "RUNTIME")]
-    #[default]
-    Runtime,
-    #[serde(rename = "COMPILED")]
-    Compiled,
-}
-impl core::fmt::Display for ComputeConfigRequestBodyComputeMode {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Runtime => write!(f, "RUNTIME"),
-            Self::Compiled => write!(f, "COMPILED"),
-        }
-    }
-}
 #[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
@@ -28496,6 +28628,9 @@ impl core::fmt::Display for ComputeConfigRequestBodyComputeMode {
 pub struct ComputeConfig200ResponseConfig {
     #[serde(rename = "computeMode")]
     pub compute_mode: String,
+    #[serde(rename = "allowConcurrentInstances")]
+    #[default(false)]
+    pub allow_concurrent_instances: bool,
     #[serde(rename = "processCpuLimitMillis")]
     #[validate(
         range(
@@ -28520,8 +28655,63 @@ pub struct ComputeConfig200ResponseConfig {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct ComputeConfig200Response {
-    #[serde(deserialize_with = "ComputeConfig200Response::deserialize_const_enabled")]
-    #[serde(serialize_with = "ComputeConfig200Response::serialize_const_enabled")]
+    pub enabled: bool,
+    #[validate(nested)]
+    pub config: ComputeConfig200ResponseConfig,
+    #[serde(rename = "hardCapMb")]
+    #[validate(
+        range(
+            min = -9_007_199_254_740_991i64,
+            max = 9_007_199_254_740_991i64,
+            exclusive_min = 0i64
+        )
+    )]
+    pub hard_cap_mb: i64,
+    #[serde(rename = "cpuHardCapMillis")]
+    #[validate(
+        range(
+            min = -9_007_199_254_740_991i64,
+            max = 9_007_199_254_740_991i64,
+            exclusive_min = 0i64
+        )
+    )]
+    pub cpu_hard_cap_millis: i64,
+    #[serde(rename = "effectiveCpuLimitMillis")]
+    #[validate(
+        range(
+            min = -9_007_199_254_740_991i64,
+            max = 9_007_199_254_740_991i64,
+            exclusive_min = 0i64
+        )
+    )]
+    pub effective_cpu_limit_millis: i64,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ComputeConfigRequestBodyComputeMode {
+    #[serde(rename = "RUNTIME")]
+    #[default]
+    Runtime,
+    #[serde(rename = "COMPILED")]
+    Compiled,
+}
+impl core::fmt::Display for ComputeConfigRequestBodyComputeMode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Runtime => write!(f, "RUNTIME"),
+            Self::Compiled => write!(f, "COMPILED"),
+        }
+    }
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct ComputeConfig200Response2 {
+    #[serde(deserialize_with = "ComputeConfig200Response2::deserialize_const_enabled")]
+    #[serde(serialize_with = "ComputeConfig200Response2::serialize_const_enabled")]
     #[default(true)]
     pub enabled: bool,
     #[validate(nested)]
@@ -28549,7 +28739,7 @@ pub struct ComputeConfig200Response {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
-impl ComputeConfig200Response {
+impl ComputeConfig200Response2 {
     #[allow(
         clippy::float_cmp,
         reason = "JSON Schema constants require exact equality"
