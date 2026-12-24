@@ -774,3 +774,76 @@ fn explicit_mode_selects_the_canonical_target_and_never_falls_back() {
     payload["connection_targets"]["pooled"]["mode"] = json!("direct");
     assert!(selected_uri(parse(&payload), Some(ConnectionMode::Pooled)).is_err());
 }
+
+fn credential_read(path: &str, status: u16, response: Value) -> Exchange {
+    Exchange {
+        status,
+        key: None,
+        method: "GET",
+        path: path.into(),
+        body: None,
+        response,
+    }
+}
+
+#[tokio::test]
+async fn retries_only_pending_credentials_for_the_selected_branch() {
+    let path = format!("/v1/kaiki/databases/{DB}/branches/{PROJECT}/connection?mode=direct");
+    let (client, pending, server) = serve(vec![
+        credential_read(&path, 503, json!({"code":"POSTGRES_ROUTE_PENDING"})),
+        credential_read(&path, 200, connection()),
+    ])
+    .await;
+    let uri = fetch_connection_uri(&client, DB, Some(PROJECT))
+        .await
+        .unwrap();
+    assert_eq!(uri, connection()["connection_uri"]);
+    assert!(pending.lock().unwrap().is_empty());
+    server.abort();
+}
+
+#[tokio::test]
+async fn pending_route_preserves_safe_retry_details_and_respects_the_budget() {
+    let path = format!("/v1/kaiki/databases/{DB}/connection");
+    let (client, _, server) = serve(vec![credential_read(
+        &path,
+        503,
+        json!({
+            "code":"POSTGRES_ROUTE_PENDING", "retryAfterSeconds":60,
+            "details":{"requestId":"req-1","private":"hidden"}
+        }),
+    )])
+    .await;
+    let error = fetch_selected_uri(&client, DB, None, None)
+        .await
+        .unwrap_err();
+    let cli = crate::errors::find_cli_error(&error).unwrap();
+    assert!(cli.retryable);
+    assert_eq!(cli.code, "POSTGRES_ROUTE_PENDING");
+    assert_eq!(
+        cli.details,
+        Some(json!({"requestId":"req-1","retryAfterSeconds":60}))
+    );
+    assert!(cli.to_string().contains("req-1"));
+    server.abort();
+}
+
+#[tokio::test]
+async fn conflicts_and_other_unavailability_are_not_retried() {
+    let path = format!("/v1/kaiki/databases/{DB}/connection");
+    for (status, code) in [(409, "OPERATION_IN_PROGRESS"), (503, "SERVICE_UNAVAILABLE")] {
+        let (client, _, server) =
+            serve(vec![credential_read(&path, status, json!({"code":code}))]).await;
+        let error = fetch_selected_uri(&client, DB, None, None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<crate::api::StructuredApiError>()
+                .unwrap()
+                .code,
+            code
+        );
+        server.abort();
+    }
+}

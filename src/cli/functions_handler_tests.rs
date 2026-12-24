@@ -237,3 +237,44 @@ fn invoke_request_rejects_debug_options_removed_from_the_server_contract() {
         .contains("invalid debug options")
     );
 }
+
+#[test]
+fn debug_sql_refusals_retain_the_reason_and_request_id() {
+    for code in [
+        "SQL_DEBUG_DISABLED",
+        "SQL_DEBUG_ENVIRONMENT_STOPPED",
+        "SQL_BINDING_PENDING",
+    ] {
+        let api = crate::api::StructuredApiError {
+            status: reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            code: "SERVICE_UNAVAILABLE".into(),
+            message: "private".into(),
+            retry_after_seconds: None,
+            details: Some(json!({"code":code,"requestId":"req-1","secret":"private"})),
+        };
+        let error = super::functions_handler::invocation_error(api.into());
+        let cli = crate::errors::find_cli_error(&error).unwrap();
+        assert_eq!(cli.code, code);
+        assert!(!cli.retryable);
+        assert_eq!(cli.details, Some(json!({"requestId":"req-1"})));
+    }
+}
+
+#[test]
+fn unknown_function_outcome_never_suggests_automatic_retry_or_echoes_untrusted_fields() {
+    let api = crate::api::StructuredApiError {
+        status: reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        code: "SERVICE_UNAVAILABLE".into(),
+        message: "private".into(),
+        retry_after_seconds: Some(1),
+        details: Some(
+            json!({"code":"DEBUG_OUTCOME_UNKNOWN","requestId":"bad\nprivate","secret":"private"}),
+        ),
+    };
+    let error = super::functions_handler::invocation_error(api.into());
+    let cli = crate::errors::find_cli_error(&error).unwrap();
+    assert_eq!(cli.code, "DEBUG_OUTCOME_UNKNOWN");
+    assert!(!cli.retryable);
+    assert!(!cli.to_string().contains("private"));
+    assert_eq!(cli.details, Some(json!({})));
+}

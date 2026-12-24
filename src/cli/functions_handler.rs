@@ -232,7 +232,7 @@ async fn invoke(
             request,
         )
         .await
-        .context("failed to invoke ONREZA Function")?;
+        .map_err(invocation_error)?;
     anyhow::ensure!(
         result.revision.id == revision_id && result.revision.function_id == function.id.to_string(),
         "function invocation response belongs to another revision"
@@ -710,4 +710,47 @@ impl TryFrom<nrz_api::FunctionTestInvokeResponse> for FunctionTestInvokeResult {
             },
         })
     }
+}
+
+pub(super) fn invocation_error(error: anyhow::Error) -> anyhow::Error {
+    let fallback = "failed to invoke ONREZA Function";
+    let Some(api) = error.downcast_ref::<crate::api::StructuredApiError>() else {
+        return error.context(fallback);
+    };
+    let code = api
+        .details
+        .as_ref()
+        .and_then(|d| d["code"].as_str())
+        .unwrap_or_default();
+    let mut message = match code {
+        "DEBUG_OUTCOME_UNKNOWN" => {
+            "Function invocation outcome is unknown. Check the result before retrying."
+        }
+        "SQL_DEBUG_DISABLED" => {
+            "Function did not start. PostgreSQL is disabled for test invocations."
+        }
+        "SQL_DEBUG_ENVIRONMENT_STOPPED" => {
+            "Function did not start. Start the environment before testing."
+        }
+        "SQL_DEBUG_ROUTE_PENDING"
+        | "SQL_DEBUG_AUTHORITY_UNAVAILABLE"
+        | "SQL_DEBUG_GATEWAY_UNAVAILABLE"
+        | "SQL_DEBUG_REGISTRATION_UNAVAILABLE"
+        | "SQL_BINDING_PENDING" => "Function did not start. Its PostgreSQL route is unavailable.",
+        "DEBUG_BINDINGS_UNAVAILABLE"
+        | "DEBUG_PREPARATION_FAILED"
+        | "DEBUG_TARGET_UNAVAILABLE"
+        | "DEBUG_RECIPIENT_CHANGED" => {
+            "Function did not start. The runtime could not prepare the invocation."
+        }
+        "SQL_DEBUG_BINDING_CHANGED" | "DEBUG_SOURCE_CHANGED" => {
+            "Function did not start. Its settings changed during preparation."
+        }
+        _ => return error.context(fallback),
+    }
+    .to_owned();
+    let details = crate::errors::request_details(api, &mut message);
+    crate::errors::CliError::new(code, message)
+        .details(details)
+        .into_anyhow()
 }

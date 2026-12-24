@@ -289,19 +289,69 @@ async fn fetch_selected_uri(
     mode: Option<ConnectionMode>,
 ) -> anyhow::Result<String> {
     let direct = mode == Some(ConnectionMode::Direct);
-    let response = if let Some(branch_name) = branch {
-        let branch_id = resolve_branch(client, db_id, branch_name).await?;
-        client
-            .database_branch_connection(db_id, &branch_id, direct)
-            .await
-            .context("failed to get branch connection")?
-    } else {
-        client
-            .database_connection(db_id, direct)
-            .await
-            .context("failed to get connection")?
+    let deadline = tokio::time::Instant::now() + sql::QUERY_TIMEOUT;
+    let branch_id = match branch {
+        Some(name) => Some(
+            tokio::time::timeout_at(deadline, resolve_branch(client, db_id, name))
+                .await
+                .context("timed out resolving the database branch")??,
+        ),
+        None => None,
     };
-    selected_uri(response, mode)
+    let get = || async {
+        match &branch_id {
+            Some(id) => client.database_branch_connection(db_id, id, direct).await,
+            None => client.database_connection(db_id, direct).await,
+        }
+    };
+
+    // Retry only the credential read, with a fixed branch and connection mode.
+    let mut result = tokio::time::timeout_at(deadline, get())
+        .await
+        .context("timed out reading database credentials")?;
+    let mut retries = 2;
+    loop {
+        let error = match result {
+            Ok(response) => return selected_uri(response, mode),
+            Err(error) => error,
+        };
+        let Some(api) = error
+            .downcast_ref::<crate::api::StructuredApiError>()
+            .filter(|api| {
+                api.status == reqwest::StatusCode::SERVICE_UNAVAILABLE
+                    && api.code == "POSTGRES_ROUTE_PENDING"
+            })
+        else {
+            return Err(error).context("failed to get database connection");
+        };
+        let delay = std::time::Duration::from_secs(api.retry_after_seconds.unwrap_or(1).max(1));
+        if retries == 0 || delay >= deadline.saturating_duration_since(tokio::time::Instant::now())
+        {
+            return Err(pending_route_error(api));
+        }
+        retries -= 1;
+        tokio::time::sleep(delay).await;
+        let Ok(next) = tokio::time::timeout_at(deadline, get()).await else {
+            return Err(pending_route_error(api));
+        };
+        result = next;
+    }
+}
+
+fn pending_route_error(api: &crate::api::StructuredApiError) -> anyhow::Error {
+    let mut message = String::from("PostgreSQL route is not ready.");
+    let mut details = crate::errors::request_details(api, &mut message);
+    let hint = if let Some(seconds) = api.retry_after_seconds {
+        details["retryAfterSeconds"] = seconds.into();
+        format!("Retry after {seconds}s.")
+    } else {
+        String::from("Retry in a few seconds.")
+    };
+    let mut error = crate::errors::CliError::new(&api.code, message)
+        .details(details)
+        .hint(hint);
+    error.retryable = true;
+    error.into_anyhow()
 }
 
 fn selected_uri(

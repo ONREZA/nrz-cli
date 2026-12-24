@@ -138,3 +138,27 @@ pub(crate) fn find_cli_error(err: &anyhow::Error) -> Option<&CliError> {
     err.chain()
         .find_map(|cause| cause.downcast_ref::<CliError>())
 }
+
+pub(crate) fn request_details(
+    api: &crate::api::StructuredApiError,
+    message: &mut String,
+) -> serde_json::Value {
+    let mut details = serde_json::json!({});
+
+    if let Some(id) = api
+        .details
+        .as_ref()
+        .and_then(|value| value["requestId"].as_str())
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 80
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    {
+        details["requestId"] = id.into();
+        message.push_str(&format!(" Request ID: {id}."));
+    }
+    details
+}
