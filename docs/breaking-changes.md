@@ -6,7 +6,7 @@ required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior
 and must receive exact `from`/`to` versions before release.
 
-## UNRELEASED — Managed PostgreSQL commands
+## 0.62.0 — Managed PostgreSQL commands
 
 Run `nrz upgrade` before using `nrz db`. The Kaiki V2 endpoints require a CLI
 newer than 0.61.5. Older versions receive HTTP 426 (`CLI_UPDATE_REQUIRED`).
@@ -23,7 +23,7 @@ be pending. Use `nrz db create --wait` or
 it to completion. Keep the original creation key and request if the response
 is lost.
 
-## UNRELEASED — Product fork plans with SQL
+## 0.62.0 — Product fork plans with SQL
 
 Run `nrz upgrade` before planning a Product fork. The plan endpoint returns
 HTTP 426 (`CLI_UPDATE_REQUIRED`) to CLI versions through 0.61.5 because they
