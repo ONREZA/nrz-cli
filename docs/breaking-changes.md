@@ -6,6 +6,23 @@ required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior
 and must receive exact `from`/`to` versions before release.
 
+## UNRELEASED — Managed PostgreSQL commands
+
+Run `nrz upgrade` before using `nrz db`. The Kaiki V2 endpoints require a CLI
+newer than 0.61.5. Older versions receive HTTP 426 (`CLI_UPDATE_REQUIRED`).
+
+Remove `--preview-branches` from scripts. List and detail responses omit
+`kaikiSyncNeeded` and `autoCreatePreviewBranch`. Handle unavailable limits,
+a missing plan and connection information without a password. When multiple
+databases are injected into services of a Product, select an exact database ID.
+
+For database create, delete, start, stop and branch create or delete, read
+`operationId` and `status` from the receipt. An accepted operation can still
+be pending. Use `nrz db create --wait` or
+`nrz db operation <OPERATION_ID> --database <DATABASE_UUID> --wait` to follow
+it to completion. Keep the original creation key and request if the response
+is lost.
+
 ## UNRELEASED — Product fork plans with SQL
 
 Run `nrz upgrade` before planning a Product fork. The plan endpoint returns
