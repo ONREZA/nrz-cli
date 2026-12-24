@@ -105,6 +105,35 @@ impl std::error::Error for CliError {
     }
 }
 
+pub(crate) fn required_upgrade(error: &anyhow::Error) -> Option<CliError> {
+    let api = error.downcast_ref::<crate::api::StructuredApiError>()?;
+    if api.status != reqwest::StatusCode::UPGRADE_REQUIRED || api.code != "CLI_UPDATE_REQUIRED" {
+        return None;
+    }
+    // Never print arbitrary response details or execute a command supplied by a server.
+    let mut details = serde_json::json!({"upgradeCommand": "nrz upgrade"});
+    let message = if let Some(version) = api
+        .details
+        .as_ref()
+        .and_then(|d| d["requiredVersion"].as_str())
+        .filter(|s| {
+            s.len() <= 32
+                && s.split('.').count() == 3
+                && s.split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        }) {
+        details["requiredVersion"] = version.into();
+        format!("This command requires nrz {version} or newer.")
+    } else {
+        "This command requires a newer version of nrz.".into()
+    };
+    Some(
+        CliError::new(&api.code, message)
+            .details(details)
+            .hint("Run nrz upgrade."),
+    )
+}
+
 pub(crate) fn find_cli_error(err: &anyhow::Error) -> Option<&CliError> {
     err.chain()
         .find_map(|cause| cause.downcast_ref::<CliError>())

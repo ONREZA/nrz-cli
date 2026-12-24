@@ -69,27 +69,9 @@ pub(super) async fn cmd_branches_create(
         )
         .await
         .context("failed to create branch")?;
-    let branch: Branch = match response {
-        nrz_api::Branch200Response3::Object(value) => value.into(),
-        nrz_api::Branch200Response3::Object2(value) => {
-            let operation = DatabaseOperation::from(value).with_key(key);
-            operation.verify_database(db_id)?;
-            operation.verify_type(OperationType::BranchCreate)?;
-            operation.check_outcome()?;
-            print_operation(&operation, json);
-            return Ok(());
-        }
-    };
-
-    if json {
-        output::json_output(&branch);
-    } else {
-        output::success(
-            false,
-            format!("Branch created: {} ({})", branch.name, branch.id),
-            output::Phase::Db,
-        );
-    }
+    let operation = DatabaseOperation::for_database(response, db_id, OperationType::BranchCreate)?
+        .with_key(key);
+    print_operation(&operation, json);
     Ok(())
 }
 
@@ -104,26 +86,8 @@ pub(super) async fn cmd_branches_delete(
         .delete_database_branch(db_id, &branch_id)
         .await
         .context("failed to delete branch")?;
-    match response {
-        nrz_api::Database200Response4::Object(value) => {
-            let operation = DatabaseOperation::from(value);
-            operation.verify_database(db_id)?;
-            operation.verify_type(OperationType::BranchDelete)?;
-            operation.verify_branch(&branch_id)?;
-            operation.check_outcome()?;
-            print_operation(&operation, json);
-            return Ok(());
-        }
-        nrz_api::Database200Response4::Status(value) => anyhow::ensure!(
-            value.status == "deleted",
-            "branch deletion was not accepted"
-        ),
-    }
-
-    if json {
-        output::json_output(&serde_json::json!({"deleted": branch_id}));
-    } else {
-        output::success(false, format!("Branch {branch} deleted"), output::Phase::Db);
-    }
+    let operation = DatabaseOperation::for_database(response, db_id, OperationType::BranchDelete)?;
+    operation.verify_branch(&branch_id)?;
+    print_operation(&operation, json);
     Ok(())
 }

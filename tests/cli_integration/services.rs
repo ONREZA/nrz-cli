@@ -170,7 +170,8 @@ fn service_concurrency(
                     "enabled": true,
                     "config": {
                         "computeMode": "RUNTIME", "processCpuLimitMillis": 1000,
-                        "idleTimeoutSeconds": 15, "healthCheckPath": "/health"
+                        "idleTimeoutSeconds": 15, "healthCheckPath": "/health",
+                        "concurrencyPolicyApplied": allow.is_none()
                     },
                     "cpuHardCapMillis": 9000, "effectiveCpuLimitMillis": 1000
                 });
@@ -223,11 +224,16 @@ fn services_concurrency_reads_or_changes_only_the_selected_service_policy() {
             assert_eq!(
                 stdout_json(&output),
                 json!({
-                    "projectId":PROJECT,"serviceId":SERVICE,"allowConcurrentInstances":value
+                    "projectId":PROJECT,"serviceId":SERVICE,"allowConcurrentInstances":value,
+                    "concurrencyPolicyApplied":allow.is_none()
                 })
             );
         }
+        let pending = service_concurrency("--human", Some(value), Some(value));
+        assert!(pending.status.success(), "{pending:?}");
+        assert!(String::from_utf8_lossy(&pending.stderr).contains("Policy applying."));
         let human = service_concurrency("--human", None, Some(value));
+        assert!(String::from_utf8_lossy(&human.stderr).contains("Policy applied."));
         assert!(human.status.success(), "{human:?}");
         assert!(human.stdout.is_empty());
         let status = if value { "allowed" } else { "forbidden" };

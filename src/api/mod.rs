@@ -1,10 +1,10 @@
 macro_rules! api_success {
-    ($response:expr, $request:ty, $variant:path) => {
+    ($response:expr, $request:ty, $($variant:path)|+) => {
         match <$request>::parse_response(crate::api::client::ensure_success($response).await?)
             .await
             .map_err(nrz_api::response_error)?
         {
-            $variant(value) => Ok(value),
+            $($variant(value))|+ => Ok(value),
             _ => anyhow::bail!("unexpected successful response from the platform API"),
         }
     };

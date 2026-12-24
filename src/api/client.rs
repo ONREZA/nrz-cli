@@ -88,37 +88,6 @@ impl std::fmt::Display for StructuredApiError {
 
 impl std::error::Error for StructuredApiError {}
 
-// DEPRECATED: recognize error envelopes from older platform gateways until their clients have migrated.
-#[derive(Debug, Deserialize)]
-struct ApiEnvelope {
-    success: bool,
-    #[serde(default)]
-    errors: Vec<ApiEnvelopeMessage>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiEnvelopeMessage {
-    message: Option<String>,
-    code: Option<i64>,
-}
-
-fn format_envelope_errors(errors: &[ApiEnvelopeMessage]) -> String {
-    let msgs: Vec<String> = errors
-        .iter()
-        .filter_map(|e| match (&e.message, &e.code) {
-            (Some(msg), Some(code)) => Some(format!("{msg} (code {code})")),
-            (Some(msg), None) => Some(msg.clone()),
-            (None, Some(code)) => Some(format!("error code {code}")),
-            (None, None) => None,
-        })
-        .collect();
-    if msgs.is_empty() {
-        "unknown error".to_string()
-    } else {
-        msgs.join("; ")
-    }
-}
-
 #[derive(Clone)]
 pub struct ApiClient {
     client: reqwest::Client,
@@ -206,18 +175,6 @@ pub(super) fn extract_api_error(
     body: &str,
     retry_after_seconds: Option<u64>,
 ) -> anyhow::Error {
-    if let Ok(envelope) = serde_json::from_str::<ApiEnvelope>(body) {
-        if !envelope.errors.is_empty() {
-            return anyhow::anyhow!(
-                "API error ({}): {}",
-                status,
-                format_envelope_errors(&envelope.errors)
-            );
-        }
-        if !envelope.success {
-            return anyhow::anyhow!("API error ({}): request failed", status);
-        }
-    }
     if let Ok(api_err) = serde_json::from_str::<ApiError>(body) {
         let msg = api_err
             .message

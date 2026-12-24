@@ -8,9 +8,6 @@ fn database(id: &str, name: &str, projects: &[&str]) -> ManagedDatabase {
         status: None,
         cu_size: None,
         pg_version: None,
-        auto_inject_db_url: None,
-        env_var_name: None,
-        auto_create_preview_branch: None,
         kaiki_status: None,
         project_attachments: projects
             .iter()
@@ -18,7 +15,6 @@ fn database(id: &str, name: &str, projects: &[&str]) -> ManagedDatabase {
                 project_id: id.parse().unwrap(),
                 auto_inject_db_url: false,
                 env_var_name: "DATABASE_URL".into(),
-                auto_create_preview_branch: false,
                 ..Default::default()
             })
             .collect(),
@@ -60,6 +56,26 @@ fn explicit_database_id_must_be_attached_to_project() {
 }
 
 #[test]
+fn unavailable_limits_do_not_imply_a_plan_or_hide_database_information() {
+    let list = ListResponse::from(nrz_api::Database200Response {
+        capabilities_unavailable: true,
+        ..Default::default()
+    });
+    let info = DbInfoResponse::from(nrz_api::Database200Response3 {
+        capabilities_unavailable: true,
+        ..Default::default()
+    });
+    for value in [
+        serde_json::to_value(list).unwrap(),
+        serde_json::to_value(info).unwrap(),
+    ] {
+        assert_eq!(value["capabilitiesUnavailable"], true);
+        assert!(value["plan"].is_null());
+        assert_eq!(value["allowedCuSizes"], serde_json::json!([]));
+    }
+}
+
+#[test]
 fn create_body_serializes_server_contract_and_validates_size() {
     let body = wire::create_body(Some("primary".into()), Some(0.5), Some(17)).unwrap();
     assert_eq!(
@@ -75,7 +91,7 @@ fn project_attachment_body_serializes_server_contract() {
     let body = binding_body(&explicit_binding_args()).unwrap().unwrap();
     assert_eq!(
         serde_json::to_value(body).unwrap(),
-        serde_json::json!({"serviceId":"11111111-1111-4111-8111-111111111111","productEnvironmentId":"22222222-2222-4222-8222-222222222222","ownerProductEnvironmentId":"33333333-3333-4333-8333-333333333333","providerBranchId":"provider-branch-exact","isFunctionsDefault":false,"envVarName":"DATABASE_URL","autoInjectDbUrl":true,"autoCreatePreviewBranch":false})
+        serde_json::json!({"serviceId":"11111111-1111-4111-8111-111111111111","productEnvironmentId":"22222222-2222-4222-8222-222222222222","ownerProductEnvironmentId":"33333333-3333-4333-8333-333333333333","providerBranchId":"provider-branch-exact","isFunctionsDefault":false,"envVarName":"DATABASE_URL","autoInjectDbUrl":true})
     );
 }
 
@@ -84,7 +100,6 @@ fn managed_database_uses_project_attachment_settings() {
     let mut db = database("db", "primary", &["33333333-3333-4333-8333-333333333333"]);
     db.project_attachments[0].auto_inject_db_url = true;
     db.project_attachments[0].env_var_name = "APP_DATABASE_URL".into();
-    db.project_attachments[0].auto_create_preview_branch = true;
     assert_eq!(
         db.auto_inject_db_url_for_project("33333333-3333-4333-8333-333333333333"),
         Some(true)
@@ -92,10 +107,6 @@ fn managed_database_uses_project_attachment_settings() {
     assert_eq!(
         db.env_var_name_for_project("33333333-3333-4333-8333-333333333333"),
         Some("APP_DATABASE_URL")
-    );
-    assert_eq!(
-        db.auto_create_preview_branch_for_project("33333333-3333-4333-8333-333333333333"),
-        Some(true)
     );
 }
 
@@ -169,8 +180,6 @@ fn explicit_binding_args() -> ConfigArgs {
         "true",
         "--env-var",
         "DATABASE_URL",
-        "--preview-branches",
-        "false",
         "--functions-default",
         "false",
     ])
@@ -227,6 +236,32 @@ fn project_summary_does_not_choose_between_service_environment_bindings() {
     assert!(db.is_attached_to_project(project));
     assert!(db.auto_inject_db_url_for_project(project).is_none());
     assert!(db.env_var_name_for_project(project).is_none());
+}
+
+#[test]
+fn database_selection_counts_an_injected_database_once_across_service_bindings() {
+    let project = "33333333-3333-4333-8333-333333333333";
+    let mut databases = [
+        database("first", "a", &[project, project]),
+        database("second", "b", &[project]),
+    ];
+    for binding in &mut databases[0].project_attachments {
+        binding.auto_inject_db_url = true;
+    }
+    assert_eq!(
+        select_database(&databases, Some(project), None).unwrap().id,
+        "first"
+    );
+    databases[1].project_attachments[0].auto_inject_db_url = true;
+    assert!(select_database(&databases, Some(project), None).is_err());
+    databases[0].project_attachments[0].auto_inject_db_url = false;
+    assert!(select_database(&databases, Some(project), None).is_err());
+    assert_eq!(
+        select_database(&databases, Some(project), Some("second"))
+            .unwrap()
+            .id,
+        "second"
+    );
 }
 
 #[test]

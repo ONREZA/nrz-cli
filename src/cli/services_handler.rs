@@ -28,11 +28,14 @@ pub async fn run(
                     project_id,
                     allow,
                 } => {
-                    let allowed = concurrency(&client, project_id, service_id, allow).await?;
+                    let config = concurrency(&client, project_id, service_id, allow).await?;
+                    let allowed = config.allow_concurrent_instances;
+                    let applied = config.concurrency_policy_applied;
                     if !json {
                         let status = if allowed { "allowed" } else { "forbidden" };
+                        let policy = if applied { "applied" } else { "applying" };
                         eprintln!(
-                            "Service {service_id} in project {project_id}: concurrent instances {status} in all environments."
+                            "Service {service_id} in project {project_id}: saved setting for all environments: concurrent instances {status}. Policy {policy}."
                         );
                         return Ok(());
                     }
@@ -40,6 +43,7 @@ pub async fn run(
                         "projectId": project_id,
                         "serviceId": service_id,
                         "allowConcurrentInstances": allowed,
+                        "concurrencyPolicyApplied": applied,
                     })
                 }
                 ServicesCommand::CreateSource {
@@ -116,10 +120,10 @@ async fn concurrency(
     project_id: uuid::Uuid,
     service_id: uuid::Uuid,
     allow: Option<bool>,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<nrz_api::ComputeConfig200ResponseConfig> {
     let Some(allowed) = allow else {
         let result = client.get_compute_config(project_id, service_id).await?;
-        return Ok(result.config.allow_concurrent_instances);
+        return Ok(result.config);
     };
     let patch = nrz_api::ComputeConfigRequestBody {
         service_id: Some(service_id),
@@ -133,7 +137,7 @@ async fn concurrency(
         result.config.allow_concurrent_instances == allowed,
         "platform did not confirm allowConcurrentInstances={allowed} for Service {service_id}"
     );
-    Ok(allowed)
+    Ok(result.config)
 }
 
 async fn configure(

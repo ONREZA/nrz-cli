@@ -11,9 +11,6 @@ pub(super) struct ManagedDatabase {
     pub(super) status: Option<String>,
     pub(super) cu_size: Option<f64>,
     pub(super) pg_version: Option<i64>,
-    pub(super) auto_inject_db_url: Option<bool>,
-    pub(super) env_var_name: Option<String>,
-    pub(super) auto_create_preview_branch: Option<bool>,
     pub(super) kaiki_status: Option<String>,
     pub(super) project_attachments: Vec<ProjectAttachment>,
 }
@@ -25,47 +22,52 @@ impl ManagedDatabase {
         self.product_id.as_deref() == Some(project_id) || self.is_attached_to_project(project_id)
     }
 
-    pub(super) fn attachment_for_project(&self, project_id: &str) -> Option<&ProjectAttachment> {
-        let mut matching = self
-            .project_attachments
+    fn bindings(&self, project_id: &str) -> impl Iterator<Item = &ProjectAttachment> {
+        self.project_attachments
             .iter()
-            .filter(|attachment| attachment.project_id.to_string() == project_id);
+            .filter(move |attachment| attachment.project_id.to_string() == project_id)
+    }
+
+    pub(super) fn attachment_for_project(&self, project_id: &str) -> Option<&ProjectAttachment> {
+        let mut matching = self.bindings(project_id);
         let first = matching.next()?;
         matching.next().is_none().then_some(first)
     }
 
     pub(super) fn is_attached_to_project(&self, project_id: &str) -> bool {
-        self.project_attachments
-            .iter()
-            .any(|binding| binding.project_id.to_string() == project_id)
+        self.bindings(project_id).next().is_some()
+    }
+
+    pub(super) fn is_injected_for_project(&self, project_id: &str) -> bool {
+        self.bindings(project_id)
+            .any(|binding| binding.auto_inject_db_url)
     }
 
     pub(super) fn auto_inject_db_url_for_project(&self, project_id: &str) -> Option<bool> {
         self.attachment_for_project(project_id)
             .map(|attachment| attachment.auto_inject_db_url)
-            .or(self.auto_inject_db_url)
     }
 
     pub(super) fn env_var_name_for_project(&self, project_id: &str) -> Option<&str> {
         self.attachment_for_project(project_id)
             .map(|attachment| attachment.env_var_name.as_str())
-            .or(self.env_var_name.as_deref())
-    }
-
-    pub(super) fn auto_create_preview_branch_for_project(&self, project_id: &str) -> Option<bool> {
-        self.attachment_for_project(project_id)
-            .map(|attachment| attachment.auto_create_preview_branch)
-            .or(self.auto_create_preview_branch)
     }
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ListResponse {
-    pub(super) data: Vec<ManagedDatabase>,
-    pub(super) allowed_cu_sizes: Option<Vec<f64>>,
+pub(super) struct DatabaseCapabilities {
+    pub(super) allowed_cu_sizes: Vec<f64>,
     pub(super) autoscale_max_cu: Option<f64>,
     pub(super) plan: Option<String>,
+    pub(super) capabilities_unavailable: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct ListResponse {
+    pub(super) data: Vec<ManagedDatabase>,
+    #[serde(flatten)]
+    pub(super) capabilities: DatabaseCapabilities,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,18 +75,8 @@ pub(super) struct ListResponse {
 pub(super) struct DbInfoResponse {
     #[serde(flatten)]
     pub(super) db: ManagedDatabase,
-    pub(super) allowed_cu_sizes: Option<Vec<f64>>,
-    pub(super) autoscale_max_cu: Option<f64>,
-    pub(super) plan: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct CreateResponse {
-    pub(super) id: String,
-    pub(super) product_id: Option<String>,
-    pub(super) db_name: Option<String>,
-    pub(super) status: Option<String>,
+    #[serde(flatten)]
+    pub(super) capabilities: DatabaseCapabilities,
 }
 
 #[derive(Debug, Serialize)]

@@ -291,6 +291,39 @@ fn native_create_wait_reports_accepted_receipt_before_failed_observation() {
 }
 
 #[test]
+fn upgrade_required_is_actionable_without_echoing_server_details() {
+    for mode in ["--json", "--human"] {
+        let (api, calls) = fixture(
+            426,
+            json!({
+                "code": "CLI_UPDATE_REQUIRED", "message": "upgrade required",
+                "details": {"requiredVersion": "0.61.6", "upgradeCommand": SECRET, "password": SECRET}
+            }),
+        );
+        let output = run(&api, &["start", DB], mode);
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        if mode == "--json" {
+            let response = stdout_json(&output);
+            assert_eq!(response["code"], "CLI_UPDATE_REQUIRED");
+            assert_eq!(
+                response["details"],
+                json!({
+                    "requiredVersion":"0.61.6", "upgradeCommand":"nrz upgrade"
+                })
+            );
+        } else {
+            assert!(output.stdout.is_empty());
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                text.contains("0.61.6") && text.contains("nrz upgrade"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn native_db_denials_and_malformed_receipts_are_single_safe_json_errors() {
     for status in [400, 401, 403, 404, 409, 429] {
         let (api, calls) = fixture(
@@ -320,63 +353,18 @@ fn native_db_denials_and_malformed_receipts_are_single_safe_json_errors() {
 }
 
 #[test]
-fn legacy_database_commands_keep_their_200_output_shapes_and_redact_creation_passwords() {
-    let created = serde_json::to_value(nrz_api::Database200Response2Object {
-        id: DB.parse().unwrap(),
-        db_name: "primary".to_owned(),
-        password: SECRET.to_owned(),
-        ..Default::default()
-    })
-    .unwrap();
-    let branch = serde_json::to_value(nrz_api::Branch200Response3Object {
-        id: BRANCH.to_owned(),
-        name: "preview".to_owned(),
-        ..Default::default()
-    })
-    .unwrap();
+fn mutation_rejects_an_unconfirmed_success_without_retrying_or_printing_credentials() {
     for mode in ["--json", "--human"] {
-        for (args, response, field, expected) in [
-            (vec!["create"], created.clone(), "id", DB),
-            (
-                vec!["start", DB],
-                json!({"operation_id": OP,"operation_type":"start", "resource":{"resource_type":"branch","resource_id":"main"},"status":"pending"}),
-                "operation_id",
-                OP,
-            ),
-            (
-                vec!["stop", DB],
-                json!({"operation_id": OP,"operation_type":"stop", "resource":{"resource_type":"branch","resource_id":"main"},"status":"pending"}),
-                "operation_id",
-                OP,
-            ),
-            (
-                vec!["delete", DB, "--force"],
-                json!({"status":"deleted"}),
-                "deleted",
-                DB,
-            ),
-            (
-                vec!["branches", "create", "preview", "--database", DB],
-                branch.clone(),
-                "id",
-                BRANCH,
-            ),
-            (
-                vec!["branches", "delete", BRANCH, "--database", DB],
-                json!({"status":"deleted"}),
-                "deleted",
-                BRANCH,
-            ),
+        for (args, response) in [
+            (vec!["create"], json!({"id":DB, "password": SECRET})),
+            (vec!["delete", DB, "--force"], json!({"status":"deleted"})),
+            (vec!["start", DB], receipt("endpoint.stop", "succeeded")),
         ] {
             let (api, calls) = fixture(200, response);
             let output = run(&api, &args, mode);
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            assert!(!output.status.success());
             if mode == "--json" {
-                assert_eq!(stdout_json(&output)[field], expected);
+                assert!(stdout_json(&output)["error"].is_string());
             } else {
                 assert!(output.stdout.is_empty());
                 assert!(!output.stderr.is_empty());

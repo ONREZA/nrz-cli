@@ -50,9 +50,6 @@ fn database_summary(
         status: Some(status.to_string()),
         cu_size: Some(cu_size),
         pg_version: Some(pg_version),
-        auto_inject_db_url: None,
-        env_var_name: None,
-        auto_create_preview_branch: None,
         kaiki_status: None,
         project_attachments,
     }
@@ -76,9 +73,12 @@ impl From<nrz_api::Database200Response> for ListResponse {
     fn from(value: nrz_api::Database200Response) -> Self {
         Self {
             data: value.data.into_iter().map(Into::into).collect(),
-            allowed_cu_sizes: Some(value.allowed_cu_sizes.into_iter().map(cu).collect()),
-            autoscale_max_cu: value.autoscale_max_cu.map(cu),
-            plan: Some(value.plan.to_string()),
+            capabilities: DatabaseCapabilities {
+                allowed_cu_sizes: value.allowed_cu_sizes.into_iter().map(cu).collect(),
+                autoscale_max_cu: value.autoscale_max_cu.map(cu),
+                plan: value.plan.map(|plan| plan.to_string()),
+                capabilities_unavailable: value.capabilities_unavailable,
+            },
         }
     }
 }
@@ -97,20 +97,12 @@ impl From<nrz_api::Database200Response3> for DbInfoResponse {
         db.kaiki_status = value.kaiki_status.map(|status| status.to_string());
         Self {
             db,
-            allowed_cu_sizes: Some(value.allowed_cu_sizes.into_iter().map(cu).collect()),
-            autoscale_max_cu: value.autoscale_max_cu.map(cu),
-            plan: Some(value.plan.to_string()),
-        }
-    }
-}
-
-impl From<nrz_api::Database200Response2Object> for CreateResponse {
-    fn from(value: nrz_api::Database200Response2Object) -> Self {
-        Self {
-            id: value.id.to_string(),
-            product_id: value.product_id.map(|id| id.to_string()),
-            db_name: Some(value.db_name),
-            status: Some(value.status.to_string()),
+            capabilities: DatabaseCapabilities {
+                allowed_cu_sizes: value.allowed_cu_sizes.into_iter().map(cu).collect(),
+                autoscale_max_cu: value.autoscale_max_cu.map(cu),
+                plan: value.plan.map(|plan| plan.to_string()),
+                capabilities_unavailable: value.capabilities_unavailable,
+            },
         }
     }
 }
@@ -122,16 +114,6 @@ impl From<nrz_api::ManagedDatabaseBranchListItem> for Branch {
             name: value.name,
             status: Some(value.status.to_string()),
             is_preview_branch: Some(value.is_preview_branch),
-        }
-    }
-}
-impl From<nrz_api::Branch200Response3Object> for Branch {
-    fn from(value: nrz_api::Branch200Response3Object) -> Self {
-        Self {
-            id: value.id,
-            name: value.name,
-            status: Some(value.status.to_string()),
-            is_preview_branch: None,
         }
     }
 }

@@ -2,20 +2,6 @@ use super::ApiClient;
 use anyhow::Context;
 use nrz_api::*;
 
-// Native commands share the 200/202 transport while retaining their typed legacy variants.
-macro_rules! command_success {
-    ($response:expr, $request:ty, $ok:path, $accepted:path, $wrap:path) => {
-        match <$request>::parse_response(crate::api::client::ensure_success($response).await?)
-            .await
-            .map_err(nrz_api::response_error)?
-        {
-            $ok(value) => Ok(value),
-            $accepted(value) => Ok($wrap(value)),
-            _ => anyhow::bail!("unexpected successful response from the platform API"),
-        }
-    };
-}
-
 impl ApiClient {
     pub async fn databases(&self) -> anyhow::Result<Database200Response> {
         let response = self
@@ -44,12 +30,10 @@ impl ApiClient {
                 },
             })
             .await?;
-        command_success!(
+        api_success!(
             response,
             PostV1kaikiDatabasesRequest,
-            PostV1kaikiDatabasesResponse::Ok,
-            PostV1kaikiDatabasesResponse::Accepted,
-            Database200Response2::Object2
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
     pub async fn database(&self, id: &str) -> anyhow::Result<Database200Response3> {
@@ -76,15 +60,13 @@ impl ApiClient {
                 },
             })
             .await?;
-        command_success!(
+        api_success!(
             response,
             DeleteV1kaikiDatabasesByIdRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok,
-            DeleteV1kaikiDatabasesByIdResponse::Accepted,
-            Database200Response4::Object
+            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
         )
     }
-    pub async fn start_database(&self, id: &str) -> anyhow::Result<Start200Response> {
+    pub async fn start_database(&self, id: &str) -> anyhow::Result<Database200Response4> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_start(PostV1kaikiDatabasesByIdStartRequest {
@@ -93,15 +75,13 @@ impl ApiClient {
                 },
             })
             .await?;
-        command_success!(
+        api_success!(
             response,
             PostV1kaikiDatabasesByIdStartRequest,
-            PostV1kaikiDatabasesByIdStopResponse::Ok,
-            PostV1kaikiDatabasesByIdStopResponse::Accepted,
-            Start200Response::Object2
+            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
         )
     }
-    pub async fn stop_database(&self, id: &str) -> anyhow::Result<Start200Response> {
+    pub async fn stop_database(&self, id: &str) -> anyhow::Result<Database200Response4> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_stop(PostV1kaikiDatabasesByIdStopRequest {
@@ -110,19 +90,17 @@ impl ApiClient {
                 },
             })
             .await?;
-        command_success!(
+        api_success!(
             response,
             PostV1kaikiDatabasesByIdStopRequest,
-            PostV1kaikiDatabasesByIdStopResponse::Ok,
-            PostV1kaikiDatabasesByIdStopResponse::Accepted,
-            Start200Response::Object2
+            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
         )
     }
     pub async fn database_operation(
         &self,
         id: &str,
         operation_id: uuid::Uuid,
-    ) -> anyhow::Result<Database200Response2ObjectOperation> {
+    ) -> anyhow::Result<Database200Response4> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_operations_by_operation_id(
@@ -149,6 +127,7 @@ impl ApiClient {
             .platform()?
             .get_v1kaiki_databases_by_id_connection(GetV1kaikiDatabasesByIdConnectionRequest {
                 query: GetV1kaikiDatabasesByIdConnectionRequestQuery {
+                    user_id: None,
                     mode: direct.then(|| "direct".to_owned()),
                 },
                 path: GetV1kaikiDatabasesByIdConnectionRequestPath {
@@ -182,7 +161,7 @@ impl ApiClient {
         id: &str,
         body: BranchRequestBody2,
         idempotency_key: uuid::Uuid,
-    ) -> anyhow::Result<Branch200Response3> {
+    ) -> anyhow::Result<Database200Response4> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_branches(PostV1kaikiDatabasesByIdBranchesRequest {
@@ -195,12 +174,10 @@ impl ApiClient {
                 },
             })
             .await?;
-        command_success!(
+        api_success!(
             response,
             PostV1kaikiDatabasesByIdBranchesRequest,
-            PostV1kaikiDatabasesByIdBranchesResponse::Ok,
-            PostV1kaikiDatabasesByIdBranchesResponse::Accepted,
-            Branch200Response3::Object2
+            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
         )
     }
     pub async fn delete_database_branch(
@@ -219,12 +196,10 @@ impl ApiClient {
                 },
             )
             .await?;
-        command_success!(
+        api_success!(
             response,
             DeleteV1kaikiDatabasesByIdBranchesByBranchIdRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok,
-            DeleteV1kaikiDatabasesByIdResponse::Accepted,
-            Database200Response4::Object
+            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
         )
     }
     pub async fn database_branch_connection(
@@ -238,6 +213,7 @@ impl ApiClient {
             .get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
                 GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
                     query: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery {
+                        user_id: None,
                         mode: direct.then(|| "direct".to_owned()),
                     },
                     path: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath {

@@ -1628,7 +1628,7 @@ impl PlatformClient {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
+    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -1676,7 +1676,7 @@ impl PlatformClient {
     }
     /// Delete managed database
     ///
-    /// V2 returns a durable accepted operation. V1 waits for the provider terminal result.
+    /// Returns a durable accepted operation.
     ///
     /// * Path: `DELETE /v1/kaiki/databases/{id}`
     pub async fn delete_v1kaiki_databases_by_id(
@@ -1722,7 +1722,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_start(
         &self,
         request: PostV1kaikiDatabasesByIdStartRequest,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdStopResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1743,7 +1743,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_stop(
         &self,
         request: PostV1kaikiDatabasesByIdStopRequest,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdStopResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1758,7 +1758,7 @@ impl PlatformClient {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -1806,7 +1806,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_branches(
         &self,
         request: PostV1kaikiDatabasesByIdBranchesRequest,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdBranchesResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1873,7 +1873,7 @@ impl PlatformClient {
     }
     /// Get branch connection details
     ///
-    /// Returns branch connection strings. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
@@ -3792,7 +3792,7 @@ impl PlatformClientRaw {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
+    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -3840,7 +3840,7 @@ impl PlatformClientRaw {
     }
     /// Delete managed database
     ///
-    /// V2 returns a durable accepted operation. V1 waits for the provider terminal result.
+    /// Returns a durable accepted operation.
     ///
     /// * Path: `DELETE /v1/kaiki/databases/{id}`
     pub async fn delete_v1kaiki_databases_by_id(
@@ -3922,7 +3922,7 @@ impl PlatformClientRaw {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -4037,7 +4037,7 @@ impl PlatformClientRaw {
     }
     /// Get branch connection details
     ///
-    /// Returns branch connection strings. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(

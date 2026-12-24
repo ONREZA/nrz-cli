@@ -28,7 +28,7 @@ pub enum DbCommand {
         #[arg(long)]
         name: Option<String>,
 
-        /// Compute unit size (0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+        /// Compute unit size (see db list for available sizes)
         #[arg(long)]
         cu_size: Option<f64>,
 
@@ -36,7 +36,7 @@ pub enum DbCommand {
         #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
         pg_version: Option<i64>,
 
-        /// Wait for database to become active before returning
+        /// Wait for the creation operation to finish
         #[arg(long)]
         wait: bool,
 
@@ -45,7 +45,7 @@ pub enum DbCommand {
         idempotency_key: Option<uuid::Uuid>,
     },
 
-    /// Read a durable v2 operation, including after database or branch deletion
+    /// Read a durable database operation, including after database or branch deletion
     Operation {
         /// Operation ID returned by the original command
         operation_id: uuid::Uuid,
@@ -211,10 +211,6 @@ pub struct ConfigArgs {
     /// Environment variable name for auto-inject
     #[arg(long)]
     pub env_var: Option<String>,
-
-    /// Auto-create preview branches for preview deployments
-    #[arg(long)]
-    pub preview_branches: Option<bool>,
 }
 
 fn parse_idempotency_key(value: &str) -> Result<uuid::Uuid, String> {

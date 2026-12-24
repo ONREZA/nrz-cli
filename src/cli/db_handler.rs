@@ -236,9 +236,7 @@ fn select_database<'a>(
         let injected: Vec<_> = attached
             .iter()
             .copied()
-            .filter(|db| {
-                project_id.is_some_and(|id| db.auto_inject_db_url_for_project(id) == Some(true))
-            })
+            .filter(|db| project_id.is_some_and(|id| db.is_injected_for_project(id)))
             .collect();
         if injected.is_empty() {
             attached

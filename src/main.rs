@@ -160,6 +160,8 @@ fn emit_terminal_error(json: bool, err: &anyhow::Error) {
     if err.chain().any(|c| c.is::<output::AlreadyReportedError>()) {
         return;
     }
+    let upgrade = errors::required_upgrade(err).map(errors::CliError::into_anyhow);
+    let err = upgrade.as_ref().unwrap_or(err);
     if !json {
         let rendered = output::terminal_text(&format!("{err:#}"))
             .lines()

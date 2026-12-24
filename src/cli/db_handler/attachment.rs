@@ -6,7 +6,6 @@ pub(super) fn binding_body(
     let has_updates = args.mode.is_some()
         || args.auto_inject.is_some()
         || args.env_var.is_some()
-        || args.preview_branches.is_some()
         || args.functions_default.is_some()
         || args.service_id.is_some()
         || args.product_environment_id.is_some()
@@ -46,10 +45,9 @@ pub(super) fn binding_body(
         provider_branch_id: provider_branch_id.to_owned(),
         env_var_name: args.env_var.clone(),
         auto_inject_db_url: args.auto_inject,
-        auto_create_preview_branch: args.preview_branches,
         is_functions_default: args.functions_default,
+        managed_user_id: None,
         use_pooler: args.mode.map(|mode| mode == ConnectionMode::Pooled),
-        additional_properties: Default::default(),
     }))
 }
 
@@ -102,10 +100,9 @@ pub(super) async fn cmd_config(
                     output::terminal_line(&binding.provider_branch_id)
                 );
                 eprintln!(
-                    "    {}: {}  Preview branches: {}  Functions default: {}",
+                    "    {}: {}  Functions default: {}",
                     output::terminal_line(&binding.env_var_name),
                     binding.auto_inject_db_url,
-                    binding.auto_create_preview_branch,
                     binding.is_functions_default
                 );
             }

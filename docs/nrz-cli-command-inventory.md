@@ -186,11 +186,20 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 По умолчанию экземпляры заменяются последовательно. Включайте параллельный
 запуск только для приложений, где несколько экземпляров могут одновременно
 обрабатывать запросы, фоновые задания и очереди. Обычный `nrz deploy` сохраняет
-выбор. В режиме `--json` команда возвращает `projectId`, `serviceId` и
-`allowConcurrentInstances`. Если платформа не подтверждает настройку,
-команда завершается с ошибкой.
+выбор. В режиме `--json` команда возвращает `projectId`, `serviceId`,
+сохранённое значение `allowConcurrentInstances` и `concurrencyPolicyApplied`.
+Пока исполнители применяют политику, последнее поле равно `false`. Повторите
+команду без `--allow`, чтобы проверить статус. Значение `true` подтверждает
+применение политики всеми активными исполнителями. Завершение уже запущенных
+экземпляров отслеживается отдельно. Если платформа не подтверждает сохранённое
+значение, команда завершается с ошибкой.
 
 ## DB subcommands
+
+Команды создания, удаления, запуска и остановки возвращают квитанцию операции.
+`pending` и `running` подтверждают приём команды. Завершение подтверждает
+`succeeded`. Для ожидания используйте `db create --wait` или `db operation
+<OPERATION_ID> --database <DATABASE_UUID> --wait`.
 
 | Команда | Назначение | Опции |
 | --- | --- | --- |
@@ -207,7 +216,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz db branches create <NAME>` | Создает branch. | `--database`, `--idempotency-key <UUIDv7>`. |
 | `nrz db branches delete <BRANCH>` | Удаляет branch по ID/name. | `--database`. |
 | `nrz db branches connection <BRANCH>` | Печатает URI ветки. | `--database`, `--mode direct` или `--mode pooled`. |
-| `nrz db config [DATABASE]` | Показывает все Service bindings выбранного Product или создаёт/меняет один точный binding. | Для изменения обязательны `--service-id`, `--product-environment-id`, `--owner-product-environment-id`, `--provider-branch-id`. Для настройки используйте `--auto-inject`, `--env-var`, `--preview-branches`, `--functions-default`. Для привязок V2 доступен `--mode direct` или `--mode pooled`. |
+| `nrz db config [DATABASE]` | Показывает все Service bindings выбранного Product или создаёт/меняет один точный binding. | Для изменения обязательны `--service-id`, `--product-environment-id`, `--owner-product-environment-id`, `--provider-branch-id`. Для настройки используйте `--auto-inject`, `--env-var`, `--functions-default`. Для привязок доступен `--mode direct` или `--mode pooled`. |
 | `nrz db schema [DATABASE]` | Локальная интроспекция `public` schema через PostgreSQL connection URI. | `--branch`. |
 
 Для миграций, LISTEN и сессионных блокировок используйте direct. В режиме pooled серверное соединение закреплено на время транзакции. При отсутствии pooled явный запрос завершается ошибкой. Команды `query` и `schema` используют direct.
@@ -307,25 +316,29 @@ ID/name or `[db].database`, selection requires a unique auto-inject attachment,
 or a unique project attachment when auto-inject is disabled. Ambiguous names or
 attachments require an exact ID; response ordering never selects a database for
 a mutation. Explicit database and branch UUIDs go directly to the requested endpoint, where
-the API checks authority. Branch names and legacy opaque branch IDs are resolved
+the API checks authority. Branch names and opaque branch IDs are resolved
 against the database branch list.
 
-Native v2 create/delete/start/stop and branch create/delete return an operation
+`db list` and `db info` report `capabilitiesUnavailable` when compute sizes
+cannot be determined. `plan` can be null. Service connection settings come
+from `projectAttachments`. `db connection` preserves the selected URI without
+adding credentials when the platform stores no password for this role.
+
+Database create/delete/start/stop and branch create/delete return an operation
 receipt in both output modes, for accepted HTTP 202 and terminal HTTP 200.
 `pending`/`running` describe acceptance; `succeeded` confirms completion. The
 allowlisted JSON includes `operationId`, `operationType`, `status`, `result` and
-available `pendingReason`/`errorCode`, never the POST-only password. Legacy HTTP
-200 response projections remain supported.
+available `pendingReason`/`errorCode`. The POST-only password stays private.
+Missing or mismatched receipts fail the command without a mutation retry.
 
-`nrz db create --wait --json` follows native operations through their receipt GET
-and emits the final receipt. Legacy creation retains its database readiness
-polling and information projection. Waiting fails on `failed`/`cancelled` and
+`nrz db create --wait --json` follows the operation using its receipt ID
+and emits the final receipt. Waiting fails on `failed`/`cancelled` and
 reports the durable error code. Plain operation inspection prints failed status
 without turning the read itself into a failed command.
 
 Create and branch creation send one UUIDv7 Idempotency-Key per attempt. The key
 is shown before the request (in structured stderr progress when using JSON) and
-included with native JSON receipts. Preserve stderr when the response can be
+included with JSON receipts. Preserve stderr when the response can be
 lost: stdout remains one error object on failure. To repeat an attempt after an
 uncertain network outcome, preserve the key and exact request:
 `nrz db create --name primary --idempotency-key <UUIDv7>`. No mutation is retried

@@ -1,5 +1,5 @@
 use super::*;
-pub(super) use nrz_api::Database200Response2ObjectOperationOperationType as OperationType;
+pub(super) use nrz_api::Database200Response2OperationType as OperationType;
 use nrz_api::Database200ResponseDatumRuntimeOperationStatus as Status;
 use serde::Serialize;
 
@@ -31,8 +31,8 @@ struct OperationResult {
     resolved_lsn: Option<String>,
 }
 
-impl From<nrz_api::Database200Response2ObjectOperation> for DatabaseOperation {
-    fn from(value: nrz_api::Database200Response2ObjectOperation) -> Self {
+impl From<nrz_api::Database200Response4> for DatabaseOperation {
+    fn from(value: nrz_api::Database200Response4) -> Self {
         Self {
             operation_id: value.operation_id,
             operation_type: value.operation_type,
@@ -51,9 +51,9 @@ impl From<nrz_api::Database200Response2ObjectOperation> for DatabaseOperation {
 }
 
 impl DatabaseOperation {
-    pub(super) fn created(value: nrz_api::Database200Response2Object2, key: uuid::Uuid) -> Self {
+    pub(super) fn created(value: nrz_api::Database200Response2, key: uuid::Uuid) -> Self {
         // The POST-only password is deliberately never part of the CLI projection.
-        let mut operation = Self::from(nrz_api::Database200Response2ObjectOperation {
+        Self::from(nrz_api::Database200Response4 {
             operation_id: value.operation_id,
             operation_type: value.operation_type,
             status: value.status,
@@ -61,9 +61,20 @@ impl DatabaseOperation {
             error_code: value.error_code,
             pending_reason: value.pending_reason,
             ..Default::default()
-        });
-        operation.idempotency_key = Some(key);
-        operation
+        })
+        .with_key(key)
+    }
+
+    pub(super) fn for_database(
+        value: nrz_api::Database200Response4,
+        database: &str,
+        kind: OperationType,
+    ) -> anyhow::Result<Self> {
+        let operation = Self::from(value);
+        operation.verify_database(database)?;
+        operation.verify_type(kind)?;
+        operation.check_outcome()?;
+        Ok(operation)
     }
 
     pub(super) fn with_key(mut self, key: uuid::Uuid) -> Self {

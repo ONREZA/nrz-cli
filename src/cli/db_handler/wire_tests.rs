@@ -92,20 +92,15 @@ fn connection() -> Value {
 
 #[tokio::test]
 async fn create_database_keeps_standalone_ownership_without_implicit_attachment() {
-    let created = nrz_api::Database200Response2Object {
-        id: DB.parse().unwrap(),
-        product_id: Some(PROJECT.parse().unwrap()),
-        db_name: "primary".into(),
-        password: "private-password".into(),
-        ..Default::default()
-    };
+    let mut created = operation("database.create", "succeeded");
+    created["password"] = json!("private-password");
     let (client, pending, server) = serve(vec![Exchange {
         status: 200,
         key: None,
         method: "POST",
         path: "/v1/kaiki/databases/".into(),
         body: Some(json!({"dbName":"primary","cuSize":0.5})),
-        response: serde_json::to_value(created.clone()).unwrap(),
+        response: created,
     }])
     .await;
     cmd_create(
@@ -120,11 +115,6 @@ async fn create_database_keeps_standalone_ownership_without_implicit_attachment(
     .await
     .unwrap();
     assert!(pending.lock().unwrap().is_empty());
-    let output = serde_json::to_value(CreateResponse::from(created)).unwrap();
-    assert_eq!(
-        output,
-        json!({"id":DB,"productId":PROJECT,"dbName":"primary","status":"CREATING"})
-    );
     server.abort();
 }
 
@@ -157,7 +147,7 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
             method: "POST",
             path: format!("/v1/kaiki/databases/{DB}/branches"),
             body: Some(json!({"name":"preview"})),
-            response: branch_json(),
+            response: operation("branch.create", "succeeded"),
         },
         Exchange {
             status: 200,
@@ -165,7 +155,7 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
             method: "DELETE",
             path: format!("/v1/kaiki/databases/{DB}/branches/preview%2F..%2Fbranch%3Fscope=other"),
             body: None,
-            response: json!({"status":"deleted"}),
+            response: operation("branch.delete", "succeeded"),
         },
     ])
     .await;
@@ -190,10 +180,7 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
         )
         .await
         .unwrap();
-    let nrz_api::Branch200Response3::Object(created) = created else {
-        panic!("expected legacy branch")
-    };
-    assert_eq!(created.id, branch.id);
+    assert_eq!(created.result.branch_id.as_deref(), Some(CHILD));
     client.delete_database_branch(DB, &branch.id).await.unwrap();
     assert!(pending.lock().unwrap().is_empty());
     server.abort();
@@ -201,7 +188,6 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
 
 #[tokio::test]
 async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
-    let ack = json!({"operation_id":DB,"operation_type":"start","resource":{"resource_type":"branch","resource_id":"main"},"status":"pending"});
     let (client, pending, server) = serve(vec![
         Exchange {
             status: 200,
@@ -209,7 +195,7 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
             method: "POST",
             path: format!("/v1/kaiki/databases/{DB}/start"),
             body: None,
-            response: ack.clone(),
+            response: operation("endpoint.start", "pending"),
         },
         Exchange {
             status: 200,
@@ -217,7 +203,7 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
             method: "POST",
             path: format!("/v1/kaiki/databases/{DB}/stop"),
             body: None,
-            response: ack,
+            response: operation("endpoint.stop", "succeeded"),
         },
         Exchange {
             status: 200,
@@ -233,22 +219,20 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
             method: "DELETE",
             path: format!("/v1/kaiki/databases/{DB}"),
             body: None,
-            response: json!({"status":"deleted"}),
+            response: operation("database.delete", "succeeded"),
         },
     ])
     .await;
-    let nrz_api::Start200Response::Object(started) = client.start_database(DB).await.unwrap()
-    else {
-        panic!("expected legacy acknowledgement")
-    };
+    let started = client.start_database(DB).await.unwrap();
     assert_eq!(
         started.status,
         nrz_api::Database200ResponseDatumRuntimeOperationStatus::Pending
     );
-    let nrz_api::Start200Response::Object(stopped) = client.stop_database(DB).await.unwrap() else {
-        panic!("expected legacy acknowledgement")
-    };
-    assert_eq!(stopped.operation_id, DB.parse::<uuid::Uuid>().unwrap());
+    let stopped = client.stop_database(DB).await.unwrap();
+    assert_eq!(
+        stopped.operation_id,
+        OPERATION.parse::<uuid::Uuid>().unwrap()
+    );
     assert!(
         fetch_connection_uri(&client, DB, None)
             .await
@@ -652,7 +636,7 @@ async fn operation_wait_rejects_foreign_receipts_and_reports_durable_failure() {
         }])
         .await;
         let initial = DatabaseOperation::from(
-            serde_json::from_value::<nrz_api::Database200Response2ObjectOperation>(operation(
+            serde_json::from_value::<nrz_api::Database200Response4>(operation(
                 "database.create",
                 "pending",
             ))
@@ -675,14 +659,19 @@ async fn operation_wait_rejects_foreign_receipts_and_reports_durable_failure() {
 
 #[tokio::test]
 async fn native_commands_preserve_http_denials_without_falling_back_or_retrying() {
-    for status in [400, 401, 403, 404, 409, 429] {
+    for status in [400, 401, 403, 404, 409, 426, 429] {
+        let code = if status == 426 {
+            "CLI_UPDATE_REQUIRED"
+        } else {
+            "FORBIDDEN"
+        };
         let (client, pending, server) = serve(vec![Exchange {
             status,
             key: None,
             method: "POST",
             path: format!("/v1/kaiki/databases/{DB}/start"),
             body: None,
-            response: json!({"code":"FORBIDDEN","message":"command denied"}),
+            response: json!({"code":code,"message":"command denied"}),
         }])
         .await;
         let error = execute(
@@ -697,6 +686,7 @@ async fn native_commands_preserve_http_denials_without_falling_back_or_retrying(
             .downcast_ref::<crate::api::StructuredApiError>()
             .unwrap();
         assert_eq!(api_error.status.as_u16(), status);
+        assert_eq!(api_error.code, code);
         assert!(pending.lock().unwrap().is_empty());
         server.abort();
     }
@@ -704,22 +694,24 @@ async fn native_commands_preserve_http_denials_without_falling_back_or_retrying(
 }
 
 #[tokio::test]
-async fn only_direct_reads_request_the_override_on_main_and_branch() {
+async fn explicit_mode_preserves_passwordless_main_and_branch_addresses() {
     for branch in [None, Some(PROJECT)] {
         let path = match branch {
             Some(id) => format!("/v1/kaiki/databases/{DB}/branches/{id}/connection"),
             None => format!("/v1/kaiki/databases/{DB}/connection"),
         };
         let mut payload = connection();
-        let direct = payload["connection_uri"].clone();
-        let pooled = "postgres://user:password@db-pooler.example.com/app?sslmode=verify-full";
+        payload.as_object_mut().unwrap().remove("password");
+        let direct = "postgres://user@db.example.com/app?sslmode=require";
+        payload["connection_targets"]["direct"]["connection_uri"] = json!(direct);
+        let pooled = "postgres://user@db-pooler.example.com/app?sslmode=verify-full";
         payload["connection_targets"]["pooled"] = json!({
             "host":"db-pooler.example.com", "port":5432, "mode":"pooled",
             "sslmode":"verify-full", "connection_uri":pooled
         });
         payload["default_connection_mode"] = json!("pooled");
         payload["connection_uri"] = json!(pooled);
-        // Older servers ignore the query; the CLI still selects the explicit target.
+        // A selected target takes precedence over the default, with no stored password.
         let exchanges = ["?mode=direct", "", ""]
             .into_iter()
             .map(|suffix| Exchange {

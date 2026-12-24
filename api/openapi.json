@@ -3678,6 +3678,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "regionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                  },
                   "name": {
                     "type": "string",
                     "minLength": 1,
@@ -12529,16 +12533,6 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
                           },
-                          "effectiveDeploymentRetentionDays": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "maxDeploymentRetentionDays": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
                           "retainedPreviousReleases": {
                             "anyOf": [
                               {
@@ -12550,16 +12544,6 @@
                                 "type": "null"
                               }
                             ]
-                          },
-                          "effectiveRetainedPreviousReleases": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "maxRetainedPreviousReleases": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
                           },
                           "blueGreenEnabled": {
                             "type": "boolean"
@@ -12595,6 +12579,54 @@
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "effectiveDeploymentRetentionDays": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "maxDeploymentRetentionDays": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "effectiveRetainedPreviousReleases": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "maxRetainedPreviousReleases": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "customDomains": {
                             "type": "array",
@@ -12663,16 +12695,16 @@
                           "branchPattern",
                           "autoDeployEnabled",
                           "deploymentRetentionDays",
-                          "effectiveDeploymentRetentionDays",
-                          "maxDeploymentRetentionDays",
                           "retainedPreviousReleases",
-                          "effectiveRetainedPreviousReleases",
-                          "maxRetainedPreviousReleases",
                           "blueGreenEnabled",
                           "blueGreenGracePeriodSec",
                           "previewActivityTtlDays",
                           "activeDeploymentId",
                           "createdAt",
+                          "effectiveDeploymentRetentionDays",
+                          "maxDeploymentRetentionDays",
+                          "effectiveRetainedPreviousReleases",
+                          "maxRetainedPreviousReleases",
                           "customDomains",
                           "_count"
                         ]
@@ -12700,59 +12732,66 @@
                       "type": "object",
                       "properties": {
                         "createCustomEnvironment": {
-                          "oneOf": [
+                          "anyOf": [
                             {
-                              "type": "object",
-                              "properties": {
-                                "allowed": {
-                                  "const": true,
-                                  "type": "boolean"
-                                }
-                              },
-                              "required": [
-                                "allowed"
-                              ]
-                            },
-                            {
-                              "type": "object",
-                              "properties": {
-                                "allowed": {
-                                  "const": false,
-                                  "type": "boolean"
-                                },
-                                "details": {
+                              "oneOf": [
+                                {
                                   "type": "object",
                                   "properties": {
-                                    "feature": {
-                                      "type": "string"
-                                    },
-                                    "featureLabel": {
-                                      "type": "string"
-                                    },
-                                    "requiredPlan": {
-                                      "type": "string"
-                                    },
-                                    "currentPlan": {
-                                      "type": "string"
-                                    },
-                                    "ctaText": {
-                                      "type": "string"
-                                    },
-                                    "ctaUrl": {
-                                      "type": "string"
+                                    "allowed": {
+                                      "const": true,
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
-                                    "feature",
-                                    "requiredPlan"
-                                  ],
-                                  "description": "Feature entitlement failure details."
+                                    "allowed"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "allowed": {
+                                      "const": false,
+                                      "type": "boolean"
+                                    },
+                                    "details": {
+                                      "type": "object",
+                                      "properties": {
+                                        "feature": {
+                                          "type": "string"
+                                        },
+                                        "featureLabel": {
+                                          "type": "string"
+                                        },
+                                        "requiredPlan": {
+                                          "type": "string"
+                                        },
+                                        "currentPlan": {
+                                          "type": "string"
+                                        },
+                                        "ctaText": {
+                                          "type": "string"
+                                        },
+                                        "ctaUrl": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "feature",
+                                        "requiredPlan"
+                                      ],
+                                      "description": "Feature entitlement failure details."
+                                    }
+                                  },
+                                  "required": [
+                                    "allowed",
+                                    "details"
+                                  ]
                                 }
-                              },
-                              "required": [
-                                "allowed",
-                                "details"
                               ]
+                            },
+                            {
+                              "type": "null"
                             }
                           ]
                         }
@@ -20848,6 +20887,15 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "suspensionAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "Z$"
+                    },
+                    "reminderInMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "state": {
                       "enum": [
                         "inactive",
@@ -21077,6 +21125,15 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "suspensionAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "Z$"
+                    },
+                    "reminderInMs": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "state": {
                       "enum": [
                         "inactive",
@@ -22912,8 +22969,10 @@
                           "type": "string"
                         },
                         "allowConcurrentInstances": {
-                          "type": "boolean",
-                          "default": false
+                          "type": "boolean"
+                        },
+                        "concurrencyPolicyApplied": {
+                          "type": "boolean"
                         },
                         "processCpuLimitMillis": {
                           "type": "integer",
@@ -22939,10 +22998,11 @@
                       },
                       "required": [
                         "computeMode",
+                        "allowConcurrentInstances",
+                        "concurrencyPolicyApplied",
                         "processCpuLimitMillis",
                         "idleTimeoutSeconds",
-                        "healthCheckPath",
-                        "allowConcurrentInstances"
+                        "healthCheckPath"
                       ]
                     },
                     "hardCapMb": {
@@ -23207,8 +23267,10 @@
                           "type": "string"
                         },
                         "allowConcurrentInstances": {
-                          "type": "boolean",
-                          "default": false
+                          "type": "boolean"
+                        },
+                        "concurrencyPolicyApplied": {
+                          "type": "boolean"
                         },
                         "processCpuLimitMillis": {
                           "type": "integer",
@@ -23234,10 +23296,11 @@
                       },
                       "required": [
                         "computeMode",
+                        "allowConcurrentInstances",
+                        "concurrencyPolicyApplied",
                         "processCpuLimitMillis",
                         "idleTimeoutSeconds",
-                        "healthCheckPath",
-                        "allowConcurrentInstances"
+                        "healthCheckPath"
                       ]
                     },
                     "cpuHardCapMillis": {
@@ -27553,10 +27616,17 @@
                   "type": "object",
                   "properties": {
                     "computeMaxCu": {
-                      "type": "number",
-                      "minimum": 0.25,
-                      "maximum": 8,
-                      "multipleOf": 0.25
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0.25,
+                          "maximum": 8,
+                          "multipleOf": 0.25
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "autoscaleLimitCu": {
                       "type": "number",
@@ -27687,11 +27757,18 @@
                       ]
                     },
                     "plan": {
-                      "enum": [
-                        "HOBBY",
-                        "PRO"
-                      ],
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "HOBBY",
+                            "PRO"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "supportedPgVersions": {
                       "type": "array",
@@ -27913,30 +27990,6 @@
                               }
                             ]
                           },
-                          "kaikiSyncNeeded": {
-                            "type": "boolean"
-                          },
-                          "kaikiSyncAttemptAt": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "date-time"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "kaikiSyncError": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -28095,8 +28148,16 @@
                                 "usePooler": {
                                   "type": "boolean"
                                 },
-                                "autoCreatePreviewBranch": {
-                                  "type": "boolean"
+                                "managedUserId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 },
                                 "createdAt": {
                                   "type": "string",
@@ -28123,7 +28184,6 @@
                                 "projectId",
                                 "envVarName",
                                 "autoInjectDbUrl",
-                                "autoCreatePreviewBranch",
                                 "createdAt",
                                 "updatedAt"
                               ]
@@ -28193,619 +28253,7 @@
                                 "type": "object",
                                 "properties": {
                                   "capacity": {
-                                    "anyOf": [
-                                      {
-                                        "type": "object",
-                                        "properties": {
-                                          "configured_cu": {
-                                            "type": "number"
-                                          },
-                                          "current_instance": {
-                                            "anyOf": [
-                                              {
-                                                "type": "object",
-                                                "properties": {
-                                                  "applied_memory_bytes": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "applied_millicpu": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "created_at": {
-                                                    "type": "string",
-                                                    "format": "date-time"
-                                                  },
-                                                  "desired_memory_bytes": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "desired_millicpu": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "generation": {
-                                                    "type": "integer",
-                                                    "minimum": -2147483648,
-                                                    "maximum": 2147483647
-                                                  },
-                                                  "id": {
-                                                    "type": "string"
-                                                  },
-                                                  "last_observed_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "placement_class": {
-                                                    "type": "string"
-                                                  },
-                                                  "ready_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "requested_memory_bytes": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "requested_millicpu": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "integer",
-                                                        "minimum": -9007199254740991,
-                                                        "maximum": 9007199254740991
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "scheduled_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "status": {
-                                                    "enum": [
-                                                      "pending",
-                                                      "scheduling",
-                                                      "configuring",
-                                                      "running",
-                                                      "stopping",
-                                                      "stopped",
-                                                      "failed"
-                                                    ],
-                                                    "type": "string"
-                                                  },
-                                                  "stopped_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "termination_reason": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "updated_at": {
-                                                    "type": "string",
-                                                    "format": "date-time"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "created_at",
-                                                  "generation",
-                                                  "id",
-                                                  "placement_class",
-                                                  "status",
-                                                  "updated_at"
-                                                ]
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "database_id": {
-                                            "type": "string"
-                                          },
-                                          "desired_cu": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "desired_state": {
-                                            "enum": [
-                                              "running",
-                                              "stopped",
-                                              "deleted"
-                                            ],
-                                            "type": "string"
-                                          },
-                                          "endpoint_id": {
-                                            "type": "string"
-                                          },
-                                          "observed_state": {
-                                            "enum": [
-                                              "pending",
-                                              "scheduling",
-                                              "configuring",
-                                              "running",
-                                              "stopping",
-                                              "stopped",
-                                              "failed",
-                                              "deleted"
-                                            ],
-                                            "type": "string"
-                                          },
-                                          "policy": {
-                                            "type": "object",
-                                            "properties": {
-                                              "applied_defaults_resource_version": {
-                                                "anyOf": [
-                                                  {
-                                                    "type": "integer",
-                                                    "minimum": -9007199254740991,
-                                                    "maximum": 9007199254740991
-                                                  },
-                                                  {
-                                                    "type": "null"
-                                                  }
-                                                ]
-                                              },
-                                              "current_defaults_resource_version": {
-                                                "type": "integer",
-                                                "minimum": -9007199254740991,
-                                                "maximum": 9007199254740991
-                                              },
-                                              "default_connection_mode": {
-                                                "type": "string"
-                                              },
-                                              "defaults_outdated": {
-                                                "type": "boolean"
-                                              },
-                                              "downscale_policy": {
-                                                "enum": [
-                                                  "graceful",
-                                                  "balanced",
-                                                  "strict_savings"
-                                                ],
-                                                "type": "string"
-                                              },
-                                              "guaranteed_cu": {
-                                                "anyOf": [
-                                                  {
-                                                    "type": "number"
-                                                  },
-                                                  {
-                                                    "type": "null"
-                                                  }
-                                                ]
-                                              },
-                                              "id": {
-                                                "type": "string"
-                                              },
-                                              "inheritance_state": {
-                                                "enum": [
-                                                  "database_defaults",
-                                                  "explicit_override"
-                                                ],
-                                                "type": "string"
-                                              },
-                                              "max_cu": {
-                                                "type": "number"
-                                              },
-                                              "min_cu": {
-                                                "type": "number"
-                                              },
-                                              "placement_class": {
-                                                "type": "string"
-                                              },
-                                              "reservation_mode": {
-                                                "enum": [
-                                                  "best_effort",
-                                                  "guaranteed"
-                                                ],
-                                                "type": "string"
-                                              },
-                                              "resource_version": {
-                                                "type": "integer",
-                                                "minimum": -9007199254740991,
-                                                "maximum": 9007199254740991
-                                              },
-                                              "suspend_timeout_seconds": {
-                                                "anyOf": [
-                                                  {
-                                                    "type": "integer",
-                                                    "minimum": -2147483648,
-                                                    "maximum": 2147483647
-                                                  },
-                                                  {
-                                                    "type": "null"
-                                                  }
-                                                ]
-                                              },
-                                              "updated_at": {
-                                                "type": "string",
-                                                "format": "date-time"
-                                              }
-                                            },
-                                            "required": [
-                                              "current_defaults_resource_version",
-                                              "default_connection_mode",
-                                              "defaults_outdated",
-                                              "downscale_policy",
-                                              "id",
-                                              "inheritance_state",
-                                              "max_cu",
-                                              "min_cu",
-                                              "placement_class",
-                                              "reservation_mode",
-                                              "resource_version",
-                                              "updated_at"
-                                            ]
-                                          },
-                                          "recent_attempts": {
-                                            "type": "array",
-                                            "items": {
-                                              "type": "object",
-                                              "properties": {
-                                                "admitted_at": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "format": "date-time"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "applied_cu": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "number"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "apply_started_at": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "format": "date-time"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "attempt_count": {
-                                                  "type": "integer",
-                                                  "minimum": -2147483648,
-                                                  "maximum": 2147483647
-                                                },
-                                                "attempt_type": {
-                                                  "enum": [
-                                                    "start",
-                                                    "upscale",
-                                                    "downscale",
-                                                    "prewarm",
-                                                    "reservation"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "completed_at": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "format": "date-time"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "created_at": {
-                                                  "type": "string",
-                                                  "format": "date-time"
-                                                },
-                                                "endpoint_instance_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "from_cu": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "number"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "id": {
-                                                  "type": "string",
-                                                  "format": "uuid"
-                                                },
-                                                "operation_id": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "format": "uuid"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "placement_class": {
-                                                  "type": "string"
-                                                },
-                                                "provider_details": {},
-                                                "reason_code": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                },
-                                                "requested_cu": {
-                                                  "type": "number"
-                                                },
-                                                "requested_memory_bytes": {
-                                                  "type": "integer",
-                                                  "minimum": -9007199254740991,
-                                                  "maximum": 9007199254740991
-                                                },
-                                                "requested_millicpu": {
-                                                  "type": "integer",
-                                                  "minimum": -9007199254740991,
-                                                  "maximum": 9007199254740991
-                                                },
-                                                "status": {
-                                                  "enum": [
-                                                    "requested",
-                                                    "waiting_capacity",
-                                                    "admitted",
-                                                    "applying",
-                                                    "applied",
-                                                    "rejected",
-                                                    "expired",
-                                                    "cancelled",
-                                                    "deferred",
-                                                    "failed"
-                                                  ],
-                                                  "type": "string"
-                                                },
-                                                "updated_at": {
-                                                  "type": "string",
-                                                  "format": "date-time"
-                                                },
-                                                "wait_started_at": {
-                                                  "anyOf": [
-                                                    {
-                                                      "type": "string",
-                                                      "format": "date-time"
-                                                    },
-                                                    {
-                                                      "type": "null"
-                                                    }
-                                                  ]
-                                                }
-                                              },
-                                              "required": [
-                                                "attempt_count",
-                                                "attempt_type",
-                                                "created_at",
-                                                "id",
-                                                "placement_class",
-                                                "provider_details",
-                                                "requested_cu",
-                                                "requested_memory_bytes",
-                                                "requested_millicpu",
-                                                "status",
-                                                "updated_at"
-                                              ]
-                                            }
-                                          },
-                                          "reservation": {
-                                            "anyOf": [
-                                              {
-                                                "type": "object",
-                                                "properties": {
-                                                  "consumed_memory_bytes": {
-                                                    "type": "integer",
-                                                    "minimum": -9007199254740991,
-                                                    "maximum": 9007199254740991
-                                                  },
-                                                  "consumed_millicpu": {
-                                                    "type": "integer",
-                                                    "minimum": -9007199254740991,
-                                                    "maximum": 9007199254740991
-                                                  },
-                                                  "expires_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "guaranteed_cu": {
-                                                    "type": "number"
-                                                  },
-                                                  "guaranteed_memory_bytes": {
-                                                    "type": "integer",
-                                                    "minimum": -9007199254740991,
-                                                    "maximum": 9007199254740991
-                                                  },
-                                                  "guaranteed_millicpu": {
-                                                    "type": "integer",
-                                                    "minimum": -9007199254740991,
-                                                    "maximum": 9007199254740991
-                                                  },
-                                                  "id": {
-                                                    "type": "string",
-                                                    "format": "uuid"
-                                                  },
-                                                  "placement_class": {
-                                                    "type": "string"
-                                                  },
-                                                  "released_at": {
-                                                    "anyOf": [
-                                                      {
-                                                        "type": "string",
-                                                        "format": "date-time"
-                                                      },
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "starts_at": {
-                                                    "type": "string",
-                                                    "format": "date-time"
-                                                  },
-                                                  "status": {
-                                                    "enum": [
-                                                      "pending",
-                                                      "active",
-                                                      "releasing",
-                                                      "released",
-                                                      "failed"
-                                                    ],
-                                                    "type": "string"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "consumed_memory_bytes",
-                                                  "consumed_millicpu",
-                                                  "guaranteed_cu",
-                                                  "guaranteed_memory_bytes",
-                                                  "guaranteed_millicpu",
-                                                  "id",
-                                                  "placement_class",
-                                                  "starts_at",
-                                                  "status"
-                                                ]
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "resource_version": {
-                                            "type": "integer",
-                                            "minimum": -9007199254740991,
-                                            "maximum": 9007199254740991
-                                          }
-                                        },
-                                        "required": [
-                                          "configured_cu",
-                                          "database_id",
-                                          "desired_state",
-                                          "endpoint_id",
-                                          "observed_state",
-                                          "policy",
-                                          "recent_attempts",
-                                          "resource_version"
-                                        ]
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
+                                    "type": "null"
                                   },
                                   "endpointObservedState": {
                                     "anyOf": [
@@ -28935,427 +28383,6 @@
                                         "resource_type": {
                                           "type": "string"
                                         },
-                                        "result": {
-                                          "anyOf": [
-                                            {
-                                              "anyOf": [
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "database_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "database_create"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "main_branch_id": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "database_id",
-                                                    "endpoint_id",
-                                                    "kind",
-                                                    "main_branch_id"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "database_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "deleted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "database_delete"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "revoked_credentials": {
-                                                      "anyOf": [
-                                                        {
-                                                          "type": "integer",
-                                                          "minimum": -9007199254740991,
-                                                          "maximum": 9007199254740991
-                                                        },
-                                                        {
-                                                          "type": "null"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "database_id",
-                                                    "deleted",
-                                                    "kind",
-                                                    "status"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "kind": {
-                                                      "enum": [
-                                                        "database_update"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "resource_version": {
-                                                      "type": "integer",
-                                                      "minimum": -9007199254740991,
-                                                      "maximum": 9007199254740991
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "kind",
-                                                    "resource_version"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "adopted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "branch_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "branch_create"
-                                                      ],
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "adopted",
-                                                    "branch_id",
-                                                    "endpoint_id",
-                                                    "kind"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "adopted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "branch_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "branch_restore"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "resolved_lsn": {
-                                                      "type": "string"
-                                                    },
-                                                    "source_branch_id": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "adopted",
-                                                    "branch_id",
-                                                    "endpoint_id",
-                                                    "kind",
-                                                    "resolved_lsn",
-                                                    "source_branch_id"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "adopted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "branch_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "deleted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "branch_delete"
-                                                      ],
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "adopted",
-                                                    "branch_id",
-                                                    "deleted",
-                                                    "kind"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "endpoint_start"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "runtime_generation": {
-                                                      "type": "integer",
-                                                      "minimum": -9007199254740991,
-                                                      "maximum": 9007199254740991
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "endpoint_id",
-                                                    "kind",
-                                                    "runtime_generation",
-                                                    "status"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "endpoint_stop"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "runtime_generation": {
-                                                      "type": "integer",
-                                                      "minimum": -9007199254740991,
-                                                      "maximum": 9007199254740991
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "endpoint_id",
-                                                    "kind",
-                                                    "runtime_generation",
-                                                    "status"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "applied_cu": {
-                                                      "type": "number"
-                                                    },
-                                                    "endpoint_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "endpoint_resize"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "policy_resource_version": {
-                                                      "type": "integer",
-                                                      "minimum": -9007199254740991,
-                                                      "maximum": 9007199254740991
-                                                    },
-                                                    "previous_cu": {
-                                                      "type": "number"
-                                                    },
-                                                    "target_cu": {
-                                                      "type": "number"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "applied_cu",
-                                                    "endpoint_id",
-                                                    "kind",
-                                                    "policy_resource_version",
-                                                    "previous_cu",
-                                                    "target_cu"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "adopted": {
-                                                      "type": "boolean"
-                                                    },
-                                                    "credential_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "generation": {
-                                                      "anyOf": [
-                                                        {
-                                                          "type": "integer",
-                                                          "minimum": -2147483648,
-                                                          "maximum": 2147483647
-                                                        },
-                                                        {
-                                                          "type": "null"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "credential"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "revoked": {
-                                                      "anyOf": [
-                                                        {
-                                                          "type": "boolean"
-                                                        },
-                                                        {
-                                                          "type": "null"
-                                                        }
-                                                      ]
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "adopted",
-                                                    "credential_id",
-                                                    "kind"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "kind": {
-                                                      "enum": [
-                                                        "capacity_reservation"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "reservation_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "kind",
-                                                    "reservation_id",
-                                                    "status"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "access": {
-                                                      "type": "string"
-                                                    },
-                                                    "endpoint_count": {
-                                                      "type": "integer",
-                                                      "minimum": -9007199254740991,
-                                                      "maximum": 9007199254740991
-                                                    },
-                                                    "generation": {
-                                                      "type": "string"
-                                                    },
-                                                    "kind": {
-                                                      "enum": [
-                                                        "resource_control"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    },
-                                                    "target_id": {
-                                                      "type": "string"
-                                                    },
-                                                    "target_type": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "access",
-                                                    "endpoint_count",
-                                                    "generation",
-                                                    "kind",
-                                                    "status",
-                                                    "target_id",
-                                                    "target_type"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "kind": {
-                                                      "enum": [
-                                                        "owner_transition"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "status": {
-                                                      "type": "string"
-                                                    },
-                                                    "transition_id": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "kind",
-                                                    "status",
-                                                    "transition_id"
-                                                  ]
-                                                },
-                                                {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "data": {},
-                                                    "kind": {
-                                                      "enum": [
-                                                        "generic"
-                                                      ],
-                                                      "type": "string"
-                                                    },
-                                                    "operation_type": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "data",
-                                                    "kind",
-                                                    "operation_type"
-                                                  ]
-                                                }
-                                              ]
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
                                         "retryable": {
                                           "type": "boolean"
                                         },
@@ -29450,9 +28477,6 @@
                           "autoscaleEnabled",
                           "autoscaleMinCu",
                           "autoscaleMaxCu",
-                          "kaikiSyncNeeded",
-                          "kaikiSyncAttemptAt",
-                          "kaikiSyncError",
                           "createdAt",
                           "updatedAt",
                           "branches",
@@ -29635,7 +28659,7 @@
           "Managed Databases"
         ],
         "summary": "Create managed database",
-        "description": "Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.",
+        "description": "Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -29716,323 +28740,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operation": {
-                          "type": "object",
-                          "properties": {
-                            "operationId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "operationType": {
-                              "enum": [
-                                "database.create",
-                                "database.delete",
-                                "branch.create",
-                                "branch.restore",
-                                "branch.delete",
-                                "endpoint.start",
-                                "endpoint.stop",
-                                "endpoint.resize"
-                              ],
-                              "type": "string"
-                            },
-                            "status": {
-                              "enum": [
-                                "pending",
-                                "running",
-                                "succeeded",
-                                "failed",
-                                "cancelled"
-                              ],
-                              "type": "string"
-                            },
-                            "result": {
-                              "type": "object",
-                              "properties": {
-                                "databaseId": {
-                                  "type": "string",
-                                  "format": "uuid"
-                                },
-                                "branchId": {
-                                  "type": "string"
-                                },
-                                "endpointId": {
-                                  "type": "string"
-                                },
-                                "resolvedLsn": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "databaseId"
-                              ]
-                            },
-                            "errorCode": {
-                              "type": "string"
-                            },
-                            "pendingReason": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "operationId",
-                            "operationType",
-                            "status",
-                            "result"
-                          ]
-                        },
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "productId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "workspaceId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "kaikiDatabaseId": {
-                          "type": "string"
-                        },
-                        "kaikiEndpointId": {
-                          "type": "string"
-                        },
-                        "dbName": {
-                          "type": "string"
-                        },
-                        "roleName": {
-                          "type": "string"
-                        },
-                        "pgVersion": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "cuSize": {
-                          "type": "number"
-                        },
-                        "status": {
-                          "enum": [
-                            "CREATING",
-                            "ACTIVE",
-                            "ERROR",
-                            "DELETED",
-                            "DELETING"
-                          ],
-                          "type": "string"
-                        },
-                        "encryptedPassword": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "encryptedConnUri": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "autoscaleEnabled": {
-                          "type": "boolean"
-                        },
-                        "autoscaleMinCu": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "autoscaleMaxCu": {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "kaikiSyncNeeded": {
-                          "type": "boolean"
-                        },
-                        "kaikiSyncAttemptAt": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "kaikiSyncError": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "createdAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "updatedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "suspendTimeoutSeconds": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "password": {
-                          "type": "string"
-                        },
-                        "pendingCuSize": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "productId",
-                        "workspaceId",
-                        "kaikiDatabaseId",
-                        "kaikiEndpointId",
-                        "dbName",
-                        "roleName",
-                        "pgVersion",
-                        "cuSize",
-                        "status",
-                        "encryptedPassword",
-                        "encryptedConnUri",
-                        "autoscaleEnabled",
-                        "autoscaleMinCu",
-                        "autoscaleMaxCu",
-                        "kaikiSyncNeeded",
-                        "kaikiSyncAttemptAt",
-                        "kaikiSyncError",
-                        "createdAt",
-                        "updatedAt",
-                        "suspendTimeoutSeconds",
-                        "password"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        },
-                        "password": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result",
-                        "password"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -30048,7 +28755,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -30077,6 +28788,95 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    },
+                    "password": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result",
+                    "password"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -30286,6 +29086,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "managed_users": {
+                      "type": "boolean"
+                    },
                     "pendingReason": {
                       "type": "string"
                     },
@@ -30393,30 +29196,6 @@
                         }
                       ]
                     },
-                    "kaikiSyncNeeded": {
-                      "type": "boolean"
-                    },
-                    "kaikiSyncAttemptAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "kaikiSyncError": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -30496,8 +29275,16 @@
                           "usePooler": {
                             "type": "boolean"
                           },
-                          "autoCreatePreviewBranch": {
-                            "type": "boolean"
+                          "managedUserId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "createdAt": {
                             "type": "string",
@@ -30524,7 +29311,6 @@
                           "projectId",
                           "envVarName",
                           "autoInjectDbUrl",
-                          "autoCreatePreviewBranch",
                           "createdAt",
                           "updatedAt"
                         ]
@@ -30542,13 +29328,13 @@
                     "restoreAvailable": {
                       "type": "boolean"
                     },
+                    "branchComputeAvailable": {
+                      "type": "boolean"
+                    },
                     "branchDeleteAvailable": {
                       "type": "boolean"
                     },
                     "restorePending": {
-                      "type": "boolean"
-                    },
-                    "runtimeDetailsAvailable": {
                       "type": "boolean"
                     },
                     "powerAvailable": {
@@ -30620,625 +29406,20 @@
                       "type": "boolean"
                     },
                     "capacity": {
+                      "type": "null"
+                    },
+                    "computeMaxCu": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "properties": {
-                            "configured_cu": {
-                              "type": "number"
-                            },
-                            "current_instance": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "applied_memory_bytes": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "applied_millicpu": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "created_at": {
-                                      "type": "string",
-                                      "format": "date-time"
-                                    },
-                                    "desired_memory_bytes": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "desired_millicpu": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "generation": {
-                                      "type": "integer",
-                                      "minimum": -2147483648,
-                                      "maximum": 2147483647
-                                    },
-                                    "id": {
-                                      "type": "string"
-                                    },
-                                    "last_observed_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "placement_class": {
-                                      "type": "string"
-                                    },
-                                    "ready_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "requested_memory_bytes": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "requested_millicpu": {
-                                      "anyOf": [
-                                        {
-                                          "type": "integer",
-                                          "minimum": -9007199254740991,
-                                          "maximum": 9007199254740991
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "scheduled_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "status": {
-                                      "enum": [
-                                        "pending",
-                                        "scheduling",
-                                        "configuring",
-                                        "running",
-                                        "stopping",
-                                        "stopped",
-                                        "failed"
-                                      ],
-                                      "type": "string"
-                                    },
-                                    "stopped_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "termination_reason": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "updated_at": {
-                                      "type": "string",
-                                      "format": "date-time"
-                                    }
-                                  },
-                                  "required": [
-                                    "created_at",
-                                    "generation",
-                                    "id",
-                                    "placement_class",
-                                    "status",
-                                    "updated_at"
-                                  ]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "database_id": {
-                              "type": "string"
-                            },
-                            "desired_cu": {
-                              "anyOf": [
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "desired_state": {
-                              "enum": [
-                                "running",
-                                "stopped",
-                                "deleted"
-                              ],
-                              "type": "string"
-                            },
-                            "endpoint_id": {
-                              "type": "string"
-                            },
-                            "observed_state": {
-                              "enum": [
-                                "pending",
-                                "scheduling",
-                                "configuring",
-                                "running",
-                                "stopping",
-                                "stopped",
-                                "failed",
-                                "deleted"
-                              ],
-                              "type": "string"
-                            },
-                            "policy": {
-                              "type": "object",
-                              "properties": {
-                                "applied_defaults_resource_version": {
-                                  "anyOf": [
-                                    {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "current_defaults_resource_version": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "default_connection_mode": {
-                                  "type": "string"
-                                },
-                                "defaults_outdated": {
-                                  "type": "boolean"
-                                },
-                                "downscale_policy": {
-                                  "enum": [
-                                    "graceful",
-                                    "balanced",
-                                    "strict_savings"
-                                  ],
-                                  "type": "string"
-                                },
-                                "guaranteed_cu": {
-                                  "anyOf": [
-                                    {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "id": {
-                                  "type": "string"
-                                },
-                                "inheritance_state": {
-                                  "enum": [
-                                    "database_defaults",
-                                    "explicit_override"
-                                  ],
-                                  "type": "string"
-                                },
-                                "max_cu": {
-                                  "type": "number"
-                                },
-                                "min_cu": {
-                                  "type": "number"
-                                },
-                                "placement_class": {
-                                  "type": "string"
-                                },
-                                "reservation_mode": {
-                                  "enum": [
-                                    "best_effort",
-                                    "guaranteed"
-                                  ],
-                                  "type": "string"
-                                },
-                                "resource_version": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "suspend_timeout_seconds": {
-                                  "anyOf": [
-                                    {
-                                      "type": "integer",
-                                      "minimum": -2147483648,
-                                      "maximum": 2147483647
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "updated_at": {
-                                  "type": "string",
-                                  "format": "date-time"
-                                }
-                              },
-                              "required": [
-                                "current_defaults_resource_version",
-                                "default_connection_mode",
-                                "defaults_outdated",
-                                "downscale_policy",
-                                "id",
-                                "inheritance_state",
-                                "max_cu",
-                                "min_cu",
-                                "placement_class",
-                                "reservation_mode",
-                                "resource_version",
-                                "updated_at"
-                              ]
-                            },
-                            "recent_attempts": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "properties": {
-                                  "admitted_at": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "applied_cu": {
-                                    "anyOf": [
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "apply_started_at": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "attempt_count": {
-                                    "type": "integer",
-                                    "minimum": -2147483648,
-                                    "maximum": 2147483647
-                                  },
-                                  "attempt_type": {
-                                    "enum": [
-                                      "start",
-                                      "upscale",
-                                      "downscale",
-                                      "prewarm",
-                                      "reservation"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "completed_at": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "created_at": {
-                                    "type": "string",
-                                    "format": "date-time"
-                                  },
-                                  "endpoint_instance_id": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "from_cu": {
-                                    "anyOf": [
-                                      {
-                                        "type": "number"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "id": {
-                                    "type": "string",
-                                    "format": "uuid"
-                                  },
-                                  "operation_id": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "uuid"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "placement_class": {
-                                    "type": "string"
-                                  },
-                                  "provider_details": {},
-                                  "reason_code": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "requested_cu": {
-                                    "type": "number"
-                                  },
-                                  "requested_memory_bytes": {
-                                    "type": "integer",
-                                    "minimum": -9007199254740991,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "requested_millicpu": {
-                                    "type": "integer",
-                                    "minimum": -9007199254740991,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "status": {
-                                    "enum": [
-                                      "requested",
-                                      "waiting_capacity",
-                                      "admitted",
-                                      "applying",
-                                      "applied",
-                                      "rejected",
-                                      "expired",
-                                      "cancelled",
-                                      "deferred",
-                                      "failed"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "updated_at": {
-                                    "type": "string",
-                                    "format": "date-time"
-                                  },
-                                  "wait_started_at": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string",
-                                        "format": "date-time"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "attempt_count",
-                                  "attempt_type",
-                                  "created_at",
-                                  "id",
-                                  "placement_class",
-                                  "provider_details",
-                                  "requested_cu",
-                                  "requested_memory_bytes",
-                                  "requested_millicpu",
-                                  "status",
-                                  "updated_at"
-                                ]
-                              }
-                            },
-                            "reservation": {
-                              "anyOf": [
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "consumed_memory_bytes": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    "consumed_millicpu": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    "expires_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "guaranteed_cu": {
-                                      "type": "number"
-                                    },
-                                    "guaranteed_memory_bytes": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    "guaranteed_millicpu": {
-                                      "type": "integer",
-                                      "minimum": -9007199254740991,
-                                      "maximum": 9007199254740991
-                                    },
-                                    "id": {
-                                      "type": "string",
-                                      "format": "uuid"
-                                    },
-                                    "placement_class": {
-                                      "type": "string"
-                                    },
-                                    "released_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "date-time"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "starts_at": {
-                                      "type": "string",
-                                      "format": "date-time"
-                                    },
-                                    "status": {
-                                      "enum": [
-                                        "pending",
-                                        "active",
-                                        "releasing",
-                                        "released",
-                                        "failed"
-                                      ],
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "consumed_memory_bytes",
-                                    "consumed_millicpu",
-                                    "guaranteed_cu",
-                                    "guaranteed_memory_bytes",
-                                    "guaranteed_millicpu",
-                                    "id",
-                                    "placement_class",
-                                    "starts_at",
-                                    "status"
-                                  ]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "resource_version": {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            }
-                          },
-                          "required": [
-                            "configured_cu",
-                            "database_id",
-                            "desired_state",
-                            "endpoint_id",
-                            "observed_state",
-                            "policy",
-                            "recent_attempts",
-                            "resource_version"
-                          ]
+                          "type": "number",
+                          "minimum": 0.25,
+                          "maximum": 8,
+                          "multipleOf": 0.25
                         },
                         {
                           "type": "null"
                         }
                       ]
-                    },
-                    "computeMaxCu": {
-                      "type": "number",
-                      "minimum": 0.25,
-                      "maximum": 8,
-                      "multipleOf": 0.25
                     },
                     "autoscaleLimitCu": {
                       "type": "number",
@@ -31347,11 +29528,18 @@
                       ]
                     },
                     "plan": {
-                      "enum": [
-                        "HOBBY",
-                        "PRO"
-                      ],
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "HOBBY",
+                            "PRO"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "supportedPgVersions": {
                       "type": "array",
@@ -31490,9 +29678,6 @@
                     "autoscaleEnabled",
                     "autoscaleMinCu",
                     "autoscaleMaxCu",
-                    "kaikiSyncNeeded",
-                    "kaikiSyncAttemptAt",
-                    "kaikiSyncError",
                     "createdAt",
                     "updatedAt",
                     "projectAttachments",
@@ -31695,6 +29880,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedPolicyVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "resetPassword": {
                     "type": "boolean"
                   },
@@ -31756,7 +29946,11 @@
                             "branch.delete",
                             "endpoint.start",
                             "endpoint.stop",
-                            "endpoint.resize"
+                            "endpoint.resize",
+                            "user.create",
+                            "user.update",
+                            "user.rotate",
+                            "user.delete"
                           ],
                           "type": "string"
                         },
@@ -31785,6 +29979,10 @@
                             },
                             "resolvedLsn": {
                               "type": "string"
+                            },
+                            "userId": {
+                              "type": "string",
+                              "format": "uuid"
                             }
                           },
                           "required": [
@@ -31897,30 +30095,6 @@
                         }
                       ]
                     },
-                    "kaikiSyncNeeded": {
-                      "type": "boolean"
-                    },
-                    "kaikiSyncAttemptAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "kaikiSyncError": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -31964,9 +30138,6 @@
                     "autoscaleEnabled",
                     "autoscaleMinCu",
                     "autoscaleMaxCu",
-                    "kaikiSyncNeeded",
-                    "kaikiSyncAttemptAt",
-                    "kaikiSyncError",
                     "createdAt",
                     "updatedAt",
                     "suspendTimeoutSeconds"
@@ -31999,7 +30170,11 @@
                             "branch.delete",
                             "endpoint.start",
                             "endpoint.stop",
-                            "endpoint.resize"
+                            "endpoint.resize",
+                            "user.create",
+                            "user.update",
+                            "user.rotate",
+                            "user.delete"
                           ],
                           "type": "string"
                         },
@@ -32028,6 +30203,10 @@
                             },
                             "resolvedLsn": {
                               "type": "string"
+                            },
+                            "userId": {
+                              "type": "string",
+                              "format": "uuid"
                             }
                           },
                           "required": [
@@ -32140,30 +30319,6 @@
                         }
                       ]
                     },
-                    "kaikiSyncNeeded": {
-                      "type": "boolean"
-                    },
-                    "kaikiSyncAttemptAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "kaikiSyncError": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -32207,9 +30362,6 @@
                     "autoscaleEnabled",
                     "autoscaleMinCu",
                     "autoscaleMaxCu",
-                    "kaikiSyncNeeded",
-                    "kaikiSyncAttemptAt",
-                    "kaikiSyncError",
                     "createdAt",
                     "updatedAt",
                     "suspendTimeoutSeconds"
@@ -32367,7 +30519,7 @@
           "Managed Databases"
         ],
         "summary": "Delete managed database",
-        "description": "V2 returns a durable accepted operation. V1 waits for the provider terminal result.",
+        "description": "Returns a durable accepted operation.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -32396,95 +30548,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "const": "deleted",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -32500,7 +30563,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -32529,6 +30596,91 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -32732,144 +30884,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operation_id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operation_type": {
-                          "type": "string"
-                        },
-                        "resource": {
-                          "type": "object",
-                          "properties": {
-                            "resource_generation": {
-                              "anyOf": [
-                                {
-                                  "type": "integer",
-                                  "minimum": -2147483648,
-                                  "maximum": 2147483647
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "resource_id": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "resource_type": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "resource_type"
-                          ]
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operation_id",
-                        "operation_type",
-                        "resource",
-                        "status"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -32885,7 +30899,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -32914,6 +30932,91 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -33117,144 +31220,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operation_id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operation_type": {
-                          "type": "string"
-                        },
-                        "resource": {
-                          "type": "object",
-                          "properties": {
-                            "resource_generation": {
-                              "anyOf": [
-                                {
-                                  "type": "integer",
-                                  "minimum": -2147483648,
-                                  "maximum": 2147483647
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "resource_id": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "resource_type": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "resource_type"
-                          ]
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operation_id",
-                        "operation_type",
-                        "resource",
-                        "status"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -33270,7 +31235,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -33299,6 +31268,91 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -33473,7 +31527,7 @@
           "Managed Databases"
         ],
         "summary": "Get database connection details",
-        "description": "Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.",
+        "description": "Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -33490,6 +31544,15 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -33625,7 +31688,6 @@
                     "default_connection_mode",
                     "endpoint_id",
                     "role_name",
-                    "password",
                     "connection_uri"
                   ],
                   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -34034,333 +32096,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "ancestor_lsn": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "causation_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "correlation_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "database_id": {
-                          "type": "string"
-                        },
-                        "deleted_at": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "deletion_reason": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "deployment_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "desired_state": {
-                          "enum": [
-                            "active",
-                            "deleted"
-                          ],
-                          "type": "string"
-                        },
-                        "endpoint_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "expires_at": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "external_generation": {
-                          "type": "integer",
-                          "minimum": -2147483648,
-                          "maximum": 2147483647
-                        },
-                        "external_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "fork_kind": {
-                          "enum": [
-                            "branch",
-                            "pitr_restore"
-                          ],
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "integration_annotations": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "type": "string"
-                          }
-                        },
-                        "labels": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "type": "string"
-                          }
-                        },
-                        "last_error_code": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "last_error_retryable": {
-                          "anyOf": [
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "lifecycle_phase": {
-                          "type": "string"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "operation_id": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "parent_branch_id": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "protected": {
-                          "type": "boolean"
-                        },
-                        "request_hash": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "resource_version": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "status": {
-                          "enum": [
-                            "creating",
-                            "active",
-                            "failed",
-                            "deleting",
-                            "deleted"
-                          ],
-                          "type": "string"
-                        },
-                        "tombstone_retained_until": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "updated_at": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      },
-                      "required": [
-                        "created_at",
-                        "database_id",
-                        "desired_state",
-                        "external_generation",
-                        "fork_kind",
-                        "id",
-                        "integration_annotations",
-                        "labels",
-                        "lifecycle_phase",
-                        "name",
-                        "protected",
-                        "resource_version",
-                        "status",
-                        "updated_at"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -34376,7 +32111,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -34405,6 +32144,91 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -35056,95 +32880,6 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "const": "deleted",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status"
-                      ]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "operationId": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "operationType": {
-                          "enum": [
-                            "database.create",
-                            "database.delete",
-                            "branch.create",
-                            "branch.restore",
-                            "branch.delete",
-                            "endpoint.start",
-                            "endpoint.stop",
-                            "endpoint.resize"
-                          ],
-                          "type": "string"
-                        },
-                        "status": {
-                          "enum": [
-                            "pending",
-                            "running",
-                            "succeeded",
-                            "failed",
-                            "cancelled"
-                          ],
-                          "type": "string"
-                        },
-                        "result": {
-                          "type": "object",
-                          "properties": {
-                            "databaseId": {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            "branchId": {
-                              "type": "string"
-                            },
-                            "endpointId": {
-                              "type": "string"
-                            },
-                            "resolvedLsn": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "databaseId"
-                          ]
-                        },
-                        "errorCode": {
-                          "type": "string"
-                        },
-                        "pendingReason": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "operationId",
-                        "operationType",
-                        "status",
-                        "result"
-                      ]
-                    }
-                  ],
-                  "$schema": "https://json-schema.org/draft/2020-12/schema"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Response for status 202",
-            "content": {
-              "application/json": {
-                "schema": {
                   "type": "object",
                   "properties": {
                     "operationId": {
@@ -35160,7 +32895,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -35189,6 +32928,91 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "databaseId"
+                      ]
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "pendingReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "operationType",
+                    "status",
+                    "result"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "operationType": {
+                      "enum": [
+                        "database.create",
+                        "database.delete",
+                        "branch.create",
+                        "branch.restore",
+                        "branch.delete",
+                        "endpoint.start",
+                        "endpoint.stop",
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "databaseId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "branchId": {
+                          "type": "string"
+                        },
+                        "endpointId": {
+                          "type": "string"
+                        },
+                        "resolvedLsn": {
+                          "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -35363,7 +33187,7 @@
           "Managed Database Branches"
         ],
         "summary": "Get branch connection details",
-        "description": "Returns branch connection strings. Use mode=direct to select a direct connection URI.",
+        "description": "Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.",
         "security": [
           {
             "sessionCookieAuth": []
@@ -35392,6 +33216,15 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -35524,7 +33357,6 @@
                     "default_connection_mode",
                     "endpoint_id",
                     "role_name",
-                    "password",
                     "connection_uri"
                   ],
                   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -35747,14 +33579,22 @@
                   "autoInjectDbUrl": {
                     "type": "boolean"
                   },
-                  "autoCreatePreviewBranch": {
-                    "type": "boolean"
-                  },
                   "isFunctionsDefault": {
                     "type": "boolean"
                   },
                   "usePooler": {
                     "type": "boolean"
+                  },
+                  "managedUserId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -35763,6 +33603,7 @@
                   "ownerProductEnvironmentId",
                   "providerBranchId"
                 ],
+                "additionalProperties": false,
                 "$schema": "https://json-schema.org/draft/2020-12/schema"
               }
             }
@@ -35842,8 +33683,16 @@
                     "usePooler": {
                       "type": "boolean"
                     },
-                    "autoCreatePreviewBranch": {
-                      "type": "boolean"
+                    "managedUserId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "createdAt": {
                       "type": "string",
@@ -35870,7 +33719,6 @@
                     "projectId",
                     "envVarName",
                     "autoInjectDbUrl",
-                    "autoCreatePreviewBranch",
                     "createdAt",
                     "updatedAt"
                   ],
@@ -36082,7 +33930,11 @@
                         "branch.delete",
                         "endpoint.start",
                         "endpoint.stop",
-                        "endpoint.resize"
+                        "endpoint.resize",
+                        "user.create",
+                        "user.update",
+                        "user.rotate",
+                        "user.delete"
                       ],
                       "type": "string"
                     },
@@ -36111,6 +33963,10 @@
                         },
                         "resolvedLsn": {
                           "type": "string"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
                         }
                       },
                       "required": [
@@ -44874,6 +42730,7 @@
                   "increase_usage_budget",
                   "upgrade_plan",
                   "resolve_plan_compliance",
+                  "review_subscription",
                   "review_storage_retention"
                 ],
                 "type": "string"

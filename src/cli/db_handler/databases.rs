@@ -1,5 +1,26 @@
 use super::*;
 
+fn print_capabilities(capabilities: &DatabaseCapabilities) {
+    if let Some(plan) = &capabilities.plan {
+        eprintln!("  Plan: {}", output::terminal_line(plan));
+    }
+    if capabilities.capabilities_unavailable {
+        eprintln!("  Compute sizes are currently unavailable.");
+    } else {
+        let sizes: Vec<_> = capabilities
+            .allowed_cu_sizes
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let sizes = if sizes.is_empty() {
+            "none".into()
+        } else {
+            sizes.join(", ")
+        };
+        eprintln!("  Allowed CU sizes: {sizes}");
+    }
+}
+
 pub(super) async fn cmd_list(
     client: &ApiClient,
     project_id: Option<&str>,
@@ -19,18 +40,12 @@ pub(super) async fn cmd_list(
         return Ok(());
     }
 
+    print_capabilities(&list.capabilities);
     if list.data.is_empty() {
         eprintln!("  No databases found. Create one with: nrz db create");
         return Ok(());
     }
 
-    if let Some(plan) = &list.plan {
-        eprintln!("  Plan: {}", output::terminal_line(plan));
-    }
-    if let Some(sizes) = &list.allowed_cu_sizes {
-        let s: Vec<String> = sizes.iter().map(|v| format!("{v}")).collect();
-        eprintln!("  Allowed CU sizes: {}", s.join(", "));
-    }
     eprintln!();
 
     for db in &list.data {
@@ -78,66 +93,14 @@ pub(super) async fn cmd_create(
         .create_database(body, key)
         .await
         .context("failed to create database")?;
-    let created: CreateResponse = match response {
-        nrz_api::Database200Response2::Object(value) => value.into(),
-        nrz_api::Database200Response2::Object2(value) => {
-            let mut operation = DatabaseOperation::created(value, key);
-            operation.verify_type(OperationType::DatabaseCreate)?;
-            operation.check_outcome()?;
-            if wait {
-                operation.report_pending_create(json);
-                operation = wait_operation(client, operation).await?;
-            }
-            print_operation(&operation, json);
-            return Ok(());
-        }
-    };
-
+    let mut operation = DatabaseOperation::created(response, key);
+    operation.verify_type(OperationType::DatabaseCreate)?;
+    operation.check_outcome()?;
     if wait {
-        output::status(
-            json,
-            "~",
-            "Waiting for database to become active...",
-            output::Phase::Db,
-        );
-        for _ in 0..120 {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let info = wire::database(client, &created.id)
-                .await
-                .context("failed to check database status")?;
-            match info.status {
-                nrz_api::Database200ResponseDatumStatus::Active => {
-                    output::success(json, "Database is active", output::Phase::Db);
-                    if json {
-                        output::json_output(&DbInfoResponse::from(info));
-                    }
-                    return Ok(());
-                }
-                nrz_api::Database200ResponseDatumStatus::Error => {
-                    bail!("database creation failed; check `nrz db info` for details")
-                }
-                _ => continue,
-            }
-        }
-        bail!(
-            "timed out waiting for database to become active (~4 minutes). \
-             Check status with: nrz db info"
-        );
+        operation.report_pending_create(json);
+        operation = wait_operation(client, operation).await?;
     }
-
-    if json {
-        output::json_output(&created);
-    } else {
-        let name = created.db_name.as_deref().unwrap_or("kaikidb");
-        output::success(
-            json,
-            format!("Database created: {} ({})", name, created.id),
-            output::Phase::Db,
-        );
-        if created.status.as_deref() == Some("CREATING") {
-            eprintln!("    Database is being provisioned. Use `nrz db info` to check status.");
-        }
-    }
+    print_operation(&operation, json);
     Ok(())
 }
 
@@ -177,18 +140,8 @@ pub(super) async fn cmd_info(
             .and_then(|id| db.env_var_name_for_project(id))
             .unwrap_or("DATABASE_URL");
         eprintln!("  Auto-inject: {}", output::terminal_line(var));
-        if project_id.and_then(|id| db.auto_create_preview_branch_for_project(id)) == Some(true) {
-            eprintln!("  Preview branches: enabled");
-        }
     }
-    if let Some(plan) = &info.plan {
-        eprintln!("  Plan:       {}", output::terminal_line(plan));
-    }
-    if let Some(sizes) = &info.allowed_cu_sizes {
-        let s: Vec<String> = sizes.iter().map(|v| format!("{v}")).collect();
-        eprintln!("  Allowed CU: {}", s.join(", "));
-    }
-
+    print_capabilities(&info.capabilities);
     Ok(())
 }
 
@@ -220,30 +173,9 @@ pub(super) async fn cmd_delete(
         .delete_database(db_id)
         .await
         .context("failed to delete database")?;
-    match response {
-        nrz_api::Database200Response4::Object(value) => {
-            let operation = DatabaseOperation::from(value);
-            operation.verify_database(db_id)?;
-            operation.verify_type(OperationType::DatabaseDelete)?;
-            operation.check_outcome()?;
-            print_operation(&operation, json);
-            return Ok(());
-        }
-        nrz_api::Database200Response4::Status(value) => anyhow::ensure!(
-            value.status == "deleted",
-            "database deletion was not accepted"
-        ),
-    }
-
-    if json {
-        output::json_output(&serde_json::json!({"deleted": db_id}));
-    } else {
-        output::success(
-            false,
-            format!("Database {db_id} deleted"),
-            output::Phase::Db,
-        );
-    }
+    let operation =
+        DatabaseOperation::for_database(response, db_id, OperationType::DatabaseDelete)?;
+    print_operation(&operation, json);
     Ok(())
 }
 
@@ -253,37 +185,19 @@ pub(super) async fn cmd_start_stop(
     json: bool,
     action: &str,
 ) -> anyhow::Result<()> {
-    let resp = match action {
-        "start" => client.start_database(db_id).await,
-        "stop" => client.stop_database(db_id).await,
+    let (response, kind) = match action {
+        "start" => (
+            client.start_database(db_id).await,
+            OperationType::EndpointStart,
+        ),
+        "stop" => (
+            client.stop_database(db_id).await,
+            OperationType::EndpointStop,
+        ),
         _ => bail!("unsupported database action"),
-    }
-    .with_context(|| format!("failed to {action} database"))?;
-
-    let legacy = match resp {
-        nrz_api::Start200Response::Object(value) => value,
-        nrz_api::Start200Response::Object2(value) => {
-            let operation = DatabaseOperation::from(value);
-            operation.verify_database(db_id)?;
-            operation.verify_type(if action == "start" {
-                OperationType::EndpointStart
-            } else {
-                OperationType::EndpointStop
-            })?;
-            operation.check_outcome()?;
-            print_operation(&operation, json);
-            return Ok(());
-        }
     };
-    if json {
-        output::json_output(&legacy);
-    } else {
-        let status = legacy.status;
-        output::success(
-            false,
-            format!("Database {db_id}: {status}"),
-            output::Phase::Db,
-        );
-    }
+    let response = response.with_context(|| format!("failed to {action} database"))?;
+    let operation = DatabaseOperation::for_database(response, db_id, kind)?;
+    print_operation(&operation, json);
     Ok(())
 }

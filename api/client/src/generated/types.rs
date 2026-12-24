@@ -75,6 +75,10 @@ static REGEX_PROJECT_REQUEST_BODY2_NODE_VERSION: std::sync::LazyLock<regex::Rege
     std::sync::LazyLock::new(|| regex::Regex::new("^[^\\u0000]*$").expect("invalid regex"));
 static REGEX_PROJECT_REQUEST_BODY_BRANCH: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[a-zA-Z0-9_\\-/.]+$").expect("invalid regex"));
+static REGEX_PROJECT_REQUEST_BODY_REGION_ID: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[A-Za-z0-9_-]{1,128}$").expect("invalid regex")
+    });
 static REGEX_PUT_V1PROJECTS_BY_ID_SERVICES_BY_SERVICE_ID_ENVIRONMENTS_BY_ENVIRONMENT_ID_ENDPOINTS_BY_LAYER_NAME_EXPORT_REQUEST_PATH_LAYER_NAME: std::sync::LazyLock<
     regex::Regex,
 > = std::sync::LazyLock::new(|| {
@@ -115,10 +119,6 @@ static REGEX_STATUS200RESPONSE_RUNTIME_ARTIFACT_GRAPH_RUNTIME_LAYER_RUNTIME_CONF
 static REGEX_STEP_KIND_OBJECT_R_USE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$").expect("invalid regex")
-    });
-static REGEX_STORE_REQUEST_BODY_REGION: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| {
-        regex::Regex::new("^[A-Za-z0-9_-]{1,128}$").expect("invalid regex")
     });
 static REGEX_TOKEN_REQUEST_BODY_DEVICE_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[A-Za-z0-9]{40}$").expect("invalid regex"));
@@ -5681,6 +5681,9 @@ pub enum GetV1projectsResponse {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct ProjectRequestBody {
+    #[serde(rename = "regionId")]
+    #[validate(regex(path = "REGEX_PROJECT_REQUEST_BODY_REGION_ID"))]
+    pub region_id: Option<String>,
     #[validate(
         length(min = 1u64, max = 50u64),
         regex(path = "REGEX_GET_V1PROJECTS_REQUEST_QUERY_NAME")
@@ -13501,7 +13504,7 @@ pub struct StoreRequestBody {
     pub name: String,
     #[serde(rename = "mainBranchId")]
     pub main_branch_id: uuid::Uuid,
-    #[validate(regex(path = "REGEX_STORE_REQUEST_BODY_REGION"))]
+    #[validate(regex(path = "REGEX_PROJECT_REQUEST_BODY_REGION_ID"))]
     pub region: String,
     #[serde(rename = "batchWindowMs")]
     #[validate(range(min = 1i64, max = 3_600_000i64))]
@@ -14059,7 +14062,7 @@ pub struct BranchRequestBody {
     pub id: uuid::Uuid,
     #[validate(length(min = 1u64, max = 128u64))]
     pub name: String,
-    #[validate(regex(path = "REGEX_STORE_REQUEST_BODY_REGION"))]
+    #[validate(regex(path = "REGEX_PROJECT_REQUEST_BODY_REGION_ID"))]
     pub region: String,
     #[serde(rename = "batchWindowMs")]
     #[validate(range(min = 1i64, max = 3_600_000i64))]
@@ -15478,7 +15481,7 @@ impl core::convert::TryFrom<PostV1kaikiDatabasesRequestHeader> for http::HeaderM
         http::HeaderMap::try_from(&headers)
     }
 }
-/// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request, including after switching to V2. A changed request with that key returns a conflict. The key is required for V2 and optional for V1.
+/// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PostV1kaikiDatabasesRequest {
     #[validate(nested)]
@@ -15499,10 +15502,9 @@ impl PostV1kaikiDatabasesRequest {
             return Ok(PostV1kaikiDatabasesResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2Object2,
-            >::json_with_diagnostics(req)
-                .await?;
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response2>::json_with_diagnostics(req)
+                    .await?;
             return Ok(PostV1kaikiDatabasesResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
@@ -15585,7 +15587,7 @@ pub enum PostV1kaikiDatabasesResponse {
     ///200: Response for status 200
     Ok(Database200Response2),
     ///202: Response for status 202
-    Accepted(Database200Response2Object2),
+    Accepted(Database200Response2),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -15752,7 +15754,7 @@ pub enum GetV1kaikiDatabasesByIdResponse {
 pub struct DeleteV1kaikiDatabasesByIdRequestPath {
     pub id: uuid::Uuid,
 }
-/// V2 returns a durable accepted operation. V1 waits for the provider terminal result.
+/// Returns a durable accepted operation.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct DeleteV1kaikiDatabasesByIdRequest {
     pub path: DeleteV1kaikiDatabasesByIdRequestPath,
@@ -15770,10 +15772,9 @@ impl DeleteV1kaikiDatabasesByIdRequest {
             return Ok(DeleteV1kaikiDatabasesByIdResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
             return Ok(DeleteV1kaikiDatabasesByIdResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
@@ -15860,7 +15861,7 @@ pub enum DeleteV1kaikiDatabasesByIdResponse {
     ///200: Response for status 200
     Ok(Database200Response4),
     ///202: Response for status 202
-    Accepted(Database200Response2ObjectOperation),
+    Accepted(Database200Response4),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -15893,8 +15894,13 @@ pub enum DeleteV1kaikiDatabasesByIdResponse {
     Unknown,
 }
 #[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
 pub struct DatabaseRequestBody2 {
+    #[serde(rename = "expectedPolicyVersion")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub expected_policy_version: Option<i64>,
     #[serde(rename = "resetPassword")]
     pub reset_password: Option<bool>,
     #[serde(rename = "cuSize")]
@@ -15918,6 +15924,7 @@ pub struct PatchV1kaikiDatabasesByIdRequestPath {
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PatchV1kaikiDatabasesByIdRequest {
     pub path: PatchV1kaikiDatabasesByIdRequestPath,
+    #[validate(nested)]
     pub body: DatabaseRequestBody2,
 }
 impl PatchV1kaikiDatabasesByIdRequest {
@@ -16063,99 +16070,96 @@ impl PostV1kaikiDatabasesByIdStartRequest {
     /// Parse the HTTP response into the response enum.
     pub async fn parse_response(
         req: reqwest::Response,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdStopResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<Start200Response>::json_with_diagnostics(req)
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
                     .await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Ok(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Accepted(data));
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::BadRequest(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::BadRequest(data));
         }
         if status == http::StatusCode::UNAUTHORIZED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Unauthorized(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Unauthorized(data));
         }
         if status == http::StatusCode::PAYMENT_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::PaymentRequired(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::PaymentRequired(data));
         }
         if status == http::StatusCode::FORBIDDEN {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Forbidden(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Forbidden(data));
         }
         if status == http::StatusCode::NOT_FOUND {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::NotFound(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::NotFound(data));
         }
         if status == http::StatusCode::REQUEST_TIMEOUT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::RequestTimeout(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::RequestTimeout(data));
         }
         if status == http::StatusCode::CONFLICT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Conflict(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Conflict(data));
         }
         if status == http::StatusCode::GONE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Gone(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Gone(data));
         }
         if status == http::StatusCode::PAYLOAD_TOO_LARGE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::ContentTooLarge(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ContentTooLarge(data));
         }
         if status == http::StatusCode::UNPROCESSABLE_ENTITY {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::UnprocessableEntity(
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UnprocessableEntity(
                 data,
             ));
         }
         if status == http::StatusCode::UPGRADE_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::UpgradeRequired(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UpgradeRequired(data));
         }
         if status == http::StatusCode::TOO_MANY_REQUESTS {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::TooManyRequests(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::TooManyRequests(data));
         }
         if status == http::StatusCode::INTERNAL_SERVER_ERROR {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::InternalServerError(
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::InternalServerError(
                 data,
             ));
         }
         if status == http::StatusCode::SERVICE_UNAVAILABLE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::ServiceUnavailable(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ServiceUnavailable(data));
         }
         let _ = req.bytes().await?;
-        return Ok(PostV1kaikiDatabasesByIdStopResponse::Unknown);
+        return Ok(DeleteV1kaikiDatabasesByIdResponse::Unknown);
     }
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
@@ -16171,138 +16175,97 @@ impl PostV1kaikiDatabasesByIdStopRequest {
     /// Parse the HTTP response into the response enum.
     pub async fn parse_response(
         req: reqwest::Response,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdStopResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<Start200Response>::json_with_diagnostics(req)
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
                     .await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Ok(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Accepted(data));
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::BadRequest(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::BadRequest(data));
         }
         if status == http::StatusCode::UNAUTHORIZED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Unauthorized(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Unauthorized(data));
         }
         if status == http::StatusCode::PAYMENT_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::PaymentRequired(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::PaymentRequired(data));
         }
         if status == http::StatusCode::FORBIDDEN {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Forbidden(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Forbidden(data));
         }
         if status == http::StatusCode::NOT_FOUND {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::NotFound(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::NotFound(data));
         }
         if status == http::StatusCode::REQUEST_TIMEOUT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::RequestTimeout(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::RequestTimeout(data));
         }
         if status == http::StatusCode::CONFLICT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Conflict(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Conflict(data));
         }
         if status == http::StatusCode::GONE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::Gone(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Gone(data));
         }
         if status == http::StatusCode::PAYLOAD_TOO_LARGE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::ContentTooLarge(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ContentTooLarge(data));
         }
         if status == http::StatusCode::UNPROCESSABLE_ENTITY {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::UnprocessableEntity(
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UnprocessableEntity(
                 data,
             ));
         }
         if status == http::StatusCode::UPGRADE_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::UpgradeRequired(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UpgradeRequired(data));
         }
         if status == http::StatusCode::TOO_MANY_REQUESTS {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::TooManyRequests(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::TooManyRequests(data));
         }
         if status == http::StatusCode::INTERNAL_SERVER_ERROR {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::InternalServerError(
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::InternalServerError(
                 data,
             ));
         }
         if status == http::StatusCode::SERVICE_UNAVAILABLE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdStopResponse::ServiceUnavailable(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ServiceUnavailable(data));
         }
         let _ = req.bytes().await?;
-        return Ok(PostV1kaikiDatabasesByIdStopResponse::Unknown);
+        return Ok(DeleteV1kaikiDatabasesByIdResponse::Unknown);
     }
-}
-/// Response types for postV1KaikiDatabasesByIdStop
-#[derive(Debug, Clone)]
-pub enum PostV1kaikiDatabasesByIdStopResponse {
-    ///200: Response for status 200
-    Ok(Start200Response),
-    ///202: Response for status 202
-    Accepted(Database200Response2ObjectOperation),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdConnectionRequestPath {
@@ -16311,10 +16274,11 @@ pub struct GetV1kaikiDatabasesByIdConnectionRequestPath {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdConnectionRequestQuery {
+    pub user_id: Option<uuid::Uuid>,
     #[default(Some("direct".to_string()))]
     pub mode: Option<String>,
 }
-/// Returns connection strings and the decrypted password for the main branch. Use mode=direct to select a direct connection URI.
+/// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdConnectionRequest {
     pub path: GetV1kaikiDatabasesByIdConnectionRequestPath,
@@ -16658,142 +16622,97 @@ impl PostV1kaikiDatabasesByIdBranchesRequest {
     /// Parse the HTTP response into the response enum.
     pub async fn parse_response(
         req: reqwest::Response,
-    ) -> anyhow::Result<PostV1kaikiDatabasesByIdBranchesResponse> {
+    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<Branch200Response3>::json_with_diagnostics(req)
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
                     .await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Ok(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Accepted(data));
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::BadRequest(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::BadRequest(data));
         }
         if status == http::StatusCode::UNAUTHORIZED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Unauthorized(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Unauthorized(data));
         }
         if status == http::StatusCode::PAYMENT_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::PaymentRequired(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::PaymentRequired(data));
         }
         if status == http::StatusCode::FORBIDDEN {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Forbidden(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Forbidden(data));
         }
         if status == http::StatusCode::NOT_FOUND {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::NotFound(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::NotFound(data));
         }
         if status == http::StatusCode::REQUEST_TIMEOUT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::RequestTimeout(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::RequestTimeout(data));
         }
         if status == http::StatusCode::CONFLICT {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Conflict(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Conflict(data));
         }
         if status == http::StatusCode::GONE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Gone(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::Gone(data));
         }
         if status == http::StatusCode::PAYLOAD_TOO_LARGE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::ContentTooLarge(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ContentTooLarge(data));
         }
         if status == http::StatusCode::UNPROCESSABLE_ENTITY {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::UnprocessableEntity(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UnprocessableEntity(
+                data,
+            ));
         }
         if status == http::StatusCode::UPGRADE_REQUIRED {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::UpgradeRequired(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::UpgradeRequired(data));
         }
         if status == http::StatusCode::TOO_MANY_REQUESTS {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::TooManyRequests(
-                data,
-            ));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::TooManyRequests(data));
         }
         if status == http::StatusCode::INTERNAL_SERVER_ERROR {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::InternalServerError(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::InternalServerError(
+                data,
+            ));
         }
         if status == http::StatusCode::SERVICE_UNAVAILABLE {
             let data =
                 oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
-            return Ok(PostV1kaikiDatabasesByIdBranchesResponse::ServiceUnavailable(data));
+            return Ok(DeleteV1kaikiDatabasesByIdResponse::ServiceUnavailable(data));
         }
         let _ = req.bytes().await?;
-        return Ok(PostV1kaikiDatabasesByIdBranchesResponse::Unknown);
+        return Ok(DeleteV1kaikiDatabasesByIdResponse::Unknown);
     }
-}
-/// Response types for postV1KaikiDatabasesByIdBranches
-#[derive(Debug, Clone)]
-pub enum PostV1kaikiDatabasesByIdBranchesResponse {
-    ///200: Response for status 200
-    Ok(Branch200Response3),
-    ///202: Response for status 202
-    Accepted(Database200Response2ObjectOperation),
-    ///400: Response for status 400
-    BadRequest(ApiError400),
-    ///401: Response for status 401
-    Unauthorized(ApiError401),
-    ///402: Response for status 402
-    PaymentRequired(ApiError402),
-    ///403: Response for status 403
-    Forbidden(ApiError403),
-    ///404: Response for status 404
-    NotFound(ApiError404),
-    ///408: Response for status 408
-    RequestTimeout(ApiError408),
-    ///409: Response for status 409
-    Conflict(ApiError409),
-    ///410: Response for status 410
-    Gone(ApiError410),
-    ///413: Response for status 413
-    ContentTooLarge(ApiError413),
-    ///422: Response for status 422
-    UnprocessableEntity(ApiError422),
-    ///426: Response for status 426
-    UpgradeRequired(ApiError426),
-    ///429: Response for status 429
-    TooManyRequests(ApiError429),
-    ///500: Response for status 500
-    InternalServerError(ApiError500),
-    ///503: Response for status 503
-    ServiceUnavailable(ApiError503),
-    ///default: Unknown response
-    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdRequestPath {
@@ -16815,10 +16734,8 @@ impl GetV1kaikiDatabasesByIdBranchesByBranchIdRequest {
         let status = req.status();
         if status == http::StatusCode::OK {
             let data =
-                oas3_gen_support::Diagnostics::<Branch200Response3Object>::json_with_diagnostics(
-                    req,
-                )
-                .await?;
+                oas3_gen_support::Diagnostics::<Branch200Response3>::json_with_diagnostics(req)
+                    .await?;
             return Ok(GetV1kaikiDatabasesByIdBranchesByBranchIdResponse::Ok(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
@@ -16909,7 +16826,7 @@ impl GetV1kaikiDatabasesByIdBranchesByBranchIdRequest {
 #[derive(Debug, Clone)]
 pub enum GetV1kaikiDatabasesByIdBranchesByBranchIdResponse {
     ///200: Response for status 200
-    Ok(Branch200Response3Object),
+    Ok(Branch200Response3),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -16966,10 +16883,9 @@ impl DeleteV1kaikiDatabasesByIdBranchesByBranchIdRequest {
             return Ok(DeleteV1kaikiDatabasesByIdResponse::Ok(data));
         }
         if status == http::StatusCode::ACCEPTED {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
             return Ok(DeleteV1kaikiDatabasesByIdResponse::Accepted(data));
         }
         if status == http::StatusCode::BAD_REQUEST {
@@ -17059,10 +16975,11 @@ pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath {
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery {
+    pub user_id: Option<uuid::Uuid>,
     #[default(Some("direct".to_string()))]
     pub mode: Option<String>,
 }
-/// Returns branch connection strings. Use mode=direct to select a direct connection URI.
+/// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
     #[validate(nested)]
@@ -17171,6 +17088,7 @@ impl GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
+#[serde(deny_unknown_fields)]
 pub struct AttachmentRequestBody2 {
     #[serde(rename = "serviceId")]
     pub service_id: uuid::Uuid,
@@ -17189,16 +17107,16 @@ pub struct AttachmentRequestBody2 {
     pub env_var_name: Option<String>,
     #[serde(rename = "autoInjectDbUrl")]
     pub auto_inject_db_url: Option<bool>,
-    #[serde(rename = "autoCreatePreviewBranch")]
-    pub auto_create_preview_branch: Option<bool>,
     #[serde(rename = "isFunctionsDefault")]
     pub is_functions_default: Option<bool>,
     #[serde(rename = "usePooler")]
     pub use_pooler: Option<bool>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "managedUserId"
+    )]
+    pub managed_user_id: Option<Option<uuid::Uuid>>,
 }
 #[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
 pub struct PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequestPath {
@@ -17370,10 +17288,9 @@ impl GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
     ) -> anyhow::Result<GetV1kaikiDatabasesByIdOperationsByOperationIdResponse> {
         let status = req.status();
         if status == http::StatusCode::OK {
-            let data = oas3_gen_support::Diagnostics::<
-                Database200Response2ObjectOperation,
-            >::json_with_diagnostics(req)
-                .await?;
+            let data =
+                oas3_gen_support::Diagnostics::<Database200Response4>::json_with_diagnostics(req)
+                    .await?;
             return Ok(GetV1kaikiDatabasesByIdOperationsByOperationIdResponse::Ok(
                 data,
             ));
@@ -17472,7 +17389,7 @@ impl GetV1kaikiDatabasesByIdOperationsByOperationIdRequest {
 #[derive(Debug, Clone)]
 pub enum GetV1kaikiDatabasesByIdOperationsByOperationIdResponse {
     ///200: Response for status 200
-    Ok(Database200Response2ObjectOperation),
+    Ok(Database200Response4),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -20602,6 +20519,8 @@ pub enum ApiErrorBillingRestrictionDetailsRestrictionAction {
     UpgradePlan,
     #[serde(rename = "resolve_plan_compliance")]
     ResolvePlanCompliance,
+    #[serde(rename = "review_subscription")]
+    ReviewSubscription,
     #[serde(rename = "review_storage_retention")]
     ReviewStorageRetention,
 }
@@ -20614,6 +20533,7 @@ impl core::fmt::Display for ApiErrorBillingRestrictionDetailsRestrictionAction {
             Self::IncreaseUsageBudget => write!(f, "increase_usage_budget"),
             Self::UpgradePlan => write!(f, "upgrade_plan"),
             Self::ResolvePlanCompliance => write!(f, "resolve_plan_compliance"),
+            Self::ReviewSubscription => write!(f, "review_subscription"),
             Self::ReviewStorageRetention => write!(f, "review_storage_retention"),
         }
     }
@@ -25718,24 +25638,12 @@ pub struct Environment200ResponseEnvironment {
     #[serde(rename = "deploymentRetentionDays")]
     #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
     pub deployment_retention_days: i64,
-    #[serde(rename = "effectiveDeploymentRetentionDays")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub effective_deployment_retention_days: i64,
-    #[serde(rename = "maxDeploymentRetentionDays")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub max_deployment_retention_days: i64,
     #[serde(
         deserialize_with = "Option::deserialize",
         rename = "retainedPreviousReleases"
     )]
     #[serialize_always]
     pub retained_previous_releases: Option<i64>,
-    #[serde(rename = "effectiveRetainedPreviousReleases")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub effective_retained_previous_releases: i64,
-    #[serde(rename = "maxRetainedPreviousReleases")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub max_retained_previous_releases: i64,
     #[serde(rename = "blueGreenEnabled")]
     pub blue_green_enabled: bool,
     #[serde(rename = "blueGreenGracePeriodSec")]
@@ -25755,6 +25663,30 @@ pub struct Environment200ResponseEnvironment {
     pub active_deployment_id: Option<uuid::Uuid>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "effectiveDeploymentRetentionDays"
+    )]
+    #[serialize_always]
+    pub effective_deployment_retention_days: Option<i64>,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "maxDeploymentRetentionDays"
+    )]
+    #[serialize_always]
+    pub max_deployment_retention_days: Option<i64>,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "effectiveRetainedPreviousReleases"
+    )]
+    #[serialize_always]
+    pub effective_retained_previous_releases: Option<i64>,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "maxRetainedPreviousReleases"
+    )]
+    #[serialize_always]
+    pub max_retained_previous_releases: Option<i64>,
     #[serde(rename = "customDomains")]
     pub custom_domains: Vec<Environment200ResponseEnvironmentCustomDomain>,
     #[serde(rename = "_count")]
@@ -25915,10 +25847,16 @@ impl Environment200ResponseCapabilitiesCreateCustomEnvironment {
         )
     }
 }
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Environment200ResponseCapabilities {
-    #[serde(rename = "createCustomEnvironment")]
-    pub create_custom_environment: Environment200ResponseCapabilitiesCreateCustomEnvironment,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "createCustomEnvironment"
+    )]
+    #[serialize_always]
+    pub create_custom_environment:
+        Option<Environment200ResponseCapabilitiesCreateCustomEnvironment>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -28210,8 +28148,15 @@ impl core::fmt::Display for Activity200ResponseState {
     }
 }
 #[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
 pub struct Activity200Response {
+    #[serde(rename = "suspensionAt")]
+    pub suspension_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "reminderInMs")]
+    #[validate(range(min = 0i64))]
+    pub reminder_in_ms: Option<i64>,
     pub state: Activity200ResponseState,
     #[serde(deserialize_with = "Option::deserialize", rename = "deleteAt")]
     #[serialize_always]
@@ -28543,8 +28488,9 @@ pub struct ComputeConfig200ResponseConfig {
     #[serde(rename = "computeMode")]
     pub compute_mode: String,
     #[serde(rename = "allowConcurrentInstances")]
-    #[default(false)]
     pub allow_concurrent_instances: bool,
+    #[serde(rename = "concurrencyPolicyApplied")]
+    pub concurrency_policy_applied: bool,
     #[serde(rename = "processCpuLimitMillis")]
     #[validate(
         range(
@@ -28698,7 +28644,7 @@ impl ComputeConfig200Response2 {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct RegionResponseItem {
-    #[validate(regex(path = "REGEX_STORE_REQUEST_BODY_REGION"))]
+    #[validate(regex(path = "REGEX_PROJECT_REQUEST_BODY_REGION_ID"))]
     pub id: String,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
@@ -28784,7 +28730,7 @@ pub struct Store200Response2Branch {
     pub store_id: uuid::Uuid,
     #[validate(length(min = 1u64, max = 128u64))]
     pub name: String,
-    #[validate(regex(path = "REGEX_STORE_REQUEST_BODY_REGION"))]
+    #[validate(regex(path = "REGEX_PROJECT_REQUEST_BODY_REGION_ID"))]
     pub region: String,
     #[serde(rename = "batchWindowMs")]
     #[validate(range(min = 1i64, max = 3_600_000i64))]
@@ -29906,8 +29852,12 @@ pub struct Database200ResponseDatumProjectAttachment {
     pub auto_inject_db_url: bool,
     #[serde(rename = "usePooler")]
     pub use_pooler: Option<bool>,
-    #[serde(rename = "autoCreatePreviewBranch")]
-    pub auto_create_preview_branch: bool,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "managedUserId"
+    )]
+    pub managed_user_id: Option<Option<uuid::Uuid>>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(rename = "updatedAt")]
@@ -30009,583 +29959,6 @@ impl Database200ResponseDatumEndpointObservedState {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityCurrentInstanceStatus {
-    #[serde(rename = "pending")]
-    #[default]
-    Pending,
-    #[serde(rename = "scheduling")]
-    Scheduling,
-    #[serde(rename = "configuring")]
-    Configuring,
-    #[serde(rename = "running")]
-    Running,
-    #[serde(rename = "stopping")]
-    Stopping,
-    #[serde(rename = "stopped")]
-    Stopped,
-    #[serde(rename = "failed")]
-    Failed,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityCurrentInstanceStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Pending => write!(f, "pending"),
-            Self::Scheduling => write!(f, "scheduling"),
-            Self::Configuring => write!(f, "configuring"),
-            Self::Running => write!(f, "running"),
-            Self::Stopping => write!(f, "stopping"),
-            Self::Stopped => write!(f, "stopped"),
-            Self::Failed => write!(f, "failed"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeCapacityCurrentInstance {
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub applied_memory_bytes: Option<Option<i64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub applied_millicpu: Option<Option<i64>>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub desired_memory_bytes: Option<Option<i64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub desired_millicpu: Option<Option<i64>>,
-    #[validate(range(min = -2_147_483_648i64, max = 2_147_483_647i64))]
-    pub generation: i64,
-    pub id: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub last_observed_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    pub placement_class: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub ready_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub requested_memory_bytes: Option<Option<i64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub requested_millicpu: Option<Option<i64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub scheduled_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    pub status: Database200ResponseDatumRuntimeCapacityCurrentInstanceStatus,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub stopped_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub termination_reason: Option<Option<String>>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityDesiredState {
-    #[serde(rename = "running")]
-    #[default]
-    Running,
-    #[serde(rename = "stopped")]
-    Stopped,
-    #[serde(rename = "deleted")]
-    Deleted,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityDesiredState {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Running => write!(f, "running"),
-            Self::Stopped => write!(f, "stopped"),
-            Self::Deleted => write!(f, "deleted"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityPolicyDownscalePolicy {
-    #[serde(rename = "graceful")]
-    #[default]
-    Graceful,
-    #[serde(rename = "balanced")]
-    Balanced,
-    #[serde(rename = "strict_savings")]
-    StrictSavings,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityPolicyDownscalePolicy {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Graceful => write!(f, "graceful"),
-            Self::Balanced => write!(f, "balanced"),
-            Self::StrictSavings => write!(f, "strict_savings"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityPolicyInheritanceState {
-    #[serde(rename = "database_defaults")]
-    #[default]
-    DatabaseDefaults,
-    #[serde(rename = "explicit_override")]
-    ExplicitOverride,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityPolicyInheritanceState {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::DatabaseDefaults => write!(f, "database_defaults"),
-            Self::ExplicitOverride => write!(f, "explicit_override"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityPolicyReservationMode {
-    #[serde(rename = "best_effort")]
-    #[default]
-    BestEffort,
-    #[serde(rename = "guaranteed")]
-    Guaranteed,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityPolicyReservationMode {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::BestEffort => write!(f, "best_effort"),
-            Self::Guaranteed => write!(f, "guaranteed"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeCapacityPolicy {
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub applied_defaults_resource_version: Option<Option<i64>>,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub current_defaults_resource_version: i64,
-    pub default_connection_mode: String,
-    pub defaults_outdated: bool,
-    pub downscale_policy: Database200ResponseDatumRuntimeCapacityPolicyDownscalePolicy,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub guaranteed_cu: Option<Option<f64>>,
-    pub id: String,
-    pub inheritance_state: Database200ResponseDatumRuntimeCapacityPolicyInheritanceState,
-    pub max_cu: f64,
-    pub min_cu: f64,
-    pub placement_class: String,
-    pub reservation_mode: Database200ResponseDatumRuntimeCapacityPolicyReservationMode,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub resource_version: i64,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub suspend_timeout_seconds: Option<Option<i64>>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityRecentAttemptAttemptType {
-    #[serde(rename = "start")]
-    #[default]
-    Start,
-    #[serde(rename = "upscale")]
-    Upscale,
-    #[serde(rename = "downscale")]
-    Downscale,
-    #[serde(rename = "prewarm")]
-    Prewarm,
-    #[serde(rename = "reservation")]
-    Reservation,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityRecentAttemptAttemptType {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Start => write!(f, "start"),
-            Self::Upscale => write!(f, "upscale"),
-            Self::Downscale => write!(f, "downscale"),
-            Self::Prewarm => write!(f, "prewarm"),
-            Self::Reservation => write!(f, "reservation"),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityRecentAttemptStatus {
-    #[serde(rename = "requested")]
-    #[default]
-    Requested,
-    #[serde(rename = "waiting_capacity")]
-    WaitingCapacity,
-    #[serde(rename = "admitted")]
-    Admitted,
-    #[serde(rename = "applying")]
-    Applying,
-    #[serde(rename = "applied")]
-    Applied,
-    #[serde(rename = "rejected")]
-    Rejected,
-    #[serde(rename = "expired")]
-    Expired,
-    #[serde(rename = "cancelled")]
-    Cancelled,
-    #[serde(rename = "deferred")]
-    Deferred,
-    #[serde(rename = "failed")]
-    Failed,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityRecentAttemptStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Requested => write!(f, "requested"),
-            Self::WaitingCapacity => write!(f, "waiting_capacity"),
-            Self::Admitted => write!(f, "admitted"),
-            Self::Applying => write!(f, "applying"),
-            Self::Applied => write!(f, "applied"),
-            Self::Rejected => write!(f, "rejected"),
-            Self::Expired => write!(f, "expired"),
-            Self::Cancelled => write!(f, "cancelled"),
-            Self::Deferred => write!(f, "deferred"),
-            Self::Failed => write!(f, "failed"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeCapacityRecentAttempt {
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub admitted_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub applied_cu: Option<Option<f64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub apply_started_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    #[validate(range(min = -2_147_483_648i64, max = 2_147_483_647i64))]
-    pub attempt_count: i64,
-    pub attempt_type: Database200ResponseDatumRuntimeCapacityRecentAttemptAttemptType,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub completed_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub endpoint_instance_id: Option<Option<String>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub from_cu: Option<Option<f64>>,
-    pub id: uuid::Uuid,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub operation_id: Option<Option<uuid::Uuid>>,
-    pub placement_class: String,
-    pub provider_details: serde_json::Value,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub reason_code: Option<Option<String>>,
-    pub requested_cu: f64,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub requested_memory_bytes: i64,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub requested_millicpu: i64,
-    pub status: Database200ResponseDatumRuntimeCapacityRecentAttemptStatus,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub wait_started_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200ResponseDatumRuntimeCapacityReservationStatus {
-    #[serde(rename = "pending")]
-    #[default]
-    Pending,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "releasing")]
-    Releasing,
-    #[serde(rename = "released")]
-    Released,
-    #[serde(rename = "failed")]
-    Failed,
-}
-impl core::fmt::Display for Database200ResponseDatumRuntimeCapacityReservationStatus {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Pending => write!(f, "pending"),
-            Self::Active => write!(f, "active"),
-            Self::Releasing => write!(f, "releasing"),
-            Self::Released => write!(f, "released"),
-            Self::Failed => write!(f, "failed"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeCapacityReservation {
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub consumed_memory_bytes: i64,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub consumed_millicpu: i64,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub expires_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    pub guaranteed_cu: f64,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub guaranteed_memory_bytes: i64,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub guaranteed_millicpu: i64,
-    pub id: uuid::Uuid,
-    pub placement_class: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub released_at: Option<Option<chrono::DateTime<chrono::Utc>>>,
-    pub starts_at: chrono::DateTime<chrono::Utc>,
-    pub status: Database200ResponseDatumRuntimeCapacityReservationStatus,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeCapacity {
-    pub configured_cu: f64,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    #[validate(nested)]
-    pub current_instance: Option<Option<Database200ResponseDatumRuntimeCapacityCurrentInstance>>,
-    pub database_id: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub desired_cu: Option<Option<f64>>,
-    pub desired_state: Database200ResponseDatumRuntimeCapacityDesiredState,
-    pub endpoint_id: String,
-    pub observed_state: Database200ResponseDatumEndpointObservedStateEnum,
-    #[validate(nested)]
-    pub policy: Database200ResponseDatumRuntimeCapacityPolicy,
-    #[validate(nested)]
-    pub recent_attempts: Vec<Database200ResponseDatumRuntimeCapacityRecentAttempt>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    #[validate(nested)]
-    pub reservation: Option<Option<Database200ResponseDatumRuntimeCapacityReservation>>,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub resource_version: i64,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject {
-    pub database_id: String,
-    pub endpoint_id: String,
-    #[default("database_create".to_string())]
-    pub kind: String,
-    pub main_branch_id: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject2 {
-    pub database_id: String,
-    pub deleted: bool,
-    #[default("database_delete".to_string())]
-    pub kind: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub revoked_credentials: Option<Option<i64>>,
-    pub status: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject3 {
-    #[default("database_update".to_string())]
-    pub kind: String,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub resource_version: i64,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject4 {
-    pub adopted: bool,
-    pub branch_id: String,
-    pub endpoint_id: String,
-    #[default("branch_create".to_string())]
-    pub kind: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject5 {
-    pub adopted: bool,
-    pub branch_id: String,
-    pub endpoint_id: String,
-    #[default("branch_restore".to_string())]
-    pub kind: String,
-    pub resolved_lsn: String,
-    pub source_branch_id: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject6 {
-    pub adopted: bool,
-    pub branch_id: String,
-    pub deleted: bool,
-    #[default("branch_delete".to_string())]
-    pub kind: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject7 {
-    pub endpoint_id: String,
-    #[default("endpoint_start".to_string())]
-    pub kind: String,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub runtime_generation: i64,
-    pub status: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject8 {
-    pub endpoint_id: String,
-    #[default("endpoint_stop".to_string())]
-    pub kind: String,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub runtime_generation: i64,
-    pub status: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject9 {
-    pub applied_cu: f64,
-    pub endpoint_id: String,
-    #[default("endpoint_resize".to_string())]
-    pub kind: String,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub policy_resource_version: i64,
-    pub previous_cu: f64,
-    pub target_cu: f64,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject10 {
-    pub adopted: bool,
-    pub credential_id: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub generation: Option<Option<i64>>,
-    #[default("credential".to_string())]
-    pub kind: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub revoked: Option<Option<bool>>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject11 {
-    #[default("capacity_reservation".to_string())]
-    pub kind: String,
-    pub reservation_id: String,
-    pub status: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject12 {
-    pub access: String,
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub endpoint_count: i64,
-    pub generation: String,
-    #[default("resource_control".to_string())]
-    pub kind: String,
-    pub status: String,
-    pub target_id: String,
-    pub target_type: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject13 {
-    #[default("owner_transition".to_string())]
-    pub kind: String,
-    pub status: String,
-    pub transition_id: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200ResponseDatumRuntimeOperationResultObject14 {
-    pub data: serde_json::Value,
-    #[default("generic".to_string())]
-    pub kind: String,
-    pub operation_type: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum Database200ResponseDatumRuntimeOperationResult {
-    #[default]
-    Object(Database200ResponseDatumRuntimeOperationResultObject),
-    Object2(Database200ResponseDatumRuntimeOperationResultObject2),
-    Object3(Database200ResponseDatumRuntimeOperationResultObject3),
-    Object4(Database200ResponseDatumRuntimeOperationResultObject4),
-    Object5(Database200ResponseDatumRuntimeOperationResultObject5),
-    Object6(Database200ResponseDatumRuntimeOperationResultObject6),
-    Object7(Database200ResponseDatumRuntimeOperationResultObject7),
-    Object8(Database200ResponseDatumRuntimeOperationResultObject8),
-    Object9(Database200ResponseDatumRuntimeOperationResultObject9),
-    Object10(Database200ResponseDatumRuntimeOperationResultObject10),
-    Object11(Database200ResponseDatumRuntimeOperationResultObject11),
-    Object12(Database200ResponseDatumRuntimeOperationResultObject12),
-    Object13(Database200ResponseDatumRuntimeOperationResultObject13),
-    Object14(Database200ResponseDatumRuntimeOperationResultObject14),
-}
-impl Database200ResponseDatumRuntimeOperationResult {
-    pub fn object3(resource_version: i64) -> Self {
-        Self::Object3(Database200ResponseDatumRuntimeOperationResultObject3 {
-            resource_version,
-            ..Default::default()
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum Database200ResponseDatumRuntimeOperationStatus {
     #[serde(rename = "pending")]
     #[default]
@@ -30638,8 +30011,6 @@ pub struct Database200ResponseDatumRuntimeOperation {
     #[serde(default, with = "serde_with::rust::double_option")]
     pub resource_id: Option<Option<String>>,
     pub resource_type: String,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub result: Option<Option<Database200ResponseDatumRuntimeOperationResult>>,
     pub retryable: bool,
     pub source: String,
     #[serde(default, with = "serde_with::rust::double_option")]
@@ -30658,8 +30029,7 @@ pub struct Database200ResponseDatumRuntimeOperation {
 pub struct Database200ResponseDatumRuntime {
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]
-    #[validate(nested)]
-    pub capacity: Option<Database200ResponseDatumRuntimeCapacity>,
+    pub capacity: Option<()>,
     #[serde(
         default,
         with = "serde_with::rust::double_option",
@@ -30715,17 +30085,6 @@ pub struct Database200ResponseDatum {
     #[serde(deserialize_with = "Option::deserialize", rename = "autoscaleMaxCu")]
     #[serialize_always]
     pub autoscale_max_cu: Option<f64>,
-    #[serde(rename = "kaikiSyncNeeded")]
-    pub kaiki_sync_needed: bool,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "kaikiSyncAttemptAt"
-    )]
-    #[serialize_always]
-    pub kaiki_sync_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "kaikiSyncError")]
-    #[serialize_always]
-    pub kaiki_sync_error: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(rename = "updatedAt")]
@@ -30768,10 +30127,9 @@ pub struct Database200ResponseDatum {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Database200Response {
-    /// Validation: Must be a multiple of 0.25
-    #[serde(rename = "computeMaxCu")]
-    #[validate(range(min = 0.25, max = 8.0))]
-    pub compute_max_cu: f64,
+    #[serde(deserialize_with = "Option::deserialize", rename = "computeMaxCu")]
+    #[serialize_always]
+    pub compute_max_cu: Option<f64>,
     /// Validation: Must be a multiple of 0.25
     #[serde(rename = "autoscaleLimitCu")]
     #[validate(range(min = 0.0, max = 8.0))]
@@ -30789,7 +30147,9 @@ pub struct Database200Response {
     #[serde(deserialize_with = "Option::deserialize", rename = "defaultPgVersion")]
     #[serialize_always]
     pub default_pg_version: Option<i64>,
-    pub plan: Deployment200ResponseRequestedBuildTier,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub plan: Option<Deployment200ResponseRequestedBuildTier>,
     #[serde(rename = "supportedPgVersions")]
     pub supported_pg_versions: Vec<i64>,
     #[serde(rename = "capabilitiesUnavailable")]
@@ -30820,7 +30180,7 @@ pub struct Database200Response {
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Database200Response2ObjectOperationOperationType {
+pub enum Database200Response2OperationType {
     #[serde(rename = "database.create")]
     #[default]
     DatabaseCreate,
@@ -30838,8 +30198,16 @@ pub enum Database200Response2ObjectOperationOperationType {
     EndpointStop,
     #[serde(rename = "endpoint.resize")]
     EndpointResize,
+    #[serde(rename = "user.create")]
+    UserCreate,
+    #[serde(rename = "user.update")]
+    UserUpdate,
+    #[serde(rename = "user.rotate")]
+    UserRotate,
+    #[serde(rename = "user.delete")]
+    UserDelete,
 }
-impl core::fmt::Display for Database200Response2ObjectOperationOperationType {
+impl core::fmt::Display for Database200Response2OperationType {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::DatabaseCreate => write!(f, "database.create"),
@@ -30850,12 +30218,16 @@ impl core::fmt::Display for Database200Response2ObjectOperationOperationType {
             Self::EndpointStart => write!(f, "endpoint.start"),
             Self::EndpointStop => write!(f, "endpoint.stop"),
             Self::EndpointResize => write!(f, "endpoint.resize"),
+            Self::UserCreate => write!(f, "user.create"),
+            Self::UserUpdate => write!(f, "user.update"),
+            Self::UserRotate => write!(f, "user.rotate"),
+            Self::UserDelete => write!(f, "user.delete"),
         }
     }
 }
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200Response2ObjectOperationResult {
+pub struct Database200Response2Result {
     #[serde(rename = "databaseId")]
     pub database_id: uuid::Uuid,
     #[serde(rename = "branchId")]
@@ -30864,6 +30236,8 @@ pub struct Database200Response2ObjectOperationResult {
     pub endpoint_id: Option<String>,
     #[serde(rename = "resolvedLsn")]
     pub resolved_lsn: Option<String>,
+    #[serde(rename = "userId")]
+    pub user_id: Option<uuid::Uuid>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -30871,100 +30245,13 @@ pub struct Database200Response2ObjectOperationResult {
 }
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200Response2ObjectOperation {
+pub struct Database200Response2 {
     #[serde(rename = "operationId")]
     pub operation_id: uuid::Uuid,
     #[serde(rename = "operationType")]
-    pub operation_type: Database200Response2ObjectOperationOperationType,
+    pub operation_type: Database200Response2OperationType,
     pub status: Database200ResponseDatumRuntimeOperationStatus,
-    pub result: Database200Response2ObjectOperationResult,
-    #[serde(rename = "errorCode")]
-    pub error_code: Option<String>,
-    #[serde(rename = "pendingReason")]
-    pub pending_reason: Option<String>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(
-    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
-)]
-pub struct Database200Response2Object {
-    pub operation: Option<Database200Response2ObjectOperation>,
-    pub id: uuid::Uuid,
-    #[serde(deserialize_with = "Option::deserialize", rename = "productId")]
-    #[serialize_always]
-    pub product_id: Option<uuid::Uuid>,
-    #[serde(rename = "workspaceId")]
-    pub workspace_id: uuid::Uuid,
-    #[serde(rename = "kaikiDatabaseId")]
-    pub kaiki_database_id: String,
-    #[serde(rename = "kaikiEndpointId")]
-    pub kaiki_endpoint_id: String,
-    #[serde(rename = "dbName")]
-    pub db_name: String,
-    #[serde(rename = "roleName")]
-    pub role_name: String,
-    #[serde(rename = "pgVersion")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub pg_version: i64,
-    #[serde(rename = "cuSize")]
-    pub cu_size: f64,
-    pub status: Database200ResponseDatumStatus,
-    #[serde(deserialize_with = "Option::deserialize", rename = "encryptedPassword")]
-    #[serialize_always]
-    pub encrypted_password: Option<String>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "encryptedConnUri")]
-    #[serialize_always]
-    pub encrypted_conn_uri: Option<String>,
-    #[serde(rename = "autoscaleEnabled")]
-    pub autoscale_enabled: bool,
-    #[serde(deserialize_with = "Option::deserialize", rename = "autoscaleMinCu")]
-    #[serialize_always]
-    pub autoscale_min_cu: Option<f64>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "autoscaleMaxCu")]
-    #[serialize_always]
-    pub autoscale_max_cu: Option<f64>,
-    #[serde(rename = "kaikiSyncNeeded")]
-    pub kaiki_sync_needed: bool,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "kaikiSyncAttemptAt"
-    )]
-    #[serialize_always]
-    pub kaiki_sync_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "kaikiSyncError")]
-    #[serialize_always]
-    pub kaiki_sync_error: Option<String>,
-    #[serde(rename = "createdAt")]
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "updatedAt")]
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "suspendTimeoutSeconds"
-    )]
-    #[serialize_always]
-    pub suspend_timeout_seconds: Option<i64>,
-    pub password: String,
-    #[serde(rename = "pendingCuSize")]
-    pub pending_cu_size: Option<f64>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200Response2Object2 {
-    #[serde(rename = "operationId")]
-    pub operation_id: uuid::Uuid,
-    #[serde(rename = "operationType")]
-    pub operation_type: Database200Response2ObjectOperationOperationType,
-    pub status: Database200ResponseDatumRuntimeOperationStatus,
-    pub result: Database200Response2ObjectOperationResult,
+    pub result: Database200Response2Result,
     #[serde(rename = "errorCode")]
     pub error_code: Option<String>,
     #[serde(rename = "pendingReason")]
@@ -30974,13 +30261,6 @@ pub struct Database200Response2Object2 {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum Database200Response2 {
-    #[default]
-    Object(Database200Response2Object),
-    Object2(Database200Response2Object2),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum Database200Response3KaikiStatus {
@@ -31012,6 +30292,7 @@ impl core::fmt::Display for Database200Response3KaikiStatus {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Database200Response3 {
+    pub managed_users: Option<bool>,
     #[serde(rename = "pendingReason")]
     pub pending_reason: Option<String>,
     pub id: uuid::Uuid,
@@ -31048,17 +30329,6 @@ pub struct Database200Response3 {
     #[serde(deserialize_with = "Option::deserialize", rename = "autoscaleMaxCu")]
     #[serialize_always]
     pub autoscale_max_cu: Option<Database200ResponseAllowedCuSize>,
-    #[serde(rename = "kaikiSyncNeeded")]
-    pub kaiki_sync_needed: bool,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "kaikiSyncAttemptAt"
-    )]
-    #[serialize_always]
-    pub kaiki_sync_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "kaikiSyncError")]
-    #[serialize_always]
-    pub kaiki_sync_error: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(rename = "updatedAt")]
@@ -31070,12 +30340,12 @@ pub struct Database200Response3 {
     pub sql_console_available: Option<bool>,
     #[serde(rename = "restoreAvailable")]
     pub restore_available: Option<bool>,
+    #[serde(rename = "branchComputeAvailable")]
+    pub branch_compute_available: Option<bool>,
     #[serde(rename = "branchDeleteAvailable")]
     pub branch_delete_available: Option<bool>,
     #[serde(rename = "restorePending")]
     pub restore_pending: Option<bool>,
-    #[serde(rename = "runtimeDetailsAvailable")]
-    pub runtime_details_available: Option<bool>,
     #[serde(rename = "powerAvailable")]
     pub power_available: Option<bool>,
     #[serde(rename = "resizeAvailable")]
@@ -31103,12 +30373,10 @@ pub struct Database200Response3 {
     #[serde(rename = "suspendTimeoutUnavailable")]
     pub suspend_timeout_unavailable: Option<bool>,
     #[serde(default, with = "serde_with::rust::double_option")]
-    #[validate(nested)]
-    pub capacity: Option<Option<Database200ResponseDatumRuntimeCapacity>>,
-    /// Validation: Must be a multiple of 0.25
-    #[serde(rename = "computeMaxCu")]
-    #[validate(range(min = 0.25, max = 8.0))]
-    pub compute_max_cu: f64,
+    pub capacity: Option<Option<()>>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "computeMaxCu")]
+    #[serialize_always]
+    pub compute_max_cu: Option<f64>,
     /// Validation: Must be a multiple of 0.25
     #[serde(rename = "autoscaleLimitCu")]
     #[validate(range(min = 0.0, max = 8.0))]
@@ -31123,7 +30391,9 @@ pub struct Database200Response3 {
     #[serde(deserialize_with = "Option::deserialize", rename = "defaultPgVersion")]
     #[serialize_always]
     pub default_pg_version: Option<i64>,
-    pub plan: Deployment200ResponseRequestedBuildTier,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub plan: Option<Deployment200ResponseRequestedBuildTier>,
     #[serde(rename = "supportedPgVersions")]
     pub supported_pg_versions: Vec<i64>,
     #[serde(rename = "capabilitiesUnavailable")]
@@ -31151,79 +30421,30 @@ pub struct Database200Response3 {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Database200Response4Status {
-    #[serde(deserialize_with = "Database200Response4Status::deserialize_const_status")]
-    #[serde(serialize_with = "Database200Response4Status::serialize_const_status")]
-    #[default("deleted".to_string())]
-    pub status: String,
+pub struct Database200Response4 {
+    #[serde(rename = "operationId")]
+    pub operation_id: uuid::Uuid,
+    #[serde(rename = "operationType")]
+    pub operation_type: Database200Response2OperationType,
+    pub status: Database200ResponseDatumRuntimeOperationStatus,
+    pub result: Database200Response2Result,
+    #[serde(rename = "errorCode")]
+    pub error_code: Option<String>,
+    #[serde(rename = "pendingReason")]
+    pub pending_reason: Option<String>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-impl Database200Response4Status {
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn deserialize_const_status<'de, D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-        let expected: String =
-            serde_json::from_str::<String>("\"deleted\"").map_err(serde::de::Error::custom)?;
-        if value != expected {
-            return Err(serde::de::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        Ok(value)
-    }
-    #[allow(
-        clippy::ref_option,
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde field serializers receive a reference"
-    )]
-    #[allow(
-        clippy::float_cmp,
-        reason = "JSON Schema constants require exact equality"
-    )]
-    fn serialize_const_status<S: serde::Serializer>(
-        value: &String,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let expected: String =
-            serde_json::from_str::<String>("\"deleted\"").map_err(serde::ser::Error::custom)?;
-        if value != &expected {
-            return Err(serde::ser::Error::custom(
-                "value does not match schema const",
-            ));
-        }
-        serde::Serialize::serialize(value, serializer)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum Database200Response4 {
-    #[default]
-    Status(Database200Response4Status),
-    Object(Database200Response2ObjectOperation),
-}
-impl Database200Response4 {
-    pub fn status(status: String) -> Self {
-        Self::Status(Database200Response4Status {
-            status,
-            ..Default::default()
-        })
-    }
 }
 #[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Database200Response5 {
-    pub operation: Option<Database200Response2ObjectOperation>,
+    pub operation: Option<Database200Response4>,
     pub id: uuid::Uuid,
     #[serde(deserialize_with = "Option::deserialize", rename = "productId")]
     #[serialize_always]
@@ -31258,17 +30479,6 @@ pub struct Database200Response5 {
     #[serde(deserialize_with = "Option::deserialize", rename = "autoscaleMaxCu")]
     #[serialize_always]
     pub autoscale_max_cu: Option<f64>,
-    #[serde(rename = "kaikiSyncNeeded")]
-    pub kaiki_sync_needed: bool,
-    #[serde(
-        deserialize_with = "Option::deserialize",
-        rename = "kaikiSyncAttemptAt"
-    )]
-    #[serialize_always]
-    pub kaiki_sync_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(deserialize_with = "Option::deserialize", rename = "kaikiSyncError")]
-    #[serialize_always]
-    pub kaiki_sync_error: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(rename = "updatedAt")]
@@ -31286,37 +30496,6 @@ pub struct Database200Response5 {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Start200ResponseObjectResource {
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub resource_generation: Option<Option<i64>>,
-    #[serde(default, with = "serde_with::rust::double_option")]
-    pub resource_id: Option<Option<String>>,
-    pub resource_type: String,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Start200ResponseObject {
-    pub operation_id: uuid::Uuid,
-    pub operation_type: String,
-    pub resource: Start200ResponseObjectResource,
-    pub status: Database200ResponseDatumRuntimeOperationStatus,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum Start200Response {
-    #[default]
-    Object(Start200ResponseObject),
-    Object2(Database200Response2ObjectOperation),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum Connection200ResponseConnectionTargetsDirectMode {
@@ -31364,6 +30543,7 @@ pub struct Connection200ResponseConnectionTargets {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
@@ -31374,7 +30554,7 @@ pub struct Connection200Response {
     pub default_connection_mode: Connection200ResponseConnectionTargetsDirectMode,
     pub endpoint_id: String,
     pub role_name: String,
-    pub password: String,
+    pub password: Option<String>,
     pub connection_uri: String,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
@@ -31386,7 +30566,7 @@ pub type Branch200Response2 = Vec<ManagedDatabaseBranchListItem>;
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
-pub struct Branch200Response3Object {
+pub struct Branch200Response3 {
     #[serde(default, with = "serde_with::rust::double_option")]
     pub ancestor_lsn: Option<Option<String>>,
     #[serde(default, with = "serde_with::rust::double_option")]
@@ -31437,13 +30617,6 @@ pub struct Branch200Response3Object {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-#[serde(untagged)]
-pub enum Branch200Response3 {
-    #[default]
-    Object(Branch200Response3Object),
-    Object2(Database200Response2ObjectOperation),
 }
 #[serde_with::skip_serializing_none]
 #[derive(

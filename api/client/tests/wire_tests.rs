@@ -83,14 +83,18 @@ fn compute_config_response_matches_current_server_fields() {
             "config": {
                 "computeMode": "RUNTIME", "processCpuLimitMillis": 1000,
                 "idleTimeoutSeconds": 15, "healthCheckPath": health_check_path,
-                "allowConcurrentInstances": false
+                "allowConcurrentInstances": false, "concurrencyPolicyApplied": true
             },
             "cpuHardCapMillis": 9000, "effectiveCpuLimitMillis": 1000
         });
         let parsed: nrz_api::ComputeConfig200Response2 =
             serde_json::from_value(response.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), response);
-        for field in ["healthCheckPath", "allowConcurrentInstances"] {
+        for field in [
+            "healthCheckPath",
+            "allowConcurrentInstances",
+            "concurrencyPolicyApplied",
+        ] {
             let mut missing = response.clone();
             missing["config"].as_object_mut().unwrap().remove(field);
             assert!(serde_json::from_value::<nrz_api::ComputeConfig200Response2>(missing).is_err());
