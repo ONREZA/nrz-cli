@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.62.1] - 2026-12-24
+
+### 🐛 Bug Fixes
+
+- **deploy:** wait for published DNS before verifying a live deployment ([5220e4d](https://github.com/ONREZA/nrz-cli/commit/5220e4de214d1cf4042199c95f450d50fd1203e6))
+
 ## [0.62.0] - 2026-12-24
 
 ### 📚 Documentation
