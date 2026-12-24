@@ -115,18 +115,52 @@ async fn preview_readiness_respects_retry_after_and_total_deadline() {
     assert_eq!(calls, 1);
 }
 
+const ID: &str = "00000000-0000-0000-0000-000000000001";
+
+fn published(url: &str) -> nrz_api::Deployment200Response {
+    nrz_api::Deployment200Response {
+        id: ID.parse().unwrap(),
+        url: Some(url.to_owned()),
+        is_active: true,
+        status: nrz_api::Project200ResponseProjectLatestDeploymentStatus::Live,
+        url_dns_published: Some(true),
+        ..Default::default()
+    }
+}
+
+fn deployment_api(
+    responses: impl IntoIterator<Item = nrz_api::Deployment200Response>,
+) -> axum::Router {
+    let responses = std::sync::Arc::new(std::sync::Mutex::new(
+        responses
+            .into_iter()
+            .collect::<std::collections::VecDeque<_>>(),
+    ));
+    axum::Router::new().route(
+        "/v1/deployments/{id}",
+        axum::routing::get(move || {
+            let response = responses.lock().unwrap().pop_front();
+            async move {
+                response
+                    .map(axum::Json)
+                    .ok_or(axum::http::StatusCode::NOT_FOUND)
+            }
+        }),
+    )
+}
+
 #[tokio::test]
 async fn post_activation_verification_errors_preserve_observed_live_deployment() {
     use super::activation::{ActivationWait, wait_for_activation};
     use super::verify::{DeployVerificationRequest, verify_deployment};
-    use axum::{Router, http::StatusCode, routing::get};
+    use axum::{http::StatusCode, routing::get};
     use serde_json::json;
     use std::time::Duration;
 
-    const ID: &str = "00000000-0000-0000-0000-000000000001";
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
-    let app = Router::new()
+    // The second read of protection after the 403 must still fail explicitly.
+    let app = deployment_api([published(&url), published(&url)])
         .route("/", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
         .route("/protected", get(|| async { StatusCode::FORBIDDEN }));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -198,5 +232,95 @@ async fn post_activation_verification_errors_preserve_observed_live_deployment()
         assert!(envelope["error"].as_str().unwrap().contains(message));
         assert!(error.to_string().contains(ID));
     }
+    server.abort();
+}
+
+#[tokio::test]
+async fn verification_contacts_the_application_only_after_publication_of_the_same_live_address() {
+    use super::verify::{DeployVerificationRequest, verify_deployment};
+    use axum::{http::StatusCode, routing::get};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let requests = hits.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let mut pending = published(&url);
+    pending.url_dns_published = Some(false);
+    let mut inactive = published(&url);
+    inactive.is_active = false;
+    let mut missing = published(&url);
+    missing.url_dns_published = None;
+    let mut wrong_id = published(&url);
+    wrong_id.id = uuid::Uuid::nil();
+    let app = deployment_api([
+        pending.clone(),
+        inactive,
+        published("https://other.invalid"),
+        missing,
+        wrong_id,
+        pending,
+        published(&url),
+    ])
+    .route(
+        "/",
+        get(move || {
+            requests.fetch_add(1, Ordering::SeqCst);
+            async { StatusCode::NO_CONTENT }
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client =
+        crate::api::ApiClient::with_http_client(url.clone(), reqwest::Client::new()).unwrap();
+    let activation =
+        serde_json::from_value(serde_json::json!({"id":ID,"url":url,"status":"live"})).unwrap();
+    let verify = || {
+        verify_deployment(DeployVerificationRequest {
+            api_client: &client,
+            activation: &activation,
+            project_id: ID,
+            health_check: None,
+            json: true,
+        })
+    };
+    for reason in [
+        "no longer active",
+        "returned URL",
+        "DNS publication status is unavailable",
+        "returned deployment ID",
+    ] {
+        let error = verify().await.unwrap_err();
+        let envelope =
+            serde_json::to_value(crate::errors::find_cli_error(&error).unwrap().json()).unwrap();
+        assert_eq!(envelope["details"]["deploymentId"], ID);
+        assert_eq!(envelope["details"]["lastKnownStatus"], "live");
+        assert!(
+            envelope["error"].as_str().unwrap().contains(reason),
+            "{error}"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+    }
+    verify().await.unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn dns_wait_bounds_even_an_unanswered_deployment_read() {
+    use axum::{Router, routing::get};
+    let api = Router::new().route("/v1/deployments/{id}", get(std::future::pending::<()>));
+    let (client, server) = crate::test_support::serve_api(api).await;
+    let error = super::access::wait_for_dns(&client, ID, "https://example.invalid")
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("DNS publication was not confirmed"),
+        "{error:#}"
+    );
     server.abort();
 }

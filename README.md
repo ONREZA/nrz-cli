@@ -232,7 +232,10 @@ Deploy JSON reports `previewProtected` for the selected Environment address usin
 the Server's Environment type and project policy. If the policy cannot be read,
 the value is `null` with a warning; the deployment remains live.
 `verification.url` identifies the same stable Environment address tested by
-`--verify`.
+`--verify`. Before contacting the application, `--verify` waits up to 60 seconds for
+DNS publication while the same deployment remains active at that address.
+If verification fails after activation, check the deployment ID and its live
+status before redeploying.
 
 `nrz rollback --environment production --list` lists retained releases.
 When a Product moves to another Workspace, each environment starts its release

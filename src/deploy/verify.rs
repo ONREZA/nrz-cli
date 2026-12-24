@@ -86,7 +86,14 @@ pub(super) async fn verify_deployment(
         output::Phase::Deploy,
     );
 
-    let initial_response = fetch_verification_url(&url, None).await.map_err(|error| {
+    let initial_response = async {
+        super::access::wait_for_dns(request.api_client, &activation.id, base_url)
+            .await
+            .context("failed to confirm DNS publication for the live deployment")?;
+        fetch_verification_url(&url, None).await
+    }
+    .await
+    .map_err(|error| {
         verify_error(
             activation,
             format!("failed to verify deployment URL: {error:#}"),
