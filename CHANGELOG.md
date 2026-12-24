@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.62.0] - 2026-12-24
+
+### 📚 Documentation
+
+- **cli:** mark 0.62.0 migration steps ([1b481bf](https://github.com/ONREZA/nrz-cli/commit/1b481bfad6f7d2212663d4fd7754e0cb920d6533))
+- **cli:** explain kaiki command upgrades ([c2aa341](https://github.com/ONREZA/nrz-cli/commit/c2aa34183b8f75599eca8c306ce65c557905a993))
+- **cli:** explain product fork upgrades ([68ccd13](https://github.com/ONREZA/nrz-cli/commit/68ccd1326cb380e91fe11873a5a3a9846eee5025))
+
+### 🐛 Bug Fixes
+
+- **cli:** align kaiki and policy responses ([27e6199](https://github.com/ONREZA/nrz-cli/commit/27e6199b1c7ec4f165bf937ffd90d9858fcb75e7))
+- **cli:** align product forks with kaiki v2 ([fbc9c2f](https://github.com/ONREZA/nrz-cli/commit/fbc9c2fa0093d9477b672ce160389bc9a247430e))
+
+### ✨ Features
+
+- **cli:** control concurrent service instances ([5765f49](https://github.com/ONREZA/nrz-cli/commit/5765f490a579caa9b6480bfb4c6ddda3fe6d2d5f))
+
 ## [0.61.5] - 2026-12-21
 
 ### 🔧 Changed
