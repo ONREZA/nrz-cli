@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.62.2] - 2026-12-24
+
+### 🐛 Bug Fixes
+
+- **db:** handle postgres route transitions ([2aa0c68](https://github.com/ONREZA/nrz-cli/commit/2aa0c683ddc3131bc4ca1337fae5352298a74634))
+
 ## [0.62.1] - 2026-12-24
 
 ### 🐛 Bug Fixes
