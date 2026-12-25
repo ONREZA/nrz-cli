@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.62.3] - 2026-12-25
+
+### 🐛 Bug Fixes
+
+- **db:** wait for credential route readiness ([5af1528](https://github.com/ONREZA/nrz-cli/commit/5af15288da8aa0ceedc13f3a36c5e1517b5c87b3))
+
 ## [0.62.2] - 2026-12-24
 
 ### 🐛 Bug Fixes
