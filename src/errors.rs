@@ -151,7 +151,6 @@ pub(crate) fn request_details(
         .and_then(|value| value["requestId"].as_str())
         .filter(|id| {
             !id.is_empty()
-                && id.len() <= 80
                 && id
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))

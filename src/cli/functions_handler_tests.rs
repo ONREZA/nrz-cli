@@ -242,6 +242,7 @@ fn invoke_request_rejects_debug_options_removed_from_the_server_contract() {
 fn debug_sql_refusals_retain_the_reason_and_request_id() {
     for code in [
         "SQL_DEBUG_DISABLED",
+        "SQL_DEBUG_ROUTE_CAPACITY",
         "SQL_DEBUG_ENVIRONMENT_STOPPED",
         "SQL_BINDING_PENDING",
     ] {

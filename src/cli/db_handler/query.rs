@@ -7,7 +7,7 @@ pub(super) async fn cmd_connection(
     branch: Option<&str>,
     mode: Option<ConnectionMode>,
 ) -> anyhow::Result<()> {
-    let uri = fetch_selected_uri(client, db_id, branch, mode).await?;
+    let uri = fetch_selected_uri(client, db_id, json, branch, mode).await?;
 
     if json {
         output::json_output(&serde_json::json!({"connectionUri": uri}));
@@ -24,7 +24,7 @@ pub(super) async fn cmd_query(
     sql: &str,
     branch: Option<&str>,
 ) -> anyhow::Result<()> {
-    let connection_uri = fetch_connection_uri(client, db_id, branch).await?;
+    let connection_uri = fetch_connection_uri(client, db_id, json, branch).await?;
     let result = execute_sql_locally(&connection_uri, sql)
         .await
         .context("query failed")?;
@@ -56,7 +56,7 @@ pub(super) async fn cmd_schema(
     json: bool,
     branch: Option<&str>,
 ) -> anyhow::Result<()> {
-    let connection_uri = fetch_connection_uri(client, db_id, branch).await?;
+    let connection_uri = fetch_connection_uri(client, db_id, json, branch).await?;
 
     // Query table list
     let tables_sql = r#"

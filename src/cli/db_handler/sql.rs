@@ -10,7 +10,7 @@ use tokio_postgres::{
 };
 use tokio_postgres_rustls::MakeRustlsConnect;
 use url::Url;
-pub(super) const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
+const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 const QUERY_MAX_ROWS: usize = 1000;
 pub(super) async fn execute_sql_locally(
     connection_uri: &str,

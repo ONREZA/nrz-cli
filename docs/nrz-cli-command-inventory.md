@@ -324,6 +324,13 @@ cannot be determined. `plan` can be null. Service connection settings come
 from `projectAttachments`. `db connection` preserves the selected URI without
 adding credentials when the platform stores no password for this role.
 
+When the credential GET returns HTTP 503 with `POSTGRES_ROUTE_PENDING`,
+`db connection`, `db query` and `db schema` report the wait on stderr and
+retry that GET for the same branch and mode until the route is ready, another
+error occurs or you cancel the command. The CLI respects the server's retry
+delay and waits at least one second between attempts. It never replays SQL.
+Set an external deadline in automation if you need to bound the wait.
+
 Database create/delete/start/stop and branch create/delete return an operation
 receipt in both output modes, for accepted HTTP 202 and terminal HTTP 200.
 `pending`/`running` describe acceptance; `succeeded` confirms completion. The

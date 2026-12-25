@@ -234,7 +234,7 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
         OPERATION.parse::<uuid::Uuid>().unwrap()
     );
     assert!(
-        fetch_connection_uri(&client, DB, None)
+        fetch_connection_uri(&client, DB, true, None)
             .await
             .unwrap()
             .ends_with("sslmode=require")
@@ -725,17 +725,19 @@ async fn explicit_mode_preserves_passwordless_main_and_branch_addresses() {
             .collect();
         let (client, pending, server) = serve(exchanges).await;
         assert_eq!(
-            fetch_selected_uri(&client, DB, branch, Some(ConnectionMode::Direct))
+            fetch_selected_uri(&client, DB, true, branch, Some(ConnectionMode::Direct))
                 .await
                 .unwrap(),
             direct
         );
         assert_eq!(
-            fetch_selected_uri(&client, DB, branch, None).await.unwrap(),
+            fetch_selected_uri(&client, DB, true, branch, None)
+                .await
+                .unwrap(),
             pooled
         );
         assert_eq!(
-            fetch_selected_uri(&client, DB, branch, Some(ConnectionMode::Pooled))
+            fetch_selected_uri(&client, DB, true, branch, Some(ConnectionMode::Pooled))
                 .await
                 .unwrap(),
             pooled
@@ -794,7 +796,7 @@ async fn retries_only_pending_credentials_for_the_selected_branch() {
         credential_read(&path, 200, connection()),
     ])
     .await;
-    let uri = fetch_connection_uri(&client, DB, Some(PROJECT))
+    let uri = fetch_connection_uri(&client, DB, true, Some(PROJECT))
         .await
         .unwrap();
     assert_eq!(uri, connection()["connection_uri"]);
@@ -802,29 +804,32 @@ async fn retries_only_pending_credentials_for_the_selected_branch() {
     server.abort();
 }
 
-#[tokio::test]
-async fn pending_route_preserves_safe_retry_details_and_respects_the_budget() {
+#[tokio::test(start_paused = true)]
+async fn credentials_wait_for_the_route_across_long_repeated_retry_delays() {
     let path = format!("/v1/kaiki/databases/{DB}/connection");
-    let (client, _, server) = serve(vec![credential_read(
-        &path,
-        503,
-        json!({
-            "code":"POSTGRES_ROUTE_PENDING", "retryAfterSeconds":60,
-            "details":{"requestId":"req-1","private":"hidden"}
-        }),
-    )])
+    let retry = || {
+        credential_read(
+            &path,
+            503,
+            json!({
+                "code":"POSTGRES_ROUTE_PENDING", "retryAfterSeconds":60
+            }),
+        )
+    };
+    let (client, pending, server) = serve(vec![
+        retry(),
+        retry(),
+        retry(),
+        credential_read(&path, 200, connection()),
+    ])
     .await;
-    let error = fetch_selected_uri(&client, DB, None, None)
+    let start = tokio::time::Instant::now();
+    let uri = fetch_selected_uri(&client, DB, true, None, None)
         .await
-        .unwrap_err();
-    let cli = crate::errors::find_cli_error(&error).unwrap();
-    assert!(cli.retryable);
-    assert_eq!(cli.code, "POSTGRES_ROUTE_PENDING");
-    assert_eq!(
-        cli.details,
-        Some(json!({"requestId":"req-1","retryAfterSeconds":60}))
-    );
-    assert!(cli.to_string().contains("req-1"));
+        .unwrap();
+    assert_eq!(uri, connection()["connection_uri"]);
+    assert!(start.elapsed() >= std::time::Duration::from_secs(180));
+    assert!(pending.lock().unwrap().is_empty());
     server.abort();
 }
 
@@ -834,7 +839,7 @@ async fn conflicts_and_other_unavailability_are_not_retried() {
     for (status, code) in [(409, "OPERATION_IN_PROGRESS"), (503, "SERVICE_UNAVAILABLE")] {
         let (client, _, server) =
             serve(vec![credential_read(&path, status, json!({"code":code}))]).await;
-        let error = fetch_selected_uri(&client, DB, None, None)
+        let error = fetch_selected_uri(&client, DB, true, None, None)
             .await
             .unwrap_err();
         assert_eq!(

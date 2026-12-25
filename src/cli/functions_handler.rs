@@ -732,15 +732,15 @@ pub(super) fn invocation_error(error: anyhow::Error) -> anyhow::Error {
         "SQL_DEBUG_ENVIRONMENT_STOPPED" => {
             "Function did not start. Start the environment before testing."
         }
+        "SQL_DEBUG_ROUTE_CAPACITY" => {
+            "Function did not start. No capacity for a test PostgreSQL route."
+        }
         "SQL_DEBUG_ROUTE_PENDING"
         | "SQL_DEBUG_AUTHORITY_UNAVAILABLE"
         | "SQL_DEBUG_GATEWAY_UNAVAILABLE"
         | "SQL_DEBUG_REGISTRATION_UNAVAILABLE"
         | "SQL_BINDING_PENDING" => "Function did not start. Its PostgreSQL route is unavailable.",
-        "DEBUG_BINDINGS_UNAVAILABLE"
-        | "DEBUG_PREPARATION_FAILED"
-        | "DEBUG_TARGET_UNAVAILABLE"
-        | "DEBUG_RECIPIENT_CHANGED" => {
+        "DEBUG_BINDINGS_UNAVAILABLE" | "DEBUG_PREPARATION_FAILED" | "DEBUG_TARGET_UNAVAILABLE" => {
             "Function did not start. The runtime could not prepare the invocation."
         }
         "SQL_DEBUG_BINDING_CHANGED" | "DEBUG_SOURCE_CHANGED" => {
