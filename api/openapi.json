@@ -28210,7 +28210,8 @@
                                 "enum": [
                                   "stopped",
                                   "starting",
-                                  "running"
+                                  "running",
+                                  "stopping"
                                 ],
                                 "type": "string"
                               },
@@ -33506,6 +33507,357 @@
           }
         },
         "operationId": "getV1KaikiDatabasesByIdBranchesByBranchIdConnection"
+      }
+    },
+    "/v1/kaiki/databases/{id}/attachment-targets": {
+      "get": {
+        "tags": [
+          "Managed Database Attachments"
+        ],
+        "summary": "List explicit database binding targets",
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "database": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "ownerProductId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "mainBranchId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ownerProductId"
+                      ]
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "productId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "productName": {
+                            "type": "string"
+                          },
+                          "serviceId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "serviceName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "productId",
+                          "productName",
+                          "serviceId",
+                          "serviceName"
+                        ]
+                      }
+                    },
+                    "consumerEnvironments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "productId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "productEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "workspaceEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "PRODUCTION",
+                              "PREVIEW",
+                              "DEVELOPMENT",
+                              "CUSTOM"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "productId",
+                          "productEnvironmentId",
+                          "workspaceEnvironmentId",
+                          "name",
+                          "type"
+                        ]
+                      }
+                    },
+                    "ownerEnvironments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "productEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "workspaceEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "PRODUCTION",
+                              "PREVIEW",
+                              "DEVELOPMENT",
+                              "CUSTOM"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "productEnvironmentId",
+                          "workspaceEnvironmentId",
+                          "name",
+                          "type"
+                        ]
+                      }
+                    },
+                    "nativeBranchChoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "productEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "ownerProductEnvironmentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "canAttach": {
+                            "type": "boolean"
+                          },
+                          "poolerAvailable": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "productEnvironmentId",
+                          "ownerProductEnvironmentId",
+                          "canAttach"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "database",
+                    "services",
+                    "consumerEnvironments",
+                    "ownerEnvironments",
+                    "nativeBranchChoices"
+                  ],
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1KaikiDatabasesByIdAttachmentTargets"
       }
     },
     "/v1/kaiki/databases/{id}/attachments/{projectId}": {
@@ -42734,6 +43086,10 @@
                   "review_storage_retention"
                 ],
                 "type": "string"
+              },
+              "secondaryAction": {
+                "const": "increase_usage_budget",
+                "type": "string"
               }
             },
             "required": [
@@ -44149,6 +44505,9 @@
         "type": "object",
         "oneOf": [
           {
+            "$ref": "#/components/schemas/ApiErrorPostgresRoutePending"
+          },
+          {
             "$ref": "#/components/schemas/ApiErrorServiceUnavailable"
           },
           {
@@ -44158,11 +44517,31 @@
         "discriminator": {
           "propertyName": "code",
           "mapping": {
+            "POSTGRES_ROUTE_PENDING": "#/components/schemas/ApiErrorPostgresRoutePending",
             "SERVICE_UNAVAILABLE": "#/components/schemas/ApiErrorServiceUnavailable",
             "SOURCE_PRESIGN_FAILED": "#/components/schemas/ApiErrorSourcePresignFailed"
           }
         },
         "description": "Standard ONREZA API error response for HTTP 503."
+      },
+      "ApiErrorPostgresRoutePending": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "const": "POSTGRES_ROUTE_PENDING",
+            "description": "Stable machine-readable ONREZA API error code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable localized error message."
+          }
+        },
+        "description": "Standard ONREZA API error response for POSTGRES_ROUTE_PENDING."
       },
       "ApiErrorServiceUnavailable": {
         "type": "object",

@@ -216,6 +216,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 | `nrz db branches create <NAME>` | Создает branch. | `--database`, `--idempotency-key <UUIDv7>`. |
 | `nrz db branches delete <BRANCH>` | Удаляет branch по ID/name. | `--database`. |
 | `nrz db branches connection <BRANCH>` | Печатает URI ветки. | `--database`, `--mode direct` или `--mode pooled`. |
+| `nrz db targets <DATABASE>` | Показывает доступные сочетания сервиса, окружений и ветки БД для подключения. | Укажите приложение через `--project-id` или `nrz link`. В `--json` возвращает `databaseId`, `projectId` и массив `targets` с четырьмя ID для `nrz db config`. |
 | `nrz db config [DATABASE]` | Показывает все Service bindings выбранного Product или создаёт/меняет один точный binding. | Для изменения обязательны `--service-id`, `--product-environment-id`, `--owner-product-environment-id`, `--provider-branch-id`. Для настройки используйте `--auto-inject`, `--env-var`, `--functions-default`. Для привязок доступен `--mode direct` или `--mode pooled`. |
 | `nrz db schema [DATABASE]` | Локальная интроспекция `public` schema через PostgreSQL connection URI. | `--branch`. |
 

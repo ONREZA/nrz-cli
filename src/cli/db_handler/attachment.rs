@@ -18,7 +18,7 @@ pub(super) fn binding_body(
         value.filter(|id| !id.is_nil()).ok_or_else(|| {
             output::coded_error(
                 "BINDING_TARGET_REQUIRED",
-                format!("--{flag} must identify the exact binding target"),
+                format!("--{flag} must identify the exact binding target. Run `nrz db targets <database>` to list valid IDs."),
             )
         })
     };
@@ -35,7 +35,7 @@ pub(super) fn binding_body(
         .ok_or_else(|| {
             output::coded_error(
                 "BINDING_TARGET_REQUIRED",
-                "--provider-branch-id must identify the exact provider branch",
+                "--provider-branch-id requires the branch ID shown by `nrz db targets <database>`.",
             )
         })?;
     Ok(Some(nrz_api::AttachmentRequestBody2 {
@@ -80,7 +80,7 @@ pub(super) async fn cmd_config(
             output::json_output(&serde_json::json!({"bindings": bindings}));
         } else if bindings.is_empty() {
             eprintln!(
-                "  No Service bindings in this Product. Set all four binding target flags to create one."
+                "  No Service bindings in this Product. Run `nrz db targets <database>` to list available targets."
             );
         } else {
             for binding in bindings {

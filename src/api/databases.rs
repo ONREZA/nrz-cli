@@ -229,6 +229,25 @@ impl ApiClient {
             GetV1kaikiDatabasesByIdConnectionResponse::Ok
         )
     }
+    pub async fn database_attachment_targets(
+        &self,
+        id: uuid::Uuid,
+    ) -> anyhow::Result<AttachmentTarget200Response> {
+        let response = self
+            .platform()?
+            .get_v1kaiki_databases_by_id_attachment_targets(
+                GetV1kaikiDatabasesByIdAttachmentTargetsRequest {
+                    path: GetV1kaikiDatabasesByIdAttachmentTargetsRequestPath { id },
+                },
+            )
+            .await?;
+        api_success!(
+            response,
+            GetV1kaikiDatabasesByIdAttachmentTargetsRequest,
+            GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Ok
+        )
+    }
+
     pub async fn attach_database(
         &self,
         id: &str,

@@ -1897,6 +1897,25 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// List explicit database binding targets
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/attachment-targets`
+    pub async fn get_v1kaiki_databases_by_id_attachment_targets(
+        &self,
+        request: GetV1kaikiDatabasesByIdAttachmentTargetsRequest,
+    ) -> anyhow::Result<GetV1kaikiDatabasesByIdAttachmentTargetsResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("attachment-targets");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1kaikiDatabasesByIdAttachmentTargetsRequest::parse_response(response).await?)
+    }
     /// Attach database to project
     ///
     /// Creates or updates a project attachment for a managed PostgreSQL database.
@@ -4056,6 +4075,25 @@ impl PlatformClientRaw {
             .push(&request.path.branch_id.to_string())
             .push("connection");
         let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// List explicit database binding targets
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/attachment-targets`
+    pub async fn get_v1kaiki_databases_by_id_attachment_targets(
+        &self,
+        request: GetV1kaikiDatabasesByIdAttachmentTargetsRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("attachment-targets");
+        let response = self.client.get(url).send().await?;
         Ok(response)
     }
     /// Attach database to project
