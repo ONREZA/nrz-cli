@@ -24,6 +24,7 @@
   "getV1EnvironmentsByIdServing",
   "getV1KaikiDatabases",
   "getV1KaikiDatabasesById",
+  "getV1KaikiDatabasesByIdAttachmentTargets",
   "getV1KaikiDatabasesByIdBranches",
   "getV1KaikiDatabasesByIdBranchesByBranchId",
   "getV1KaikiDatabasesByIdBranchesByBranchIdConnection",

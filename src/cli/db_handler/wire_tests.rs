@@ -852,3 +852,76 @@ async fn conflicts_and_other_unavailability_are_not_retried() {
         server.abort();
     }
 }
+
+#[tokio::test]
+async fn targets_use_only_visible_branches_for_the_selected_product_and_workspace_environment() {
+    let service = uuid::Uuid::now_v7();
+    let owner = uuid::Uuid::now_v7();
+    let consumer = uuid::Uuid::now_v7();
+    let workspace_env = uuid::Uuid::now_v7();
+    let main = uuid::Uuid::now_v7();
+    let other = uuid::Uuid::now_v7();
+    let catalog = json!({
+        "database": {"id":DB, "ownerProductId":other, "mainBranchId":main},
+        "services": [
+            {"serviceId":service, "serviceName":"api", "productId":PROJECT,"productName":"app"},
+            {"serviceId":other, "serviceName":"other", "productId":other, "productName":"other"}
+        ],
+        "consumerEnvironments": [
+            {"productId":PROJECT, "productEnvironmentId":consumer,"workspaceEnvironmentId":workspace_env,"name":"prod","type":"PRODUCTION"},
+            {"productId":other, "productEnvironmentId":other,"workspaceEnvironmentId":workspace_env,"name":"prod","type":"PRODUCTION"}
+        ],
+        "ownerEnvironments":[
+            {"productEnvironmentId":owner,"workspaceEnvironmentId":workspace_env,"name":"prod","type":"PRODUCTION"},
+            {"productEnvironmentId":other,"workspaceEnvironmentId":other,"name":"dev","type":"DEVELOPMENT"}
+        ],
+        "nativeBranchChoices":[
+            {"id":main,"name":"main","canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner,"poolerAvailable":false},
+            {"id":other,"name":"unauthorized","canAttach":true,"productEnvironmentId":other,"ownerProductEnvironmentId":owner},
+            {"id":other,"name":"existing-only","canAttach":false,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner},
+            {"id":other,"name":"incompatible","canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":other}
+        ]
+    });
+    let target_read = |response| Exchange {
+        method: "GET",
+        path: format!("/v1/kaiki/databases/{DB}/attachment-targets"),
+        status: 200,
+        key: None,
+        body: None,
+        response,
+    };
+    let mut wrong = catalog.clone();
+    wrong["database"]["id"] = json!(PROJECT);
+    let (client, pending, server) = serve(vec![
+        target_read(catalog.clone()),
+        target_read(catalog),
+        target_read(wrong),
+    ])
+    .await;
+    let db = DB.parse().unwrap();
+    let project = PROJECT.parse().unwrap();
+    let data = client.database_attachment_targets(db).await.unwrap();
+    let rows = targets::binding_targets(&data, project);
+    assert_eq!(
+        serde_json::to_value(rows).unwrap(),
+        json!([{
+            "serviceId":service,"serviceName":"api","productEnvironmentId":consumer,
+            "ownerProductEnvironmentId":owner,"environmentName":"prod","providerBranchId":main,
+            "branchName":"main","main":true,"poolerAvailable":false
+        }])
+    );
+    assert!(targets::binding_targets(&data, uuid::Uuid::now_v7()).is_empty());
+    let args = DbArgs::parse_from(["db", "targets", DB, "--project-id", PROJECT]);
+    execute(args, true, &client, &ProjectConfig::default())
+        .await
+        .unwrap();
+    assert!(
+        cmd_targets(&client, project, db, false)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("another database")
+    );
+    assert!(pending.lock().unwrap().is_empty());
+    server.abort();
+}

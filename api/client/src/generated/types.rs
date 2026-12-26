@@ -2268,6 +2268,7 @@ pub struct ApiErrorBuildOom {
 /// Standard ONREZA API error response for HTTP 503.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiError503 {
+    PostgresRoutePending(ApiErrorPostgresRoutePending),
     ServiceUnavailable(ApiErrorServiceUnavailable),
     SourcePresignFailed(ApiErrorSourcePresignFailed),
 }
@@ -2276,7 +2277,7 @@ impl ApiError503 {
 }
 impl Default for ApiError503 {
     fn default() -> Self {
-        Self::ServiceUnavailable(<ApiErrorServiceUnavailable>::default())
+        Self::PostgresRoutePending(<ApiErrorPostgresRoutePending>::default())
     }
 }
 impl serde::Serialize for ApiError503 {
@@ -2285,6 +2286,7 @@ impl serde::Serialize for ApiError503 {
         S: serde::Serializer,
     {
         match self {
+            Self::PostgresRoutePending(v) => v.serialize(serializer),
             Self::ServiceUnavailable(v) => v.serialize(serializer),
             Self::SourcePresignFailed(v) => v.serialize(serializer),
         }
@@ -2300,6 +2302,9 @@ impl<'de> serde::Deserialize<'de> for ApiError503 {
             .get(Self::DISCRIMINATOR_FIELD)
             .and_then(|v| v.as_str())
         {
+            Some("POSTGRES_ROUTE_PENDING") => serde_json::from_value(value)
+                .map(Self::PostgresRoutePending)
+                .map_err(serde::de::Error::custom),
             Some("SERVICE_UNAVAILABLE") => serde_json::from_value(value)
                 .map(Self::ServiceUnavailable)
                 .map_err(serde::de::Error::custom),
@@ -2315,6 +2320,13 @@ impl<'de> serde::Deserialize<'de> for ApiError503 {
     }
 }
 impl ApiError503 {
+    /// Standard ONREZA API error response for POSTGRES_ROUTE_PENDING.
+    pub fn postgres_route_pending(message: String) -> Self {
+        Self::PostgresRoutePending(ApiErrorPostgresRoutePending {
+            message,
+            ..Default::default()
+        })
+    }
     /// Standard ONREZA API error response for SERVICE_UNAVAILABLE.
     pub fn service_unavailable(message: String) -> Self {
         Self::ServiceUnavailable(ApiErrorServiceUnavailable {
@@ -2329,6 +2341,18 @@ impl ApiError503 {
             ..Default::default()
         })
     }
+}
+/// Standard ONREZA API error response for POSTGRES_ROUTE_PENDING.
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(deny_unknown_fields)]
+pub struct ApiErrorPostgresRoutePending {
+    #[doc(hidden)]
+    #[serde(default, skip_deserializing)]
+    #[default(Some("POSTGRES_ROUTE_PENDING"))]
+    pub code: Option<&'static str>,
+    /// Human-readable localized error message.
+    pub message: String,
 }
 /// Standard ONREZA API error response for SERVICE_UNAVAILABLE.
 #[serde_with::skip_serializing_none]
@@ -17084,6 +17108,144 @@ impl GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
         return Ok(GetV1kaikiDatabasesByIdConnectionResponse::Unknown);
     }
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdAttachmentTargetsRequestPath {
+    pub id: uuid::Uuid,
+}
+/// List explicit database binding targets
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1kaikiDatabasesByIdAttachmentTargetsRequest {
+    pub path: GetV1kaikiDatabasesByIdAttachmentTargetsRequestPath,
+}
+impl GetV1kaikiDatabasesByIdAttachmentTargetsRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1kaikiDatabasesByIdAttachmentTargetsResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data = oas3_gen_support::Diagnostics::<
+                AttachmentTarget200Response,
+            >::json_with_diagnostics(req)
+                .await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Forbidden(
+                data,
+            ));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::NotFound(
+                data,
+            ));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Conflict(
+                data,
+            ));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1kaikiDatabasesByIdAttachmentTargetsResponse::Unknown);
+    }
+}
+/// Response types for getV1KaikiDatabasesByIdAttachmentTargets
+#[derive(Debug, Clone)]
+pub enum GetV1kaikiDatabasesByIdAttachmentTargetsResponse {
+    ///200: Response for status 200
+    Ok(AttachmentTarget200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[serde_with::skip_serializing_none]
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
@@ -20538,11 +20700,65 @@ impl core::fmt::Display for ApiErrorBillingRestrictionDetailsRestrictionAction {
         }
     }
 }
+#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 #[serde(deny_unknown_fields)]
 pub struct ApiErrorBillingRestrictionDetailsRestriction {
     pub source: ApiErrorBillingRestrictionDetailsRestrictionSource,
     pub action: ApiErrorBillingRestrictionDetailsRestrictionAction,
+    #[serde(rename = "secondaryAction")]
+    #[serde(
+        deserialize_with = "ApiErrorBillingRestrictionDetailsRestriction::deserialize_const_secondary_action"
+    )]
+    #[serde(default)]
+    #[serde(
+        serialize_with = "ApiErrorBillingRestrictionDetailsRestriction::serialize_const_secondary_action"
+    )]
+    #[default(Some("increase_usage_budget".to_string()))]
+    pub secondary_action: Option<String>,
+}
+impl ApiErrorBillingRestrictionDetailsRestriction {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_secondary_action<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<String>, D::Error> {
+        let value = <Option<String> as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: Option<String> =
+            serde_json::from_str::<Option<String>>("\"increase_usage_budget\"")
+                .map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_secondary_action<S: serde::Serializer>(
+        value: &Option<String>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: Option<String> =
+            serde_json::from_str::<Option<String>>("\"increase_usage_budget\"")
+                .map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum ApiErrorOperationNotAllowedDetailsReasonReason {
@@ -29876,6 +30092,8 @@ pub enum Database200ResponseDatumEndpointStatus {
     Starting,
     #[serde(rename = "running")]
     Running,
+    #[serde(rename = "stopping")]
+    Stopping,
 }
 impl core::fmt::Display for Database200ResponseDatumEndpointStatus {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -29883,6 +30101,7 @@ impl core::fmt::Display for Database200ResponseDatumEndpointStatus {
             Self::Stopped => write!(f, "stopped"),
             Self::Starting => write!(f, "starting"),
             Self::Running => write!(f, "running"),
+            Self::Stopping => write!(f, "stopping"),
         }
     }
 }
@@ -30613,6 +30832,103 @@ pub struct Branch200Response3 {
     #[serde(default, with = "serde_with::rust::double_option")]
     pub tombstone_retained_until: Option<Option<chrono::DateTime<chrono::Utc>>>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AttachmentTarget200ResponseDatabase {
+    pub id: uuid::Uuid,
+    #[serde(rename = "ownerProductId")]
+    pub owner_product_id: uuid::Uuid,
+    #[serde(rename = "mainBranchId")]
+    #[validate(length(min = 1u64))]
+    pub main_branch_id: Option<String>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct AttachmentTarget200ResponseService {
+    #[serde(rename = "productId")]
+    pub product_id: uuid::Uuid,
+    #[serde(rename = "productName")]
+    pub product_name: String,
+    #[serde(rename = "serviceId")]
+    pub service_id: uuid::Uuid,
+    #[serde(rename = "serviceName")]
+    pub service_name: String,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct AttachmentTarget200ResponseConsumerEnvironment {
+    #[serde(rename = "productId")]
+    pub product_id: uuid::Uuid,
+    #[serde(rename = "productEnvironmentId")]
+    pub product_environment_id: uuid::Uuid,
+    #[serde(rename = "workspaceEnvironmentId")]
+    pub workspace_environment_id: uuid::Uuid,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub r#type: DomainResponseItemEnvironmentType,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct AttachmentTarget200ResponseOwnerEnvironment {
+    #[serde(rename = "productEnvironmentId")]
+    pub product_environment_id: uuid::Uuid,
+    #[serde(rename = "workspaceEnvironmentId")]
+    pub workspace_environment_id: uuid::Uuid,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub r#type: DomainResponseItemEnvironmentType,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct AttachmentTarget200ResponseNativeBranchChoice {
+    pub id: uuid::Uuid,
+    pub name: String,
+    #[serde(rename = "productEnvironmentId")]
+    pub product_environment_id: uuid::Uuid,
+    #[serde(rename = "ownerProductEnvironmentId")]
+    pub owner_product_environment_id: uuid::Uuid,
+    #[serde(rename = "canAttach")]
+    pub can_attach: bool,
+    #[serde(rename = "poolerAvailable")]
+    pub pooler_available: Option<bool>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AttachmentTarget200Response {
+    #[validate(nested)]
+    pub database: AttachmentTarget200ResponseDatabase,
+    pub services: Vec<AttachmentTarget200ResponseService>,
+    #[serde(rename = "consumerEnvironments")]
+    pub consumer_environments: Vec<AttachmentTarget200ResponseConsumerEnvironment>,
+    #[serde(rename = "ownerEnvironments")]
+    pub owner_environments: Vec<AttachmentTarget200ResponseOwnerEnvironment>,
+    #[serde(rename = "nativeBranchChoices")]
+    pub native_branch_choices: Vec<AttachmentTarget200ResponseNativeBranchChoice>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

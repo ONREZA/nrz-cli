@@ -121,6 +121,12 @@ pub enum DbCommand {
     /// Manage database branches
     Branches(BranchesArgs),
 
+    /// List available SQL binding targets for this application without changing bindings
+    Targets {
+        /// Database ID or name
+        database: String,
+    },
+
     /// Show bindings or explicitly bind a Service and ProductEnvironment
     Config(ConfigArgs),
 
