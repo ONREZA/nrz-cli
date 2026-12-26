@@ -37,8 +37,9 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
-    let client = auth::connect_workspace(token, workspace, json).await?;
-    execute(args, json, &client, config).await
+    let context = auth::workspace::resolve_workspace_context(token, workspace)?;
+    let client = context.connect(json).await?;
+    execute(args, json, &client, config, &context.workspace_slug).await
 }
 
 async fn execute(
@@ -46,6 +47,7 @@ async fn execute(
     json: bool,
     client: &ApiClient,
     config: &ProjectConfig,
+    workspace: &str,
 ) -> anyhow::Result<()> {
     let project_id = args
         .project_id
@@ -149,7 +151,7 @@ async fn execute(
                 .parse()
                 .context("invalid project ID")?;
             let db_id = resolve_db_by_id_or_name(client, None, &database).await?;
-            cmd_targets(client, project_id, db_id.parse()?, json).await
+            cmd_targets(client, project_id, db_id.parse()?, json, workspace).await
         }
         DbCommand::Config(cargs) => {
             binding_body(&cargs)?;

@@ -65,6 +65,7 @@ pub(super) async fn cmd_targets(
     project: Uuid,
     database: Uuid,
     json: bool,
+    workspace: &str,
 ) -> anyhow::Result<()> {
     let data = client.database_attachment_targets(database).await?;
     anyhow::ensure!(
@@ -81,6 +82,23 @@ pub(super) async fn cmd_targets(
             "No available binding targets for project {project}. Check the selected project, shared environment and database permissions."
         );
     } else {
+        // Only a resolved profile slug is safe to include in a shell command.
+        // Explicit tokens have no profile and must never be printed.
+        let config = if workspace.is_empty() {
+            eprintln!("Use these arguments with `nrz db config` and the same token.");
+            format!("{database} --project-id {project}")
+        } else {
+            anyhow::ensure!(
+                workspace
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "invalid workspace slug for a command suggestion"
+            );
+            format!("nrz db config {database} --project-id {project} --workspace={workspace}")
+        };
+        eprintln!("View current bindings");
+        eprintln!("  {config}");
+        eprintln!("Create or update a binding");
         for t in targets {
             eprintln!(
                 "{} / {} / {}{}",
@@ -90,7 +108,7 @@ pub(super) async fn cmd_targets(
                 if t.main { " (main)" } else { "" }
             );
             eprintln!(
-                "  nrz db config {database} --project-id {project} --service-id {} --product-environment-id {} --owner-product-environment-id {} --provider-branch-id {}",
+                "  {config} --service-id {} --product-environment-id {} --owner-product-environment-id {} --provider-branch-id {}",
                 t.service_id,
                 t.product_environment_id,
                 t.owner_product_environment_id,

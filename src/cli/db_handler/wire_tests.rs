@@ -425,6 +425,7 @@ async fn native_branch_deletion_resolves_names_before_admission_without_connecti
         true,
         &client,
         &ProjectConfig::default(),
+        "",
     )
     .await
     .unwrap();
@@ -473,9 +474,15 @@ async fn create_and_wait_use_the_receipt_without_reading_connection_or_live_data
         if wait {
             args.push("--wait");
         }
-        execute(arguments(&args), true, &client, &ProjectConfig::default())
-            .await
-            .unwrap();
+        execute(
+            arguments(&args),
+            true,
+            &client,
+            &ProjectConfig::default(),
+            "",
+        )
+        .await
+        .unwrap();
         assert!(pending.lock().unwrap().is_empty());
         server.abort();
     }
@@ -550,9 +557,15 @@ async fn native_mutation_commands_handle_accepted_and_completed_receipts_without
                 response: operation(kind, status),
             }])
             .await;
-            execute(arguments(&args), true, &client, &ProjectConfig::default())
-                .await
-                .unwrap();
+            execute(
+                arguments(&args),
+                true,
+                &client,
+                &ProjectConfig::default(),
+                "",
+            )
+            .await
+            .unwrap();
             assert!(pending.lock().unwrap().is_empty());
             server.abort();
         }
@@ -581,6 +594,7 @@ async fn completed_native_create_and_explicit_retry_preserve_one_key_and_never_o
             false,
             &client,
             &ProjectConfig::default(),
+            "",
         )
         .await
         .unwrap();
@@ -606,6 +620,7 @@ async fn operation_status_works_with_a_configured_database_id_after_deletion() {
         false,
         &client,
         &config,
+        "",
     )
     .await
     .unwrap();
@@ -679,6 +694,7 @@ async fn native_commands_preserve_http_denials_without_falling_back_or_retrying(
             true,
             &client,
             &ProjectConfig::default(),
+            "",
         )
         .await
         .unwrap_err();
@@ -912,11 +928,11 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
     );
     assert!(targets::binding_targets(&data, uuid::Uuid::now_v7()).is_empty());
     let args = DbArgs::parse_from(["db", "targets", DB, "--project-id", PROJECT]);
-    execute(args, true, &client, &ProjectConfig::default())
+    execute(args, true, &client, &ProjectConfig::default(), "")
         .await
         .unwrap();
     assert!(
-        cmd_targets(&client, project, db, false)
+        cmd_targets(&client, project, db, false, "team")
             .await
             .unwrap_err()
             .to_string()
@@ -969,7 +985,7 @@ async fn config_uses_the_selected_ids_for_functions_without_enabling_auto_inject
         "--functions-default",
         "true",
     ]);
-    execute(args, true, &client, &ProjectConfig::default())
+    execute(args, true, &client, &ProjectConfig::default(), "")
         .await
         .unwrap();
     assert!(pending.lock().unwrap().is_empty());

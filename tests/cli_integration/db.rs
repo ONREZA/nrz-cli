@@ -427,3 +427,103 @@ fn lost_create_and_fork_replies_preserve_the_generated_retry_key_in_structured_s
         server.join().unwrap();
     }
 }
+
+#[test]
+fn copied_binding_commands_keep_the_selected_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("nrz")).unwrap();
+    std::fs::write(
+        dir.path().join("nrz/config.json"),
+        json!({"default_workspace":"other","workspaces":{
+            "other":{"name":"Other","token":"default-key"},
+            "team-b":{"name":"Team","token":SECRET}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen.clone();
+    let api = support::api_mock::spawn(Router::new().fallback(
+        move |method:Method, uri:Uri, headers:HeaderMap, body:Bytes| {
+            let recorded = recorded.clone();
+            async move {
+                assert_eq!(headers["x-api-key"], SECRET);
+                recorded.lock().unwrap().push(method.clone());
+                if method == Method::GET {
+                    assert_eq!(uri.path(), format!("/v1/kaiki/databases/{DB}/attachment-targets"));
+                    return Json(json!({
+                        "database":{"id":DB,"ownerProductId":OP,"mainBranchId":BRANCH},
+                        "services":[{"serviceId":KEY,"serviceName":"api","productId":OP,"productName":"app"}],
+                        "consumerEnvironments":[{"productId":OP,"productEnvironmentId":KEY,"workspaceEnvironmentId":OP,"name":"prod","type":"PRODUCTION"}],
+                        "ownerEnvironments":[{"productEnvironmentId":KEY,"workspaceEnvironmentId":OP,"name":"prod","type":"PRODUCTION"}],
+                        "nativeBranchChoices":[{"id":BRANCH,"name":"main","canAttach":true,"productEnvironmentId":KEY,"ownerProductEnvironmentId":KEY}]
+                    }));
+                }
+                assert_eq!(uri.path(), format!("/v1/kaiki/databases/{DB}/attachments/{OP}"));
+                assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({
+                    "serviceId":KEY,"productEnvironmentId":KEY,"ownerProductEnvironmentId":KEY,"providerBranchId":BRANCH
+                }));
+                Json(serde_json::to_value(nrz_api::Database200ResponseDatumProjectAttachment {
+                    managed_database_id: DB.parse().unwrap(),
+                    project_id: OP.parse().unwrap(),
+                    service_id: KEY.parse().unwrap(),
+                    product_environment_id: KEY.parse().unwrap(),
+                    owner_product_environment_id: KEY.parse().unwrap(),
+                    provider_branch_id: BRANCH.to_string(),
+                    ..Default::default()
+                }).unwrap())
+            }
+        },
+    ));
+    let invoke = |args: &[&str]| {
+        let output = nrz()
+            .current_dir(dir.path())
+            .env("NRZ_API_URL", &api)
+            .env("XDG_CONFIG_HOME", dir.path())
+            .env("APPDATA", dir.path())
+            .env_remove("NRZ_TOKEN_FILE")
+            .env_remove("NRZ_TOKEN")
+            .env_remove("NRZ_WORKSPACE")
+            .arg("--human")
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(output.stdout.is_empty());
+        assert!(!text.contains(SECRET));
+        assert!(output.status.success(), "{text}");
+        text
+    };
+    let text = invoke(&[
+        "db",
+        "targets",
+        DB,
+        "--project-id",
+        OP,
+        "--workspace",
+        "team-b",
+    ]);
+    let commands: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("nrz db config "))
+        .collect();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(
+        commands[0],
+        format!("{DB} --project-id {OP} --workspace=team-b")
+    );
+    assert!(text.contains("Create or update a binding"));
+    let args: Vec<_> = ["db", "config"]
+        .into_iter()
+        .chain(commands[1].split_ascii_whitespace())
+        .collect();
+    invoke(&args);
+    let raw = invoke(&["db", "targets", DB, "--project-id", OP, "--token", SECRET]);
+    assert!(raw.contains(&format!("--provider-branch-id {BRANCH}")));
+    assert!(!raw.lines().any(|line| line.trim().starts_with("nrz ")));
+    assert!(!raw.contains("--workspace"));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Method::GET, Method::PATCH, Method::GET]
+    );
+}
