@@ -925,3 +925,53 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
     assert!(pending.lock().unwrap().is_empty());
     server.abort();
 }
+
+#[tokio::test]
+async fn config_uses_the_selected_ids_for_functions_without_enabling_auto_injection() {
+    let [service, consumer, owner, branch] = std::array::from_fn(|_| uuid::Uuid::now_v7());
+    let binding = nrz_api::Database200ResponseDatumProjectAttachment {
+        managed_database_id: DB.parse().unwrap(),
+        project_id: PROJECT.parse().unwrap(),
+        service_id: service,
+        product_environment_id: consumer,
+        owner_product_environment_id: owner,
+        provider_branch_id: branch.to_string(),
+        is_functions_default: true,
+        ..Default::default()
+    };
+    let (client, pending, server) = serve(vec![Exchange {
+        method: "PATCH",
+        path: format!("/v1/kaiki/databases/{DB}/attachments/{PROJECT}"),
+        status: 200,
+        key: None,
+        body: Some(json!({
+            "serviceId": service, "productEnvironmentId": consumer,
+            "ownerProductEnvironmentId": owner, "providerBranchId": branch,
+            "isFunctionsDefault": true
+        })),
+        response: serde_json::to_value(binding).unwrap(),
+    }])
+    .await;
+    let args = DbArgs::parse_from([
+        "db",
+        "config",
+        DB,
+        "--project-id",
+        PROJECT,
+        "--service-id",
+        &service.to_string(),
+        "--product-environment-id",
+        &consumer.to_string(),
+        "--owner-product-environment-id",
+        &owner.to_string(),
+        "--provider-branch-id",
+        &branch.to_string(),
+        "--functions-default",
+        "true",
+    ]);
+    execute(args, true, &client, &ProjectConfig::default())
+        .await
+        .unwrap();
+    assert!(pending.lock().unwrap().is_empty());
+    server.abort();
+}
