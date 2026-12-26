@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.63.0] - 2026-12-26
+
+### ✨ Features
+
+- **db:** list available binding targets ([d5555cb](https://github.com/ONREZA/nrz-cli/commit/d5555cb1235b16e962342c2fdacd67e9575bdfee))
+
 ## [0.62.3] - 2026-12-25
 
 ### 🐛 Bug Fixes
