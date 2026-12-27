@@ -105,6 +105,7 @@ async fn logs_run_requires_valid_authentication_in_both_output_modes() {
     for json in [false, true] {
         let error = super::logs::run(
             LogsArgs {
+                follow: false,
                 project_id: None,
                 limit: 50,
                 deployment_id: None,
@@ -125,6 +126,7 @@ async fn logs_run_requires_valid_authentication_in_both_output_modes() {
 async fn logs_handler_rejects_invalid_deployment_before_transport() {
     let error = super::logs::run(
         LogsArgs {
+            follow: false,
             project_id: Some("00000000-0000-0000-0000-000000000001".into()),
             limit: 50,
             deployment_id: Some("deployment/../other?force=true".into()),
@@ -138,4 +140,44 @@ async fn logs_handler_rejects_invalid_deployment_before_transport() {
     .await
     .unwrap_err();
     assert_eq!(error.to_string(), "invalid deployment ID");
+}
+
+#[test]
+fn follow_reads_ascending_pages_and_suppresses_overlap_by_event_id() {
+    use super::logs::Follow;
+    use nrz_api::GetV1projectsByIdRuntimeLogsRequestQueryOrder::Asc;
+    let page = |id: &str, more: bool| {
+        serde_json::from_value::<LogsResponse>(serde_json::json!({
+        "entries":[{"eventId":id,"timestamp":"2026-06-07T20:06:35Z","method":"GET","path":"/",
+            "status":200,"durationMs":1,"bytesSent":0,"bytesReceived":0,"clientIp":"127.0.0.1",
+            "userAgent":"test","isBot":false}],
+        "pagination":{"limit":5,"hasMore":more,"nextCursor":more.then_some("next")},
+        "filters":{"stream":"access","startTime":"2026-06-07T19:00:00Z","endTime":"2026-06-07T20:06:36Z"}
+    })).unwrap()
+    };
+    let mut query = Default::default();
+    let mut state = Follow::default();
+    assert!(!state.page(&mut query, page("a", false), 3, true).unwrap());
+    assert_eq!(query.order, Some(Asc));
+    assert!(
+        query
+            .start
+            .as_deref()
+            .unwrap()
+            .starts_with("2026-06-07T20:06:31")
+    );
+    assert!(state.page(&mut query, page("a", true), 3, true).unwrap());
+    assert_eq!(query.cursor.as_deref(), Some("next"));
+    assert!(!state.page(&mut query, page("b", false), 3, true).unwrap());
+    assert_eq!(query.cursor, None);
+    assert_eq!(state.tail.len(), 2);
+    let mut query = Default::default();
+    let mut state = Follow::default();
+    assert!(!state.page(&mut query, page("a", true), 1, true).unwrap());
+    let start = query.start.clone();
+    let mut empty = page("b", false);
+    empty.entries.clear();
+    empty.filters.end_time += chrono::Duration::seconds(2);
+    assert!(!state.page(&mut query, empty, 1, true).unwrap());
+    assert_eq!(query.start, start);
 }

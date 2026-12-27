@@ -205,6 +205,8 @@ async fn run_command(
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
     match command {
+        Command::Connect(args) => cli::connect::run(args, json, token, workspace).await,
+        Command::Doctor(args) => cli::doctor::run(args, json, token, workspace, config).await,
         Command::Dev(args) => dev::run(args, json, token, workspace, config).await,
         Command::Build(args) => build::run(args, json, config).await.map(|_| ()),
         Command::Deploy(args) => deploy::run(args, json, token, workspace, config).await,

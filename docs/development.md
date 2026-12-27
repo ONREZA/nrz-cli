@@ -192,3 +192,21 @@ Normal releases retain the default single-phase behavior.
 
 User-facing compatibility changes and upgrade instructions are documented in
 [the migration guide](breaking-changes.md).
+
+## Source transfer qualification
+
+Build [patchbay](https://github.com/n0-computer/patchbay) at
+`da5c05560dd39712178a09305f4770e90b72f24a` with
+`cargo build --locked -p patchbay-cli --no-default-features`. On Linux
+with user and network namespaces, nft, tc, Python 3 and jq, run
+`PATCHBAY=/absolute/path/to/patchbay bash scripts/patchbay/run.sh`.
+The matrix runs a verified 2 MiB publication with interrupted reads
+through an isolated CONNECT proxy. The relay uses a local test certificate
+and the receiver disables IP transport. Inspect `target/patchbay` for the
+observed paths, handshake retries and final receipt. This fixture uses
+a test receiver and a stock relay. It does not exercise production admission.
+
+For a local QUIC trace build with `cargo build --locked --features nrz-source-publisher/qlog`.
+Set `QLOGDIR` to a private, empty directory only for the process being
+diagnosed. Treat trace files as sensitive and remove them after analysis.
+See [network diagnostics](source-network.md) for the shareable report.
