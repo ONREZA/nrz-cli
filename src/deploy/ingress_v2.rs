@@ -335,7 +335,13 @@ async fn observe_final(
     body: &nrz_api::AdmitRequestBody,
     original: &nrz_api::Admit200Response,
 ) -> anyhow::Result<PublicationOutcome> {
-    if matches!(result, Ok(PublicationOutcome::Reconcile)) {
+    // The provider timeout polls its inner reconciliation first. At the
+    // shared deadline either timer can win, with the same unknown outcome.
+    if matches!(result, Ok(PublicationOutcome::Reconcile))
+        || result
+            .as_ref()
+            .is_err_and(|error| error.is::<AdmissionDeadline>())
+    {
         return reconcile_before(
             client,
             body,
@@ -477,6 +483,17 @@ async fn admit(
     .await
 }
 
+#[derive(Debug)]
+struct AdmissionDeadline;
+
+impl std::fmt::Display for AdmissionDeadline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Source V2 admission deadline; original operation may remain pending")
+    }
+}
+
+impl std::error::Error for AdmissionDeadline {}
+
 async fn admit_before(
     client: &ApiClient,
     deployment: &str,
@@ -487,10 +504,7 @@ async fn admit_before(
     let mut delay = SOURCE_REGISTRATION_INITIAL_RETRY_DELAY;
     loop {
         let now = tokio::time::Instant::now();
-        ensure!(
-            now < deadline,
-            "Source V2 admission deadline; original operation may remain pending"
-        );
+        ensure!(now < deadline, AdmissionDeadline);
         // Only a first owner quota refusal proves no admission. An earlier
         // unavailable reply may hide committed custody, even if a retry refuses.
         let previous_outcome_unknown = *source_admitted_or_unknown;

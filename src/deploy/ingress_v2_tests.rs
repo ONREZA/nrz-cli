@@ -569,13 +569,41 @@ async fn terminal_results_are_read_only_for_the_original_receiver() {
         ),
     ] {
         let reason = response.terminal_reason.clone().unwrap();
+        let stall_first = matches!(reason.as_str(), "PUBLISHED" | DENIED);
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let received = requests.clone();
         let app = Router::new().route(
             "/v1/deployments/{id}/static-source-v2/admit",
-            post(move || async move { Json(response) }),
+            post(move |Json(input): Json<serde_json::Value>| async move {
+                let first = {
+                    let mut received = received.lock().unwrap();
+                    received.push(input);
+                    received.len() == 1
+                };
+                if stall_first && first {
+                    std::future::pending::<()>().await;
+                }
+                Json(response)
+            }),
         );
         let (client, server) = crate::test_support::serve_api(app).await;
-        let result =
-            observe_final(Ok(PublicationOutcome::Reconcile), &client, &body, &original).await;
+        let transfer = if stall_first {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            let result = reconcile_before(&client, &body, &original, deadline).await;
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.is::<AdmissionDeadline>())
+            );
+            result
+        } else {
+            Ok(PublicationOutcome::Reconcile)
+        };
+        let result = observe_final(transfer, &client, &body, &original).await;
+        assert_eq!(
+            *requests.lock().unwrap(),
+            vec![serde_json::to_value(&body).unwrap(); if stall_first { 2 } else { 1 }]
+        );
         let mut protected = true;
         let outcome = complete_transfer(result, body.operation_id, &mut protected);
         server.abort();
