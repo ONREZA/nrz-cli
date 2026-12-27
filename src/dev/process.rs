@@ -36,6 +36,7 @@ pub async fn spawn_dev_server(
     inspect_flag: Option<&str>,
     extra_env: &std::collections::HashMap<String, String>,
     json: bool,
+    sharing: Option<super::share::Share>,
 ) -> anyhow::Result<DevServerExit> {
     if dev_command.trim().is_empty() {
         anyhow::bail!("empty dev command");
@@ -76,6 +77,18 @@ pub async fn spawn_dev_server(
     cmd.env("NODE_OPTIONS", node_options);
 
     let mut child = cmd.spawn().context("failed to start dev server")?;
+    let mut sharing_tasks = tokio::task::JoinSet::new();
+    if let Some(share) = sharing {
+        let pid = child.id().context("missing development process ID")?;
+        sharing_tasks.spawn(async move {
+            let message = if share.run(pid, json).await.is_ok() {
+                "private preview closed"
+            } else {
+                "private preview closed because connectivity or authorization was lost"
+            };
+            crate::output::status(json, "~", message, crate::output::Phase::Dev);
+        });
+    }
     let output_tasks = if json {
         let stdout = child
             .stdout
@@ -103,6 +116,7 @@ pub async fn spawn_dev_server(
             DevServerExit::Exited
         }
         _ = signal::ctrl_c() => {
+            sharing_tasks.shutdown().await;
             tracing::info!("shutting down dev server...");
             // Graceful shutdown: SIGTERM on Unix, kill on Windows
             #[cfg(unix)]
@@ -130,6 +144,7 @@ pub async fn spawn_dev_server(
         }
     };
 
+    sharing_tasks.shutdown().await;
     if let Some((stdout, stderr)) = output_tasks {
         await_output_task(stdout, "stdout").await;
         await_output_task(stderr, "stderr").await;

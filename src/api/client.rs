@@ -155,6 +155,7 @@ fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
 }
 
 pub(super) fn build_api_http_client(mut headers: HeaderMap) -> anyhow::Result<reqwest::Client> {
+    headers.insert("X-Nrz-Source-Relay", HeaderValue::from_static("1"));
     headers.insert(
         "X-Nrz-Runtime-Declarations",
         HeaderValue::from_static("raw-v1"),
@@ -166,7 +167,7 @@ pub(super) fn build_api_http_client(mut headers: HeaderMap) -> anyhow::Result<re
         .context("failed to create HTTP client")
 }
 
-fn resolve_base_url() -> String {
+pub(crate) fn resolve_base_url() -> String {
     std::env::var("NRZ_API_URL").unwrap_or_else(|_| "https://api.onreza.ru".to_string())
 }
 

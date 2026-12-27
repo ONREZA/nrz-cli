@@ -247,6 +247,19 @@ By default, activation waits for the current rollout's final observation.
 Add `--finish-observation-early` to finish that observation early for this
 activation; process grace and connection draining remain unchanged.
 
+For a local deployment the CLI requests permission over HTTPS, then opens
+a direct QUIC connection over UDP. When the receiver offers an ONREZA relay,
+the same connection can use secure WebSocket over TCP/443 from the first
+attempt. On restricted networks, allow WebSocket upgrades and HTTPS CONNECT
+to the relay. The relay client honors `HTTPS_PROXY`, `ALL_PROXY` and
+`NO_PROXY` (including lowercase names) for HTTP and HTTPS proxies.
+If the connection times out, share the operation ID with support.
+
+The CLI reports upload timing, path, retries, proxy use and classified
+failures to ONREZA for the admitted operation. These diagnostics exclude
+file names, payloads, network addresses, proxy credentials and transfer grants.
+A failed diagnostic request cannot change the publication outcome.
+
 `nrz deploy --wait-timeout 600` waits up to 600 seconds for activation after
 source publication (default: 1800 seconds, or 30 minutes, to allow queued
 blue-green activation and preparation). This does not change upload timeouts;

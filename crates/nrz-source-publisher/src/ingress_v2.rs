@@ -34,13 +34,19 @@ use uuid::Uuid;
 
 #[path = "ingress_v2_diagnostics.rs"]
 mod diagnostics;
+#[path = "ingress_v2_relay.rs"]
+mod relay;
 use diagnostics::OpeningProgress;
 pub use diagnostics::{OpenNotSent, PreOpenDiagnostic, PreOpenStage};
+pub use relay::TransportObservation;
+#[path = "ingress_v2_network.rs"]
+pub mod network;
 
 pub use nrz_contract::artifact_ingress_v1::{
     MAX_GROUP_BYTES, MAX_GROUP_FILE_BYTES, MAX_GROUP_FILES,
 };
 
+const NO_LIVE_OWNER_CLOSE_CODE: VarInt = VarInt::from_u32(0x4e52);
 const INGRESS_FAILED_CLOSE_CODE: VarInt = VarInt::from_u32(1);
 
 /// The caller freezes these files before admission. The selected receiver still
@@ -90,12 +96,14 @@ pub enum PublicationOutcome {
 // The receiver interprets a zero close code as confirmation of the exact Published
 // frame. An implicit close on cancellation or a truncated reply must not acknowledge it.
 struct PublicationConnection {
+    paths: relay::PathObservation,
     connection: Connection,
     observed: bool,
 }
 
 impl Drop for PublicationConnection {
     fn drop(&mut self) {
+        self.paths.finish(&self.connection);
         if self.observed {
             self.connection.close(0u32.into(), b"publication observed");
         } else {
@@ -140,7 +148,13 @@ type Reconciliation = Box<
 >;
 
 pub struct TransferProvider {
-    endpoint: Endpoint,
+    observation: TransportObservation,
+    relay: Option<iroh::RelayUrl>,
+    relay_token: String,
+    #[cfg(test)]
+    test_ca: Option<iroh_relay::tls::CaTlsConfig>,
+    key: iroh::SecretKey,
+    endpoint: Option<Endpoint>,
     closing: tokio::task::JoinSet<()>,
     blobs: BTreeMap<[u8; 32], CatalogBlob>,
     _frozen: Option<tempfile::TempDir>,
@@ -200,19 +214,14 @@ impl TransferProvider {
                 );
             }
         }
-        let started = Instant::now();
-        let endpoint = Self::bind_endpoint(iroh::SecretKey::generate())
-            .await
-            .with_context(|| {
-                PreOpenDiagnostic::before_connect(
-                    None,
-                    PreOpenStage::EndpointBind,
-                    "bind_failed",
-                    started.elapsed(),
-                )
-            })?;
         Ok(Self {
-            endpoint,
+            key: iroh::SecretKey::generate(),
+            endpoint: None,
+            observation: TransportObservation::default(),
+            relay: None,
+            relay_token: String::new(),
+            #[cfg(test)]
+            test_ca: None,
             closing: tokio::task::JoinSet::new(),
             blobs: catalog,
             _frozen: frozen,
@@ -220,24 +229,26 @@ impl TransferProvider {
             encoder_gate: std::sync::Mutex::new(None),
         })
     }
-    async fn bind_endpoint(key: iroh::SecretKey) -> anyhow::Result<Endpoint> {
+    fn endpoint_builder(key: iroh::SecretKey) -> iroh::endpoint::Builder {
         let transport = QuicTransportConfig::builder()
             .max_concurrent_bidi_streams(VarInt::from_u32(4))
             .max_concurrent_uni_streams(VarInt::from_u32(0))
             .datagram_receive_buffer_size(None)
-            .datagram_send_buffer_size(0)
-            .build();
-        Ok(Endpoint::builder(presets::Minimal)
+            .datagram_send_buffer_size(0);
+        #[cfg(feature = "qlog")]
+        let transport = transport.qlog_from_env("nrz-publish");
+        let transport = transport.build();
+        Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(iroh::RelayMode::Disabled)
             .alpns(vec![wire::ALPN.to_vec()])
             .transport_config(transport)
-            .bind()
-            .await?)
     }
 
     async fn wait_for_retry(&mut self, retry_at: Instant, lost_path: bool) {
-        if lost_path {
+        // Keep an in-progress WSS handshake. If both routes failed, renew
+        // the UDP mapping without losing the relay configuration.
+        if lost_path && (self.relay.is_none() || self.relay_failed()) {
             self.rebind_before_retry(retry_at).await;
         }
         tokio::time::sleep_until(retry_at).await;
@@ -246,15 +257,26 @@ impl TransferProvider {
     // A stale UDP mapping can blackhole every retry on the same socket.
     // Reuse the admitted key and spend only the retry backoff on a new path.
     async fn rebind_before_retry(&mut self, retry_at: Instant) {
-        let binding = Self::bind_endpoint(self.endpoint.secret_key().clone());
+        let binding = match &self.relay {
+            Some(url) => self.relay_builder(url),
+            None => Self::endpoint_builder(self.key.clone()),
+        }
+        .bind();
         if let Ok(Ok(endpoint)) = tokio::time::timeout_at(retry_at, binding).await {
-            let previous = std::mem::replace(&mut self.endpoint, endpoint);
+            self.observe_relay();
+            self.observation.rebound();
+            self.replace_endpoint(endpoint);
+        }
+    }
+
+    fn replace_endpoint(&mut self, endpoint: Endpoint) {
+        if let Some(previous) = self.endpoint.replace(endpoint) {
             self.closing.spawn(async move { previous.close().await });
         }
     }
 
     pub fn endpoint_id(&self) -> String {
-        self.endpoint.id().to_string()
+        self.key.public().to_string()
     }
     pub async fn publish(
         self,
@@ -328,7 +350,10 @@ impl TransferProvider {
         );
         // The detached owner drains its encoder even when its observer is cancelled.
         tokio::spawn(async move {
-            let mut producer = FileProducer::default();
+            let mut producer = FileProducer {
+                observation: self.observation.clone(),
+                ..Default::default()
+            };
             #[cfg(test)]
             {
                 producer.gate = self.encoder_gate.lock().unwrap().take();
@@ -337,8 +362,14 @@ impl TransferProvider {
             let operation_id = target.operation_id;
             let mut opening_progress =
                 OpeningProgress::new(if resume { MAX_FAST_GENERATIONS } else { 1 });
-            let result = tokio::time::timeout_at(
-                deadline,
+            opening_progress.enter(PreOpenStage::EndpointBind);
+            let result = tokio::time::timeout_at(deadline, async {
+                if Instant::now() >= opening_deadline {
+                    opening_progress.enter(PreOpenStage::OpeningDeadline);
+                    anyhow::bail!("source admission expired before opening");
+                }
+                self.bind_admitted(opening_deadline).await?;
+                opening_progress.enter(PreOpenStage::TargetValidation);
                 self.publish_inner(
                     target,
                     grant,
@@ -349,9 +380,11 @@ impl TransferProvider {
                     &mut opening_progress,
                     &mut producer,
                     &mut reconcile,
-                ),
-            )
+                )
+                .await
+            })
             .await;
+            let deadline_elapsed = result.is_err();
             let result = match result {
                 Ok(result) => result,
                 Err(_) if resume && attempted => Ok(PublicationOutcome::Reconcile),
@@ -362,9 +395,14 @@ impl TransferProvider {
             if !attempted && let Err(error) = &result {
                 opening_progress.record(error);
             }
+            self.observe_relay();
+            self.observation
+                .finish(&opening_progress, &result, deadline_elapsed);
             let retired = producer.retire().await;
             let closing = Instant::now();
-            self.endpoint.close().await;
+            if let Some(endpoint) = self.endpoint {
+                endpoint.close().await;
+            }
             // Draining a timed-out handshake can take several seconds. Overlap
             // that work with retries and finish it before retiring the provider.
             while self.closing.join_next().await.is_some() {}
@@ -373,6 +411,7 @@ impl TransferProvider {
             {
                 return Err(error);
             }
+
             if attempted {
                 result
             } else {
@@ -439,6 +478,8 @@ impl TransferProvider {
             Some(wire::ALPN.to_vec())
         };
         let mut attaching = false;
+        let mut accepted = false;
+        let mut replayed_open = false;
         let mut failures = 0u32;
         let mut unavailable = 0u32;
         let can_reconcile = reconcile.is_some();
@@ -460,8 +501,17 @@ impl TransferProvider {
             } else {
                 until
             };
+            let address = if let Some(url) = &self.relay {
+                address.clone().with_relay_url(url.clone())
+            } else {
+                address.clone()
+            };
+            let prior_relay_failures = self.relay_failures();
+            self.observation.attempt(attaching);
+            let prior_unavailable = unavailable;
+            let mut attach_refused = false;
             let generation = async {
-                let opening = tokio::time::timeout_at(attempt_deadline, async {
+                let connection = tokio::time::timeout_at(attempt_deadline, async {
                     let connection = if let Some(alpn) = &selected_alpn {
                         self.connect_opening(
                             &address,
@@ -495,7 +545,17 @@ impl TransferProvider {
                             Err(error) => return Err(error),
                         }
                     };
+                    Ok::<_, anyhow::Error>(connection)
+                })
+                .await??;
+                let attempt_deadline = if resume {
+                    until.min(Instant::now() + MAX_FAST_GENERATION_TIME)
+                } else {
+                    until
+                };
+                let opening = tokio::time::timeout_at(attempt_deadline, async {
                     let pending = PublicationConnection {
+                        paths: self.observation.watch(&connection),
                         connection,
                         observed: false,
                     };
@@ -518,6 +578,7 @@ impl TransferProvider {
                     if Instant::now() >= attempt_deadline {
                         return Err(OpeningDeadlineElapsed.into());
                     }
+                    self.observation.stage("open");
                     if attaching {
                         write_frame(
                             &mut send,
@@ -552,6 +613,7 @@ impl TransferProvider {
                     if operation_id == target.operation_id && session_id == target.session_id),
                         "receiver did not accept exact granted session"
                     );
+                    accepted = true;
                     unavailable = 0;
                     Ok::<_, anyhow::Error>(Some((pending, receive)))
                 })
@@ -559,6 +621,7 @@ impl TransferProvider {
                 let Some((mut pending, mut receive)) = opening? else {
                     return Ok(PublicationOutcome::Reconcile);
                 };
+                self.observation.path(&pending.connection, false);
                 let result = self
                     .serve_generation(
                         &pending.connection,
@@ -569,14 +632,32 @@ impl TransferProvider {
                         can_reconcile,
                     )
                     .await;
+                self.observation.path(&pending.connection, false);
                 pending.observed = matches!(result, Ok(PublicationOutcome::Published));
                 result
             }
             .await;
+            if *attempted {
+                self.observation.interrupted(
+                    opening_progress,
+                    &generation,
+                    unavailable > prior_unavailable,
+                );
+            }
             let mut lost_path = false;
             match generation {
                 Ok(PublicationOutcome::Published) => return Ok(PublicationOutcome::Published),
                 Ok(PublicationOutcome::Reconcile) => failures += 1,
+                Err(error)
+                    if can_reconcile
+                        && attaching
+                        && matches!(connection_error(&error), Some(ConnectionError::ApplicationClosed(close))
+                    if close.error_code == NO_LIVE_OWNER_CLOSE_CODE) =>
+                {
+                    attach_refused = true;
+                    failures += 1;
+                    unavailable += 1;
+                }
                 // The receiver can close instead of either the opening or terminal reply.
                 // Only an attempted Open permits authenticated reconciliation.
                 Err(error)
@@ -609,7 +690,10 @@ impl TransferProvider {
                             opening_progress.enter(PreOpenStage::RetryDelay);
                         }
                         attaching = *attempted;
-                        self.wait_for_retry(retry_at, lost_path).await;
+                        let renew = lost_path
+                            && (self.relay.is_none()
+                                || self.relay_failures() > prior_relay_failures);
+                        self.wait_for_retry(retry_at, renew).await;
                         continue;
                     }
                     if !*attempted {
@@ -618,6 +702,7 @@ impl TransferProvider {
                 }
                 Err(error) => return Err(error),
             }
+            self.observation.stage("reconcile");
             let Some(reconcile) = reconcile else {
                 return Ok(PublicationOutcome::Reconcile);
             };
@@ -627,9 +712,19 @@ impl TransferProvider {
                 }
                 // ACTIVE permits the same owner's continuation, without renewing its deadline or fast retries.
                 if resumable {
-                    attaching = true;
                     let retry_at = retry_time(failures, unavailable, deadline);
-                    self.wait_for_retry(retry_at, lost_path).await;
+                    let renew = lost_path
+                        && (self.relay.is_none() || self.relay_failures() > prior_relay_failures);
+                    self.wait_for_retry(retry_at, renew).await;
+                    // If the original frame never arrived, Resume cannot create
+                    // its owner. Only a refused Resume followed by exact ACTIVE
+                    // permits one replay of the same still-valid signed Open.
+                    let retry_open = attach_refused
+                        && !accepted
+                        && !replayed_open
+                        && Instant::now() < opening_deadline;
+                    replayed_open |= retry_open;
+                    attaching = !retry_open;
                     break;
                 }
                 tokio::time::sleep(Duration::from_secs(5)).await;
@@ -646,10 +741,14 @@ impl TransferProvider {
         progress.enter(PreOpenStage::ConnectSetup);
         let connecting = self
             .endpoint
+            .as_ref()
+            .context("missing bound source endpoint")?
             .connect_with_opts(address.clone(), alpn, options)
             .await?;
         progress.enter(PreOpenStage::QuicHandshake);
-        Ok(connecting.await?)
+        let connection = connecting.await?;
+        self.observation.connected(&connection);
+        Ok(connection)
     }
     fn requested_members(
         &self,
@@ -740,6 +839,7 @@ impl TransferProvider {
                     let (request, _) = Request::read_async(&mut reader).await?;
                     // Validate every requested member before emitting any response bytes.
                     let members = self.requested_members(request, resumable, connection.alpn() == wire::GROUP_ALPN)?;
+                    self.observation.path(connection,true);
                     let encoded = async {
                         for (blob, ranges) in members {
                             serve_file(blob, ranges, &mut writer, producer).await?;
@@ -758,6 +858,9 @@ impl TransferProvider {
 }
 #[derive(Default)]
 struct FileProducer {
+    observation: TransportObservation,
+    // At most one verified outboard, shared only with the serial encoder for this frozen input.
+    outboard: std::sync::Arc<std::sync::Mutex<Option<PreOrderOutboard<File>>>>,
     task: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
     #[cfg(test)]
     gate: Option<EncoderGate>,
@@ -797,6 +900,8 @@ async fn serve_file(
         producer.joined = Some(joined);
         (entered, release)
     });
+    let cached = producer.outboard.clone();
+    let observation = producer.observation.clone();
     producer.task = Some(tokio::task::spawn_blocking(
         move || -> anyhow::Result<()> {
             #[cfg(test)]
@@ -822,21 +927,38 @@ async fn serve_file(
                     .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, ConsumerClosed))?;
                 return Ok(());
             }
-            let mut outboard = PreOrderOutboard {
-                root: [0; 32].into(),
-                tree: BaoTree::new(size, iroh_blobs::store::IROH_BLOCK_SIZE),
-                data: tempfile::tempfile()?,
+            let tree = BaoTree::new(size, iroh_blobs::store::IROH_BLOCK_SIZE);
+            let mut slot = cached
+                .lock()
+                .map_err(|_| anyhow::anyhow!("source encoder interrupted"))?;
+            let outboard = if let Some(verified) = slot
+                .take()
+                .filter(|o| o.tree == tree && o.root.as_bytes() == &expected)
+            {
+                observation.reused();
+                verified
+            } else {
+                let mut outboard = PreOrderOutboard {
+                    root: [0; 32].into(),
+                    tree,
+                    data: tempfile::tempfile()?,
+                };
+                outboard.init_from(&mut file)?;
+                ensure!(
+                    outboard.root.as_bytes() == &expected,
+                    "frozen blob hash changed"
+                );
+                outboard
             };
-            outboard.init_from(&mut file)?;
-            ensure!(
-                outboard.root.as_bytes() == &expected,
-                "frozen blob hash changed"
-            );
             ensure_file_end(&mut file, size)?;
             // Coalesce Bao parent and leaf writes before crossing the blocking/async boundary.
             let mut output = BufWriter::with_capacity(64 * 1024, ChunkWriter(tx));
             output.write_all(&size.to_le_bytes())?;
-            encode_ranges_validated(&file, &outboard, &ranges, &mut output)?;
+            let encoded = encode_ranges_validated(&file, &outboard, &ranges, &mut output);
+            if tree.outboard_size() <= 8 * 1024 * 1024 {
+                *slot = Some(outboard);
+            }
+            encoded?;
             ensure_file_end(&mut file, size)?;
             output.flush()?;
             Ok(())
@@ -848,6 +970,7 @@ async fn serve_file(
             error = Some(cause);
             break;
         }
+        producer.observation.sent(chunk.len());
     }
     drop(rx);
     // Join the actual file reader even if QUIC cancellation closed its channel.

@@ -1,0 +1,36 @@
+[matrix]
+delay = ["0", "3.4", "5.4"]
+
+[sim]
+name = "source-connect-${matrix.delay}"
+
+[[router]]
+name = "dc"
+
+[device.cli.eth0]
+gateway = "dc"
+impair = { latency_ms = 8 }
+
+[device.proxy.eth0]
+gateway = "dc"
+
+[[binary]]
+name = "connect"
+path = "scripts/patchbay/proxy.py"
+
+[[binary]]
+name = "publisher"
+path = "target/patchbay-publisher"
+
+[[step]]
+id = "proxy"
+device = "proxy"
+action = "spawn"
+cmd = ["python3", "${binary.connect}", "$NETSIM_IP_PROXY", "$NETSIM_IP_CLI", "${matrix.delay}"]
+ready_after = "300ms"
+
+[[step]]
+id = "transfer"
+device = "cli"
+action = "run"
+cmd = ["env", "HTTPS_PROXY=http://$NETSIM_IP_PROXY:31428", "NO_PROXY=", "no_proxy=", "NRZ_TEST_CONNECT=1", "${binary.publisher}", "--ignored", "--nocapture", "patchbay_connect"]

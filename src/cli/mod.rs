@@ -1,10 +1,12 @@
 pub mod config;
 pub mod config_handler;
+pub mod connect;
 pub mod db;
 pub mod db_handler;
 pub mod deployment_set;
 pub mod detect;
 pub mod detect_handler;
+pub mod doctor;
 pub mod domains;
 pub mod domains_handler;
 #[cfg(test)]
@@ -101,6 +103,12 @@ pub struct Cli {
 pub enum Command {
     /// Start local dev server with platform emulation (KV, Context)
     Dev(DevArgs),
+
+    /// View private HTTP responses via a session URL (no JavaScript or HMR)
+    Connect(connect::ConnectArgs),
+
+    /// Diagnose network access to ONREZA
+    Doctor(doctor::DoctorArgs),
 
     /// Validate build output and manifest
     Build(BuildArgs),
@@ -210,6 +218,10 @@ pub struct DeploymentsArgs {
 
 #[derive(Parser)]
 pub struct LogsArgs {
+    /// Follow runtime logs until interrupted. JSON returns the last --limit entries on Ctrl+C
+    #[arg(short = 'f', long)]
+    pub follow: bool,
+
     /// Filter by deployment ID
     #[arg(long)]
     pub deployment_id: Option<String>,
@@ -286,6 +298,10 @@ pub struct LinkArgs {
 
 #[derive(Parser)]
 pub struct DevArgs {
+    /// Share a passive HTTP preview with one collaborator for up to 15 minutes (Linux)
+    #[arg(long, conflicts_with_all = ["local", "inspect", "inspect_brk"])]
+    pub share: bool,
+
     /// Run a named command profile from [dev.aliases] in onreza.toml
     #[arg(short = 'a', long, conflicts_with = "command")]
     pub alias: Option<String>,

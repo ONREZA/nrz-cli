@@ -29,6 +29,9 @@ nrz-contract = { path = "crates/nrz-contract" }
 nrz-runtime-artifact = { path = "crates/nrz-runtime-artifact" }
 nrz-source-bundle = { path = "crates/nrz-source-bundle" }
 nrz-source-publisher = { path = "crates/nrz-source-publisher" }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+iroh = { git = "https://github.com/ONREZA/iroh", rev = "59d05c37c735609de2c8710e8a01fbd9f2c5914b", default-features = false, features = ["tls-ring"] }
 
 # CLI
 clap = { version = "4", features = ["derive", "env"] }

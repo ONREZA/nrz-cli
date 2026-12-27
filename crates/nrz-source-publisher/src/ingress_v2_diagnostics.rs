@@ -152,13 +152,13 @@ impl fmt::Display for PreOpenDiagnostic {
 impl std::error::Error for PreOpenDiagnostic {}
 
 pub(super) struct OpeningProgress {
-    stage: PreOpenStage,
+    pub(super) stage: PreOpenStage,
     started: Instant,
-    stage_started: Instant,
+    pub(super) stage_started: Instant,
     attempt: u32,
     max_attempts: u32,
     // At most an ALPN fallback and one failure per fast opening attempt.
-    failures: Vec<PreOpenFailure>,
+    pub(super) failures: Vec<PreOpenFailure>,
 }
 
 impl OpeningProgress {
@@ -226,7 +226,7 @@ impl OpeningProgress {
     }
 }
 
-fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'static str {
+pub(super) fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'static str {
     if error.is::<tokio::time::error::Elapsed>() || error.is::<super::OpeningDeadlineElapsed>() {
         return "deadline_elapsed";
     }
@@ -247,6 +247,11 @@ fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'static str {
             return match error {
                 ConnectionError::TimedOut => "connection_timed_out",
                 ConnectionError::Reset => "connection_reset",
+                ConnectionError::ApplicationClosed(close)
+                    if close.error_code == super::NO_LIVE_OWNER_CLOSE_CODE =>
+                {
+                    "no_live_owner"
+                }
                 ConnectionError::ApplicationClosed(_) | ConnectionError::ConnectionClosed(_) => {
                     "connection_closed"
                 }
@@ -255,6 +260,7 @@ fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'static str {
         }
     }
     match stage {
+        PreOpenStage::EndpointBind => "bind_failed",
         PreOpenStage::TargetValidation => "invalid_target",
         PreOpenStage::GrantValidation => "invalid_grant",
         PreOpenStage::OpeningDeadline => "admission_expired",
