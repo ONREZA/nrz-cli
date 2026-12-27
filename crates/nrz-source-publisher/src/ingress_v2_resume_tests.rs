@@ -417,7 +417,8 @@ async fn admitted_ipv6_only_receiver_accepts_the_direct_transfer() {
 #[tokio::test]
 async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
     let sink = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let (provider, hash, _) = fixture().await;
+    let (mut provider, hash, _) = fixture().await;
+    let observation = provider.observe_transport(None, String::new());
     let target = TransferTarget {
         endpoint_id: iroh::SecretKey::generate().public().to_string(),
         direct_addresses: vec![sink.local_addr().unwrap()],
@@ -452,6 +453,12 @@ async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
         tokio::time::resume();
     }
     let error = transfer.await.unwrap().unwrap_err();
+    let report = observation.report().unwrap();
+    assert_eq!(report["stage"], "quic_handshake");
+    assert_eq!(report["reason"], "deadline_elapsed");
+    assert_eq!(report["attempts"], 4);
+    assert_eq!(report["firstPath"], "unknown");
+    assert_eq!(report["failures"].as_array().unwrap().len(), 4);
     let proof = error.downcast_ref::<OpenNotSent>().unwrap();
     assert!(proof.diagnostic().quic_handshake_timed_out());
     let diagnostic = serde_json::json!(proof.diagnostic());
@@ -464,15 +471,20 @@ async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
 
 #[tokio::test]
 async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
-    recover_udp_path(false).await;
+    recover_udp_path(false, false).await;
 }
 
 #[tokio::test]
 async fn lost_path_after_acceptance_resumes_on_a_fresh_socket() {
-    recover_udp_path(true).await;
+    recover_udp_path(true, false).await;
 }
 
-async fn recover_udp_path(after_acceptance: bool) {
+#[tokio::test]
+async fn failed_relay_still_allows_udp_mapping_recovery() {
+    recover_udp_path(false, true).await;
+}
+
+async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
     let receiver = receiver_builder(wire::RESUME_ALPN)
         .transport_config(
             QuicTransportConfig::builder()
@@ -482,7 +494,14 @@ async fn recover_udp_path(after_acceptance: bool) {
         .bind()
         .await
         .unwrap();
-    let (provider, hash, _) = fixture().await;
+    let (mut provider, hash, _) = fixture().await;
+    if offer_relay {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        provider.relay = Some(format!("https://{port}/").parse().unwrap());
+    }
     let original = provider.endpoint.clone();
     let mut target = target(&receiver, hash);
     let server = target.direct_addresses[0];
@@ -1102,4 +1121,152 @@ async fn active_reconciliation_reattaches_after_four_connection_failures() {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn relay_requires_https_on_the_root_without_credentials() {
+    assert!(relay::parse_relay("https://edge.example/").is_some());
+    for bad in [
+        "http://edge.example",
+        "https://edge.example:8080/",
+        "https://user@edge.example/",
+        "https://edge.example/path",
+        "https://edge.example/?token=bad",
+        "https://edge.example/#bad",
+    ] {
+        assert!(relay::parse_relay(bad).is_none());
+    }
+}
+
+#[tokio::test]
+async fn expiration_while_waiting_for_a_pull_preserves_the_transport_cause() {
+    let receiver = receiver(wire::RESUME_ALPN).await;
+    let (mut provider, hash, _) = fixture().await;
+    let report = provider.observe_transport(None, String::new());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let task = tokio::spawn(provider.publish_resume_with_deadlines(
+        target(&receiver, hash),
+        "original-grant".into(),
+        deadline,
+        deadline,
+    ));
+    let (_conn, _ctrl) = tokio::time::timeout_at(deadline, accept(&receiver, false))
+        .await
+        .unwrap();
+    assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Reconcile);
+    let report = report.report().unwrap();
+    assert_eq!(report["stage"], "transfer");
+    assert_eq!(report["reason"], "deadline_elapsed");
+    receiver.close().await;
+}
+
+fn relay_fixture() -> (
+    iroh::RelayUrl,
+    iroh_relay::tls::CaTlsConfig,
+    iroh_relay::server::ServerConfig,
+) {
+    use iroh_relay::{
+        server::{self, CertConfig, RelayUrls, ServerConfig, TlsConfig},
+        tls::CaTlsConfig,
+    };
+    let (certs, server_config) = server::testing::self_signed_tls_certs_and_config();
+    let ca = CaTlsConfig::custom_roots(certs);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url: iroh::RelayUrl = format!("https://{}/", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let mut cfg = ServerConfig::default();
+    let mut relay = server::RelayConfig::new(([127, 0, 0, 1], 0));
+    relay.tls = Some(
+        TlsConfig::from_https_listener(listener, CertConfig::Manual { server_config }).unwrap(),
+    );
+    relay.relay_urls = Some(RelayUrls::new([url.clone()]).unwrap());
+    cfg.relay = Some(relay);
+    (url, ca, cfg)
+}
+
+#[tokio::test]
+async fn lost_path_during_wss_setup_keeps_the_only_route() {
+    use iroh_relay::server::Server;
+    let (url, ca, cfg) = relay_fixture();
+    let (mut provider, _, _) = fixture().await;
+    let key = provider.endpoint.id();
+    provider.relay = Some(url.clone());
+    provider.test_ca = Some(ca);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    provider.activate_relay(deadline).await;
+    // TCP accepts but the TLS server has not yet started.
+    provider
+        .wait_for_retry(Instant::now() + Duration::from_millis(100), true)
+        .await;
+    assert_eq!(provider.relay, Some(url));
+    let _guard = Server::spawn(cfg).await.unwrap();
+    tokio::time::timeout_at(deadline, provider.endpoint.online())
+        .await
+        .unwrap();
+    assert_eq!(provider.endpoint.id(), key);
+    assert!(provider.endpoint.addr().ip_addrs().next().is_none());
+    provider.endpoint.close().await;
+}
+
+#[tokio::test]
+async fn relay_only_pulls_the_verified_suffix_with_one_admitted_identity() {
+    use iroh_relay::server::Server;
+    let (url, ca, cfg) = relay_fixture();
+    let map = iroh::RelayConfig::new(url.clone(), None).into();
+    let _guard = Server::spawn(cfg).await.unwrap();
+    let receiver = receiver_builder(wire::GROUP_ALPN)
+        .clear_ip_transports()
+        .ca_tls_config(ca.clone())
+        .relay_mode(iroh::RelayMode::Custom(map))
+        .bind()
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(8), receiver.online())
+        .await
+        .unwrap();
+    let (mut provider, hash, bytes) = fixture().await;
+    let key = provider.endpoint.id();
+    let observation =
+        provider.observe_transport(Some("https://edge.example/"), "test-coordinate".into());
+    provider.relay = Some(url);
+    provider.test_ca = Some(ca);
+    let mut dst = target(&receiver, hash);
+    dst.direct_addresses = vec!["127.0.0.1:1".parse().unwrap()];
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let task = tokio::spawn(provider.publish_resume_with_deadlines(
+        dst,
+        "original-grant".into(),
+        deadline,
+        deadline,
+    ));
+    let (conn, mut ctrl) = tokio::time::timeout_at(deadline, accept(&receiver, false))
+        .await
+        .unwrap();
+    assert_eq!(conn.remote_id(), key);
+    let mut received = fetch(&conn, hash, 0, true).await;
+    let suffix = fetch(&conn, hash, received.len() as u64, false).await;
+    received.extend(suffix);
+    assert_eq!(received, bytes);
+    published(&mut ctrl, hash).await;
+    assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Published);
+    let report = observation.report().unwrap();
+    assert_eq!(report["result"], "published");
+    assert_eq!(report["firstPath"], "relay");
+    assert_eq!(report["lastPath"], "relay");
+    assert!(report["firstRequestMs"].is_number());
+    assert_eq!(report["attempts"], 1);
+    assert!(!report.to_string().contains("test-coordinate"));
+    receiver.close().await;
+}
+
+#[test]
+fn https_proxy_preserves_connect_credentials_and_no_proxy_bypass() {
+    let url = relay::parse_relay("https://node.example/").unwrap();
+    let raw = "http://user:p%40ss@proxy.example:3128/";
+    assert!(relay::proxy_for(&url, raw, ".example").is_none());
+    assert_eq!(
+        relay::proxy_for(&url, raw, "other.test").unwrap().as_str(),
+        raw
+    );
 }

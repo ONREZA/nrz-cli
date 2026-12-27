@@ -298,6 +298,11 @@ fn an_expired_validated_active_admission_releases_pre_source_custody() {
     let error = prepare_admitted_transfer(&admitted, &mut protected)
         .err()
         .expect("expired observation must prevent sending Open");
+    let report = parameter_failure(&error, true);
+    assert_eq!(report["attempts"], 0);
+    assert_eq!(report["reason"], "admission_expired");
+    assert_eq!(report["stage"], "transfer_parameters");
+    let error = pre_open_cli_error(&error);
     assert!(!protected);
     let error = crate::errors::find_cli_error(&error).unwrap();
     let json = serde_json::to_value(error.json()).unwrap();
@@ -641,4 +646,46 @@ async fn publication_timing_reports_retry_and_failure_without_polluting_stdout()
         );
         assert!(finished["elapsedMs"].as_u64().unwrap() >= 25);
     }
+}
+
+#[tokio::test]
+async fn transport_report_sends_the_admitted_operation_and_nullable_timings() {
+    use axum::{Json, Router, routing::post};
+    let body = admission_body();
+    let mut provider = TransferProvider::bind([]).await.unwrap();
+    let observation = provider.observe_transport(None, String::new());
+    let endpoint_id = provider.endpoint_id();
+    let now = tokio::time::Instant::now();
+    provider
+        .publish_resume_with_deadlines(
+            TransferTarget {
+                endpoint_id,
+                direct_addresses: vec!["127.0.0.1:1".parse().unwrap()],
+                operation_id: body.operation_id,
+                session_id: Uuid::from_u128(2),
+                manifest_blake3: "ab".repeat(32),
+            },
+            "original-grant".into(),
+            now,
+            now + Duration::from_secs(5),
+        )
+        .await
+        .unwrap_err();
+    let mut report = observation.report().unwrap();
+    assert_eq!(report["result"], "failed");
+    assert_eq!(report["stage"], "opening_deadline");
+    report["deploymentId"] = body.deployment_id.to_string().into();
+    report["operationId"] = body.operation_id.to_string().into();
+    report["cliIdempotencyKey"] = body.cli_idempotency_key.to_string().into();
+    let expected = report.clone();
+    let app = Router::new().route(
+        "/v1/deployments/{id}/static-source-v2/transport",
+        post(move |Json(actual): Json<serde_json::Value>| async move {
+            assert_eq!(actual, expected);
+            Json(serde_json::json!({"received":true}))
+        }),
+    );
+    let (client, server) = crate::test_support::serve_api(app).await;
+    client.report_source_transport(report).await.unwrap();
+    server.abort();
 }

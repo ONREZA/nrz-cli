@@ -155,6 +155,7 @@ fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
 }
 
 pub(super) fn build_api_http_client(mut headers: HeaderMap) -> anyhow::Result<reqwest::Client> {
+    headers.insert("X-Nrz-Source-Relay", HeaderValue::from_static("1"));
     headers.insert(
         "X-Nrz-Runtime-Declarations",
         HeaderValue::from_static("raw-v1"),

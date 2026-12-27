@@ -3,6 +3,25 @@ use anyhow::Context;
 use nrz_api::*;
 
 impl ApiClient {
+    pub(crate) async fn report_source_transport(
+        &self,
+        report: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        let body: TransportRequestBody = serde_json::from_value(report)?;
+        self.platform()?
+            .post_v1deployments_by_id_static_source_v2transport(
+                PostV1deploymentsByIdStaticSourceV2transportRequest {
+                    path: PostV1deploymentsByIdStaticSourceV2transportRequestPath {
+                        id: body.deployment_id,
+                    },
+                    body,
+                },
+            )
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     pub async fn admit_deployment(
         &self,
         id: &str,

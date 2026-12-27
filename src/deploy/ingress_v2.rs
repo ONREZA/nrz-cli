@@ -64,7 +64,7 @@ pub(super) async fn publish(
         environment_id,
         attempt,
     } = scope;
-    let (verified, provider) = timed_stage("packaging", json, build_logs, async {
+    let (verified, mut provider) = timed_stage("packaging", json, build_logs, async {
         let frozen = tempfile::Builder::new()
             .prefix("nrz-source-v2-")
             .tempdir()?;
@@ -152,6 +152,7 @@ pub(super) async fn publish(
         }
         return Ok(());
     }
+    let reporter = client;
     let client = client.clone();
     let receiver = admitted.clone();
     // The pull protocol has no all-bytes-sent boundary before exact publication.
@@ -161,7 +162,28 @@ pub(super) async fn publish(
             addresses,
             opening_deadline,
             deadline,
-        } = prepare_admitted_transfer(&admitted, source_admitted_or_unknown)?;
+        } = match prepare_admitted_transfer(&admitted, source_admitted_or_unknown) {
+            Ok(transfer) => transfer,
+            Err(diagnostic) => {
+                let report = parameter_failure(&diagnostic, admitted.receiver_relay_url.is_some());
+                send_transport_report(
+                    reporter,
+                    deployment_id,
+                    operation_id,
+                    idempotency_key,
+                    report,
+                )
+                .await;
+                return Err(pre_open_cli_error(&diagnostic));
+            }
+        };
+        let observation = provider.observe_transport(
+            admitted.receiver_relay_url.as_deref(),
+            format!(
+                "{}.{}.{}",
+                operation_id, admitted.receiver_session_id, admitted.input_digest
+            ),
+        );
         let result = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
@@ -180,9 +202,49 @@ pub(super) async fn publish(
                 },
             )
             .await;
+        if let Some(report) = observation.report() {
+            send_transport_report(
+                reporter,
+                deployment_id,
+                operation_id,
+                idempotency_key,
+                report,
+            )
+            .await;
+        }
         complete_transfer(result, operation_id, source_admitted_or_unknown)
     })
     .await
+}
+
+fn parameter_failure(diagnostic: &PreOpenDiagnostic, offered: bool) -> serde_json::Value {
+    let details = serde_json::json!(diagnostic);
+    let first = &details["failures"][0];
+    serde_json::json!({
+        "attempts":0, "proxy":false, "resumed":false, "socketRebound":false,
+        "relayOffered":offered, "relayState":if offered {"unattempted"} else {"absent"},
+        "firstPath":"unknown", "lastPath":"unknown", "connectedMs":null,
+        "firstAcceptedAttempt":null, "acceptedMs":null, "firstRequestMs":null,
+        "elapsedMs":first["elapsedMs"], "result":"failed", "stage":first["stage"],
+        "reason":first["reason"], "failures":details["failures"]
+    })
+}
+
+async fn send_transport_report(
+    reporter: &ApiClient,
+    deployment_id: &str,
+    operation_id: Uuid,
+    idempotency_key: Uuid,
+    mut report: serde_json::Value,
+) {
+    report["operationId"] = operation_id.to_string().into();
+    report["deploymentId"] = deployment_id.into();
+    report["cliIdempotencyKey"] = idempotency_key.to_string().into();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(750),
+        reporter.report_source_transport(report),
+    )
+    .await;
 }
 
 struct PreparedTransfer<'a> {
@@ -196,10 +258,10 @@ struct PreparedTransfer<'a> {
 fn prepare_admitted_transfer<'a>(
     admitted: &'a nrz_api::Admit200Response,
     source_admitted_or_unknown: &mut bool,
-) -> anyhow::Result<PreparedTransfer<'a>> {
+) -> Result<PreparedTransfer<'a>, Box<PreOpenDiagnostic>> {
     let started = tokio::time::Instant::now();
     let failure = |reason| {
-        pre_open_cli_error(&PreOpenDiagnostic::before_connect(
+        Box::new(PreOpenDiagnostic::before_connect(
             Some(admitted.operation_id),
             PreOpenStage::TransferParameters,
             reason,
@@ -211,10 +273,9 @@ fn prepare_admitted_transfer<'a>(
             .transfer_grant
             .as_deref()
             .ok_or_else(|| failure("grant_unavailable"))?;
-        ensure!(
-            !grant.is_empty() && grant.len() <= 8192,
-            failure("invalid_grant")
-        );
+        if grant.is_empty() || grant.len() > 8192 {
+            return Err(failure("invalid_grant"));
+        }
         let addresses = admitted
             .receiver_direct_addresses
             .as_ref()
@@ -227,7 +288,9 @@ fn prepare_admitted_transfer<'a>(
         let remaining = (admitted.expires_at.min(admitted.observation_valid_until) - now)
             .to_std()
             .map_err(|_| failure("admission_expired"))?;
-        ensure!(!remaining.is_zero(), failure("admission_expired"));
+        if remaining.is_zero() {
+            return Err(failure("admission_expired"));
+        }
         let continuation = (admitted.expires_at - now)
             .to_std()
             .map_err(|_| failure("operation_expired"))?;
@@ -277,7 +340,7 @@ fn pre_open_cli_error(diagnostic: &PreOpenDiagnostic) -> anyhow::Error {
         .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}));
     if handshake_timeout {
         return error
-            .hint("Source transfer uses QUIC over UDP. Check outbound UDP or retry from another network. Share the source operation ID and pre-Open diagnostic with support if the timeout recurs.")
+            .hint("Check outbound UDP and WebSocket access over TCP/443 where relay is available, or retry from another network. Share the source operation ID and pre-Open diagnostic with support if the timeout recurs.")
             .into_anyhow();
     }
     error.into_anyhow()

@@ -34,8 +34,11 @@ use uuid::Uuid;
 
 #[path = "ingress_v2_diagnostics.rs"]
 mod diagnostics;
+#[path = "ingress_v2_relay.rs"]
+mod relay;
 use diagnostics::OpeningProgress;
 pub use diagnostics::{OpenNotSent, PreOpenDiagnostic, PreOpenStage};
+pub use relay::TransportObservation;
 
 pub use nrz_contract::artifact_ingress_v1::{
     MAX_GROUP_BYTES, MAX_GROUP_FILE_BYTES, MAX_GROUP_FILES,
@@ -140,6 +143,11 @@ type Reconciliation = Box<
 >;
 
 pub struct TransferProvider {
+    observation: TransportObservation,
+    relay: Option<iroh::RelayUrl>,
+    relay_token: String,
+    #[cfg(test)]
+    test_ca: Option<iroh_relay::tls::CaTlsConfig>,
     endpoint: Endpoint,
     closing: tokio::task::JoinSet<()>,
     blobs: BTreeMap<[u8; 32], CatalogBlob>,
@@ -213,6 +221,11 @@ impl TransferProvider {
             })?;
         Ok(Self {
             endpoint,
+            observation: TransportObservation::default(),
+            relay: None,
+            relay_token: String::new(),
+            #[cfg(test)]
+            test_ca: None,
             closing: tokio::task::JoinSet::new(),
             blobs: catalog,
             _frozen: frozen,
@@ -221,23 +234,27 @@ impl TransferProvider {
         })
     }
     async fn bind_endpoint(key: iroh::SecretKey) -> anyhow::Result<Endpoint> {
+        Ok(Self::endpoint_builder(key).bind().await?)
+    }
+    fn endpoint_builder(key: iroh::SecretKey) -> iroh::endpoint::Builder {
         let transport = QuicTransportConfig::builder()
             .max_concurrent_bidi_streams(VarInt::from_u32(4))
             .max_concurrent_uni_streams(VarInt::from_u32(0))
             .datagram_receive_buffer_size(None)
             .datagram_send_buffer_size(0)
             .build();
-        Ok(Endpoint::builder(presets::Minimal)
+        Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(iroh::RelayMode::Disabled)
             .alpns(vec![wire::ALPN.to_vec()])
             .transport_config(transport)
-            .bind()
-            .await?)
     }
 
     async fn wait_for_retry(&mut self, retry_at: Instant, lost_path: bool) {
-        if lost_path {
+        // Keep an in-progress WSS handshake. If both routes failed, renew
+        // the UDP mapping without losing the relay configuration.
+        if lost_path && (self.relay.is_none() || self.relay_failed()) {
+            self.observe_relay();
             self.rebind_before_retry(retry_at).await;
         }
         tokio::time::sleep_until(retry_at).await;
@@ -246,11 +263,20 @@ impl TransferProvider {
     // A stale UDP mapping can blackhole every retry on the same socket.
     // Reuse the admitted key and spend only the retry backoff on a new path.
     async fn rebind_before_retry(&mut self, retry_at: Instant) {
-        let binding = Self::bind_endpoint(self.endpoint.secret_key().clone());
-        if let Ok(Ok(endpoint)) = tokio::time::timeout_at(retry_at, binding).await {
-            let previous = std::mem::replace(&mut self.endpoint, endpoint);
-            self.closing.spawn(async move { previous.close().await });
+        let binding = match &self.relay {
+            Some(url) => self.relay_builder(url),
+            None => Self::endpoint_builder(self.endpoint.secret_key().clone()),
         }
+        .bind();
+        if let Ok(Ok(endpoint)) = tokio::time::timeout_at(retry_at, binding).await {
+            self.observation.rebound();
+            self.replace_endpoint(endpoint);
+        }
+    }
+
+    fn replace_endpoint(&mut self, endpoint: Endpoint) {
+        let previous = std::mem::replace(&mut self.endpoint, endpoint);
+        self.closing.spawn(async move { previous.close().await });
     }
 
     pub fn endpoint_id(&self) -> String {
@@ -328,6 +354,7 @@ impl TransferProvider {
         );
         // The detached owner drains its encoder even when its observer is cancelled.
         tokio::spawn(async move {
+            self.activate_relay(opening_deadline).await;
             let mut producer = FileProducer::default();
             #[cfg(test)]
             {
@@ -352,6 +379,7 @@ impl TransferProvider {
                 ),
             )
             .await;
+            let deadline_elapsed = result.is_err();
             let result = match result {
                 Ok(result) => result,
                 Err(_) if resume && attempted => Ok(PublicationOutcome::Reconcile),
@@ -362,6 +390,9 @@ impl TransferProvider {
             if !attempted && let Err(error) = &result {
                 opening_progress.record(error);
             }
+            self.observe_relay();
+            self.observation
+                .finish(&opening_progress, &result, deadline_elapsed);
             let retired = producer.retire().await;
             let closing = Instant::now();
             self.endpoint.close().await;
@@ -373,6 +404,7 @@ impl TransferProvider {
             {
                 return Err(error);
             }
+
             if attempted {
                 result
             } else {
@@ -460,6 +492,13 @@ impl TransferProvider {
             } else {
                 until
             };
+            let address = if let Some(url) = &self.relay {
+                address.clone().with_relay_url(url.clone())
+            } else {
+                address.clone()
+            };
+            self.observation.attempt(attaching);
+            let prior_unavailable = unavailable;
             let generation = async {
                 let opening = tokio::time::timeout_at(attempt_deadline, async {
                     let connection = if let Some(alpn) = &selected_alpn {
@@ -518,6 +557,7 @@ impl TransferProvider {
                     if Instant::now() >= attempt_deadline {
                         return Err(OpeningDeadlineElapsed.into());
                     }
+                    self.observation.stage("open");
                     if attaching {
                         write_frame(
                             &mut send,
@@ -559,6 +599,7 @@ impl TransferProvider {
                 let Some((mut pending, mut receive)) = opening? else {
                     return Ok(PublicationOutcome::Reconcile);
                 };
+                self.observation.path(&pending.connection, false);
                 let result = self
                     .serve_generation(
                         &pending.connection,
@@ -569,10 +610,18 @@ impl TransferProvider {
                         can_reconcile,
                     )
                     .await;
+                self.observation.path(&pending.connection, false);
                 pending.observed = matches!(result, Ok(PublicationOutcome::Published));
                 result
             }
             .await;
+            if *attempted {
+                self.observation.interrupted(
+                    opening_progress,
+                    &generation,
+                    unavailable > prior_unavailable,
+                );
+            }
             let mut lost_path = false;
             match generation {
                 Ok(PublicationOutcome::Published) => return Ok(PublicationOutcome::Published),
@@ -618,6 +667,7 @@ impl TransferProvider {
                 }
                 Err(error) => return Err(error),
             }
+            self.observation.stage("reconcile");
             let Some(reconcile) = reconcile else {
                 return Ok(PublicationOutcome::Reconcile);
             };
@@ -649,7 +699,9 @@ impl TransferProvider {
             .connect_with_opts(address.clone(), alpn, options)
             .await?;
         progress.enter(PreOpenStage::QuicHandshake);
-        Ok(connecting.await?)
+        let connection = connecting.await?;
+        self.observation.connected(&connection);
+        Ok(connection)
     }
     fn requested_members(
         &self,
@@ -740,6 +792,7 @@ impl TransferProvider {
                     let (request, _) = Request::read_async(&mut reader).await?;
                     // Validate every requested member before emitting any response bytes.
                     let members = self.requested_members(request, resumable, connection.alpn() == wire::GROUP_ALPN)?;
+                    self.observation.path(connection,true);
                     let encoded = async {
                         for (blob, ranges) in members {
                             serve_file(blob, ranges, &mut writer, producer).await?;

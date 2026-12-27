@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 static REGEX_ADMIT200RESPONSE_NODE_ID: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[A-Za-z0-9_-]+$").expect("invalid regex"));
+static REGEX_ADMIT200RESPONSE_RECEIVER_RELAY_URL: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^https:\\/\\/[a-zA-Z0-9.-]+\\/?$").expect("invalid regex")
+    });
 static REGEX_ADMIT200RESPONSE_WRITER_GENERATION: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,19}$").expect("invalid regex"));
 static REGEX_ADMIT_REQUEST_BODY2_COMMIT_SHA: std::sync::LazyLock<regex::Regex> =
@@ -26,6 +30,8 @@ static REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION: std::sync::LazyLock<re
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$").expect("invalid regex")
     });
+static REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,18}$").expect("invalid regex"));
 static REGEX_DEVICE200RESPONSE_USER_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[BCDFGHJKLMNPQRSTVWXZ2345679]{4}-[BCDFGHJKLMNPQRSTVWXZ2345679]{4}$")
@@ -18458,6 +18464,199 @@ pub enum PostV1deploymentsByIdStaticSourceV2admitResponse {
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
+#[serde(deny_unknown_fields)]
+pub struct TransportRequestBody {
+    #[serde(rename = "deploymentId")]
+    pub deployment_id: uuid::Uuid,
+    #[serde(rename = "operationId")]
+    pub operation_id: uuid::Uuid,
+    #[serde(rename = "cliIdempotencyKey")]
+    pub cli_idempotency_key: uuid::Uuid,
+    #[validate(range(min = 0i64, max = 65_535i64))]
+    pub attempts: i64,
+    #[serde(rename = "socketRebound")]
+    pub socket_rebound: bool,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "firstAcceptedAttempt"
+    )]
+    #[serialize_always]
+    pub first_accepted_attempt: Option<i64>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "connectedMs")]
+    #[serialize_always]
+    pub connected_ms: Option<i64>,
+    pub proxy: bool,
+    #[serde(rename = "relayOffered")]
+    pub relay_offered: bool,
+    #[serde(rename = "relayState")]
+    pub relay_state: TransportRequestBodyRelayState,
+    pub resumed: bool,
+    #[serde(rename = "firstPath")]
+    pub first_path: TransportRequestBodyFirstPath,
+    #[serde(rename = "lastPath")]
+    pub last_path: TransportRequestBodyFirstPath,
+    #[serde(deserialize_with = "Option::deserialize", rename = "acceptedMs")]
+    #[serialize_always]
+    pub accepted_ms: Option<i64>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "firstRequestMs")]
+    #[serialize_always]
+    pub first_request_ms: Option<i64>,
+    #[serde(rename = "elapsedMs")]
+    #[validate(range(min = 0i64, max = 86_400_000i64))]
+    pub elapsed_ms: i64,
+    pub result: TransportRequestBodyResult,
+    pub stage: TransportRequestBodyStage,
+    pub reason: TransportRequestBodyReason,
+    #[validate(length(max = 8u64), nested)]
+    pub failures: Vec<TransportRequestBodyFailure>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1deploymentsByIdStaticSourceV2transportRequestPath {
+    pub id: uuid::Uuid,
+}
+/// Best-effort transport diagnostics for a single CLI publication. Never changes the publication state.
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1deploymentsByIdStaticSourceV2transportRequest {
+    pub path: PostV1deploymentsByIdStaticSourceV2transportRequestPath,
+    #[validate(nested)]
+    pub body: TransportRequestBody,
+}
+impl PostV1deploymentsByIdStaticSourceV2transportRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1deploymentsByIdStaticSourceV2transportResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<ReceivedResponse>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Ok(
+                data,
+            ));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Gone(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1deploymentsByIdStaticSourceV2transportResponse::UnprocessableEntity(data),
+            );
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1deploymentsByIdStaticSourceV2transportResponse::InternalServerError(data),
+            );
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(
+                PostV1deploymentsByIdStaticSourceV2transportResponse::ServiceUnavailable(data),
+            );
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1deploymentsByIdStaticSourceV2transportResponse::Unknown);
+    }
+}
+/// Response types for postV1DeploymentsByIdStaticSourceV2Transport
+#[derive(Debug, Clone)]
+pub enum PostV1deploymentsByIdStaticSourceV2transportResponse {
+    ///200: Response for status 200
+    Ok(ReceivedResponse),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
 pub struct ResolveRequestBody {
     #[serde(rename = "serviceId")]
     pub service_id: Option<uuid::Uuid>,
@@ -30565,6 +30764,11 @@ pub struct Database200Response3 {
     pub branch_delete_available: Option<bool>,
     #[serde(rename = "restorePending")]
     pub restore_pending: Option<bool>,
+    #[serde(rename = "passwordRotationPending")]
+    pub password_rotation_pending: Option<bool>,
+    #[serde(rename = "passwordGeneration")]
+    #[validate(regex(path = "REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION"))]
+    pub password_generation: Option<String>,
     #[serde(rename = "powerAvailable")]
     pub power_available: Option<bool>,
     #[serde(rename = "resizeAvailable")]
@@ -30709,6 +30913,9 @@ pub struct Database200Response5 {
     #[serialize_always]
     pub suspend_timeout_seconds: Option<i64>,
     pub password: Option<String>,
+    #[serde(rename = "passwordGeneration")]
+    #[validate(regex(path = "REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION"))]
+    pub password_generation: Option<String>,
     #[serde(rename = "pendingCuSize")]
     pub pending_cu_size: Option<f64>,
     /// Additional properties not defined in the schema.
@@ -31917,12 +32124,257 @@ pub struct Admit200Response {
     #[serde(deserialize_with = "Option::deserialize", rename = "terminalAt")]
     #[serialize_always]
     pub terminal_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(rename = "receiverRelayUrl")]
+    #[validate(
+        length(max = 256u64),
+        regex(path = "REGEX_ADMIT200RESPONSE_RECEIVER_RELAY_URL")
+    )]
+    pub receiver_relay_url: Option<String>,
     #[serde(rename = "receiverDirectAddresses")]
     #[validate(length(min = 1u64, max = 8u64))]
     pub receiver_direct_addresses: Option<Vec<String>>,
     #[serde(rename = "transferGrant")]
     #[validate(length(min = 1u64))]
     pub transfer_grant: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyRelayState {
+    #[serde(rename = "absent")]
+    #[default]
+    Absent,
+    #[serde(rename = "unattempted")]
+    Unattempted,
+    #[serde(rename = "invalid")]
+    Invalid,
+    #[serde(rename = "bind_failed")]
+    BindFailed,
+    #[serde(rename = "configured")]
+    Configured,
+    #[serde(rename = "connected")]
+    Connected,
+    #[serde(rename = "denied")]
+    Denied,
+    #[serde(rename = "incompatible")]
+    Incompatible,
+    #[serde(rename = "connection_failed")]
+    ConnectionFailed,
+}
+impl core::fmt::Display for TransportRequestBodyRelayState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Absent => write!(f, "absent"),
+            Self::Unattempted => write!(f, "unattempted"),
+            Self::Invalid => write!(f, "invalid"),
+            Self::BindFailed => write!(f, "bind_failed"),
+            Self::Configured => write!(f, "configured"),
+            Self::Connected => write!(f, "connected"),
+            Self::Denied => write!(f, "denied"),
+            Self::Incompatible => write!(f, "incompatible"),
+            Self::ConnectionFailed => write!(f, "connection_failed"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyFirstPath {
+    #[serde(rename = "direct")]
+    #[default]
+    Direct,
+    #[serde(rename = "relay")]
+    Relay,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+impl core::fmt::Display for TransportRequestBodyFirstPath {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Direct => write!(f, "direct"),
+            Self::Relay => write!(f, "relay"),
+            Self::Unknown => write!(f, "unknown"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyResult {
+    #[serde(rename = "published")]
+    #[default]
+    Published,
+    #[serde(rename = "reconcile")]
+    Reconcile,
+    #[serde(rename = "failed")]
+    Failed,
+}
+impl core::fmt::Display for TransportRequestBodyResult {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Published => write!(f, "published"),
+            Self::Reconcile => write!(f, "reconcile"),
+            Self::Failed => write!(f, "failed"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyStage {
+    #[serde(rename = "endpoint_bind")]
+    #[default]
+    EndpointBind,
+    #[serde(rename = "transfer_parameters")]
+    TransferParameters,
+    #[serde(rename = "target_validation")]
+    TargetValidation,
+    #[serde(rename = "grant_validation")]
+    GrantValidation,
+    #[serde(rename = "opening_deadline")]
+    OpeningDeadline,
+    #[serde(rename = "connect_setup")]
+    ConnectSetup,
+    #[serde(rename = "quic_handshake")]
+    QuicHandshake,
+    #[serde(rename = "alpn")]
+    Alpn,
+    #[serde(rename = "peer_verification")]
+    PeerVerification,
+    #[serde(rename = "open_stream")]
+    OpenStream,
+    #[serde(rename = "retry_delay")]
+    RetryDelay,
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "transfer")]
+    Transfer,
+    #[serde(rename = "reconcile")]
+    Reconcile,
+    #[serde(rename = "complete")]
+    Complete,
+}
+impl core::fmt::Display for TransportRequestBodyStage {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::EndpointBind => write!(f, "endpoint_bind"),
+            Self::TransferParameters => write!(f, "transfer_parameters"),
+            Self::TargetValidation => write!(f, "target_validation"),
+            Self::GrantValidation => write!(f, "grant_validation"),
+            Self::OpeningDeadline => write!(f, "opening_deadline"),
+            Self::ConnectSetup => write!(f, "connect_setup"),
+            Self::QuicHandshake => write!(f, "quic_handshake"),
+            Self::Alpn => write!(f, "alpn"),
+            Self::PeerVerification => write!(f, "peer_verification"),
+            Self::OpenStream => write!(f, "open_stream"),
+            Self::RetryDelay => write!(f, "retry_delay"),
+            Self::Open => write!(f, "open"),
+            Self::Transfer => write!(f, "transfer"),
+            Self::Reconcile => write!(f, "reconcile"),
+            Self::Complete => write!(f, "complete"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyReason {
+    #[serde(rename = "bind_failed")]
+    #[default]
+    BindFailed,
+    #[serde(rename = "deadline_elapsed")]
+    DeadlineElapsed,
+    #[serde(rename = "self_connect")]
+    SelfConnect,
+    #[serde(rename = "address_unavailable")]
+    AddressUnavailable,
+    #[serde(rename = "locally_rejected")]
+    LocallyRejected,
+    #[serde(rename = "endpoint_closed")]
+    EndpointClosed,
+    #[serde(rename = "connect_setup_failed")]
+    ConnectSetupFailed,
+    #[serde(rename = "peer_authentication_failed")]
+    PeerAuthenticationFailed,
+    #[serde(rename = "connection_timed_out")]
+    ConnectionTimedOut,
+    #[serde(rename = "connection_reset")]
+    ConnectionReset,
+    #[serde(rename = "connection_closed")]
+    ConnectionClosed,
+    #[serde(rename = "transport_error")]
+    TransportError,
+    #[serde(rename = "grant_unavailable")]
+    GrantUnavailable,
+    #[serde(rename = "addresses_unavailable")]
+    AddressesUnavailable,
+    #[serde(rename = "invalid_address")]
+    InvalidAddress,
+    #[serde(rename = "operation_expired")]
+    OperationExpired,
+    #[serde(rename = "invalid_target")]
+    InvalidTarget,
+    #[serde(rename = "invalid_grant")]
+    InvalidGrant,
+    #[serde(rename = "admission_expired")]
+    AdmissionExpired,
+    #[serde(rename = "unsupported_alpn")]
+    UnsupportedAlpn,
+    #[serde(rename = "peer_mismatch")]
+    PeerMismatch,
+    #[serde(rename = "operation_failed")]
+    OperationFailed,
+    #[serde(rename = "none")]
+    None,
+    #[serde(rename = "receiver_unavailable")]
+    ReceiverUnavailable,
+    #[serde(rename = "reply_lost")]
+    ReplyLost,
+}
+impl core::fmt::Display for TransportRequestBodyReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::BindFailed => write!(f, "bind_failed"),
+            Self::DeadlineElapsed => write!(f, "deadline_elapsed"),
+            Self::SelfConnect => write!(f, "self_connect"),
+            Self::AddressUnavailable => write!(f, "address_unavailable"),
+            Self::LocallyRejected => write!(f, "locally_rejected"),
+            Self::EndpointClosed => write!(f, "endpoint_closed"),
+            Self::ConnectSetupFailed => write!(f, "connect_setup_failed"),
+            Self::PeerAuthenticationFailed => write!(f, "peer_authentication_failed"),
+            Self::ConnectionTimedOut => write!(f, "connection_timed_out"),
+            Self::ConnectionReset => write!(f, "connection_reset"),
+            Self::ConnectionClosed => write!(f, "connection_closed"),
+            Self::TransportError => write!(f, "transport_error"),
+            Self::GrantUnavailable => write!(f, "grant_unavailable"),
+            Self::AddressesUnavailable => write!(f, "addresses_unavailable"),
+            Self::InvalidAddress => write!(f, "invalid_address"),
+            Self::OperationExpired => write!(f, "operation_expired"),
+            Self::InvalidTarget => write!(f, "invalid_target"),
+            Self::InvalidGrant => write!(f, "invalid_grant"),
+            Self::AdmissionExpired => write!(f, "admission_expired"),
+            Self::UnsupportedAlpn => write!(f, "unsupported_alpn"),
+            Self::PeerMismatch => write!(f, "peer_mismatch"),
+            Self::OperationFailed => write!(f, "operation_failed"),
+            Self::None => write!(f, "none"),
+            Self::ReceiverUnavailable => write!(f, "receiver_unavailable"),
+            Self::ReplyLost => write!(f, "reply_lost"),
+        }
+    }
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TransportRequestBodyFailure {
+    pub stage: TransportRequestBodyStage,
+    pub reason: TransportRequestBodyReason,
+    #[validate(range(min = 0i64, max = 65_535i64))]
+    pub attempt: i64,
+    #[serde(rename = "elapsedMs")]
+    #[validate(range(min = 0i64, max = 86_400_000i64))]
+    pub elapsed_ms: i64,
+    #[serde(rename = "stageElapsedMs")]
+    #[validate(range(min = 0i64, max = 86_400_000i64))]
+    pub stage_elapsed_ms: i64,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct ReceivedResponse {
+    pub received: bool,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum ResolveRequestBodySelectionSource {

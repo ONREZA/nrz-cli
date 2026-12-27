@@ -29338,6 +29338,13 @@
                     "restorePending": {
                       "type": "boolean"
                     },
+                    "passwordRotationPending": {
+                      "type": "boolean"
+                    },
+                    "passwordGeneration": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
                     "powerAvailable": {
                       "type": "boolean"
                     },
@@ -30119,6 +30126,10 @@
                     "password": {
                       "type": "string"
                     },
+                    "passwordGeneration": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
+                    },
                     "pendingCuSize": {
                       "type": "number"
                     }
@@ -30342,6 +30353,10 @@
                     },
                     "password": {
                       "type": "string"
+                    },
+                    "passwordGeneration": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,18}$"
                     },
                     "pendingCuSize": {
                       "type": "number"
@@ -36720,6 +36735,11 @@
                         }
                       ]
                     },
+                    "receiverRelayUrl": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^https:\\/\\/[a-zA-Z0-9.-]+\\/?$"
+                    },
                     "receiverDirectAddresses": {
                       "type": "array",
                       "items": {
@@ -36761,6 +36781,487 @@
                     "terminalAt"
                   ],
                   "additionalProperties": false,
+                  "$schema": "https://json-schema.org/draft/2020-12/schema"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError400"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError401"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response for status 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError402"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError403"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError404"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Response for status 408",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError408"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError409"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Response for status 410",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError410"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response for status 413",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError413"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError422"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Response for status 426",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError426"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response for status 429",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError429"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError500"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response for status 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError503"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/deployments/{id}/static-source-v2/transport": {
+      "post": {
+        "operationId": "postV1DeploymentsByIdStaticSourceV2Transport",
+        "summary": "Report client-observed publication transport",
+        "description": "Best-effort transport diagnostics for a single CLI publication. Never changes the publication state.",
+        "tags": [
+          "Deployments"
+        ],
+        "security": [
+          {
+            "sessionCookieAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "bearerApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "deploymentId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "operationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "cliIdempotencyKey": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "attempts": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "socketRebound": {
+                    "type": "boolean"
+                  },
+                  "firstAcceptedAttempt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "connectedMs": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "proxy": {
+                    "type": "boolean"
+                  },
+                  "relayOffered": {
+                    "type": "boolean"
+                  },
+                  "relayState": {
+                    "enum": [
+                      "absent",
+                      "unattempted",
+                      "invalid",
+                      "bind_failed",
+                      "configured",
+                      "connected",
+                      "denied",
+                      "incompatible",
+                      "connection_failed"
+                    ],
+                    "type": "string"
+                  },
+                  "resumed": {
+                    "type": "boolean"
+                  },
+                  "firstPath": {
+                    "enum": [
+                      "direct",
+                      "relay",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "lastPath": {
+                    "enum": [
+                      "direct",
+                      "relay",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "acceptedMs": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "firstRequestMs": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "elapsedMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400000
+                  },
+                  "result": {
+                    "enum": [
+                      "published",
+                      "reconcile",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "stage": {
+                    "enum": [
+                      "endpoint_bind",
+                      "transfer_parameters",
+                      "target_validation",
+                      "grant_validation",
+                      "opening_deadline",
+                      "connect_setup",
+                      "quic_handshake",
+                      "alpn",
+                      "peer_verification",
+                      "open_stream",
+                      "retry_delay",
+                      "open",
+                      "transfer",
+                      "reconcile",
+                      "complete"
+                    ],
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "bind_failed",
+                      "deadline_elapsed",
+                      "self_connect",
+                      "address_unavailable",
+                      "locally_rejected",
+                      "endpoint_closed",
+                      "connect_setup_failed",
+                      "peer_authentication_failed",
+                      "connection_timed_out",
+                      "connection_reset",
+                      "connection_closed",
+                      "transport_error",
+                      "grant_unavailable",
+                      "addresses_unavailable",
+                      "invalid_address",
+                      "operation_expired",
+                      "invalid_target",
+                      "invalid_grant",
+                      "admission_expired",
+                      "unsupported_alpn",
+                      "peer_mismatch",
+                      "operation_failed",
+                      "none",
+                      "receiver_unavailable",
+                      "reply_lost"
+                    ],
+                    "type": "string"
+                  },
+                  "failures": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "stage": {
+                          "enum": [
+                            "endpoint_bind",
+                            "transfer_parameters",
+                            "target_validation",
+                            "grant_validation",
+                            "opening_deadline",
+                            "connect_setup",
+                            "quic_handshake",
+                            "alpn",
+                            "peer_verification",
+                            "open_stream",
+                            "retry_delay",
+                            "open",
+                            "transfer",
+                            "reconcile",
+                            "complete"
+                          ],
+                          "type": "string"
+                        },
+                        "reason": {
+                          "enum": [
+                            "bind_failed",
+                            "deadline_elapsed",
+                            "self_connect",
+                            "address_unavailable",
+                            "locally_rejected",
+                            "endpoint_closed",
+                            "connect_setup_failed",
+                            "peer_authentication_failed",
+                            "connection_timed_out",
+                            "connection_reset",
+                            "connection_closed",
+                            "transport_error",
+                            "grant_unavailable",
+                            "addresses_unavailable",
+                            "invalid_address",
+                            "operation_expired",
+                            "invalid_target",
+                            "invalid_grant",
+                            "admission_expired",
+                            "unsupported_alpn",
+                            "peer_mismatch",
+                            "operation_failed",
+                            "none",
+                            "receiver_unavailable",
+                            "reply_lost"
+                          ],
+                          "type": "string"
+                        },
+                        "attempt": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        },
+                        "elapsedMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 86400000
+                        },
+                        "stageElapsedMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 86400000
+                        }
+                      },
+                      "required": [
+                        "stage",
+                        "reason",
+                        "attempt",
+                        "elapsedMs",
+                        "stageElapsedMs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 8
+                  }
+                },
+                "required": [
+                  "deploymentId",
+                  "operationId",
+                  "cliIdempotencyKey",
+                  "attempts",
+                  "socketRebound",
+                  "firstAcceptedAttempt",
+                  "connectedMs",
+                  "proxy",
+                  "relayOffered",
+                  "relayState",
+                  "resumed",
+                  "firstPath",
+                  "lastPath",
+                  "acceptedMs",
+                  "firstRequestMs",
+                  "elapsedMs",
+                  "result",
+                  "stage",
+                  "reason",
+                  "failures"
+                ],
+                "additionalProperties": false,
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "received"
+                  ],
                   "$schema": "https://json-schema.org/draft/2020-12/schema"
                 }
               }

@@ -2071,6 +2071,27 @@ impl PlatformClient {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1deploymentsByIdStaticSourceV2admitRequest::parse_response(response).await?)
     }
+    /// Report client-observed publication transport
+    ///
+    /// Best-effort transport diagnostics for a single CLI publication. Never changes the publication state.
+    ///
+    /// * Path: `POST /v1/deployments/{id}/static-source-v2/transport`
+    pub async fn post_v1deployments_by_id_static_source_v2transport(
+        &self,
+        request: PostV1deploymentsByIdStaticSourceV2transportRequest,
+    ) -> anyhow::Result<PostV1deploymentsByIdStaticSourceV2transportResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("static-source-v2")
+            .push("transport");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1deploymentsByIdStaticSourceV2transportRequest::parse_response(response).await?)
+    }
     /// Resolve execution context
     ///
     /// * Path: `POST /v1/projects/{id}/execution-context/resolve`
@@ -4245,6 +4266,27 @@ impl PlatformClientRaw {
             .push(&request.path.id.to_string())
             .push("static-source-v2")
             .push("admit");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Report client-observed publication transport
+    ///
+    /// Best-effort transport diagnostics for a single CLI publication. Never changes the publication state.
+    ///
+    /// * Path: `POST /v1/deployments/{id}/static-source-v2/transport`
+    pub async fn post_v1deployments_by_id_static_source_v2transport(
+        &self,
+        request: PostV1deploymentsByIdStaticSourceV2transportRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("static-source-v2")
+            .push("transport");
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
