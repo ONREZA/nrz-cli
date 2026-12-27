@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.64.0] - 2026-12-27
+
+### ✨ Features
+
+- **cli:** recover uploads and diagnose edge paths ([be48f70](https://github.com/ONREZA/nrz-cli/commit/be48f70ed92e578cafba104a8ef8379c1a2e328c))
+
 ## [0.63.0] - 2026-12-26
 
 ### ✨ Features
