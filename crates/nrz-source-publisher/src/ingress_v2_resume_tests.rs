@@ -241,6 +241,7 @@ async fn resume_unavailable_requires_authenticated_reconciliation() {
     tokio::time::timeout(Duration::from_secs(10), async {
         let receiver = receiver(wire::RESUME_ALPN).await;
         let (provider, hash, _) = fixture().await;
+        let observation = provider.observation.clone();
         let task = start_publish(provider, &receiver, hash);
         let (connection, _control) = accept(&receiver, false).await;
         connection.close(0u32.into(), b"published receipt lost");
@@ -255,6 +256,17 @@ async fn resume_unavailable_requires_authenticated_reconciliation() {
             .unwrap();
         send.finish().unwrap();
         assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Reconcile);
+        let report = observation.report().unwrap();
+        assert_eq!(report["result"], "reconcile");
+        assert_eq!(report["reason"], "reply_lost");
+        assert_eq!(report["stage"], "reconcile");
+        assert_eq!(report["resumed"], true);
+        let interruptions = report["failures"].as_array().unwrap();
+        assert_eq!(
+            interruptions.last().unwrap()["reason"],
+            "receiver_unavailable"
+        );
+        assert_eq!(interruptions.last().unwrap()["stage"], "open");
         receiver.close().await;
     })
     .await
@@ -727,6 +739,7 @@ async fn truncated_terminal_uses_exact_readback_but_wrong_publication_fails() {
 async fn truncated_acceptance_checks_custody_before_resuming() {
     let receiver = receiver(wire::RESUME_ALPN).await;
     let (provider, hash, _) = fixture().await;
+    let observation = provider.observation.clone();
     let deadline = Instant::now() + Duration::from_secs(5);
     let (started, observed) = tokio::sync::oneshot::channel();
     let mut started = Some(started);
@@ -760,6 +773,11 @@ async fn truncated_acceptance_checks_custody_before_resuming() {
     })
     .await
     .unwrap();
+    let report = observation.report().unwrap();
+    assert_eq!(report["resumed"], true);
+    assert_eq!(report["failures"][0]["reason"], "reply_lost");
+    assert_eq!(report["failures"][0]["stage"], "open");
+    assert_eq!(report["firstAcceptedAttempt"], 2);
     receiver.close().await;
 }
 
@@ -1137,6 +1155,9 @@ fn relay_requires_https_on_the_root_without_credentials() {
     for bad in [
         "http://edge.example",
         "https://edge.example:8080/",
+        "https://edge.example:443/",
+        "https://edge.example/other/..",
+        "https://:password@edge.example/",
         "https://user@edge.example/",
         "https://edge.example/path",
         "https://edge.example/?token=bad",
@@ -1164,6 +1185,9 @@ async fn expiration_while_waiting_for_a_pull_preserves_the_transport_cause() {
     assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Reconcile);
     let report = report.report().unwrap();
     assert_eq!(report["stage"], "transfer");
+    assert_eq!(report["relayOffered"], false);
+    assert_eq!(report["relayState"], "absent");
+    assert!(report["elapsedMs"].as_u64().unwrap() >= 1000);
     assert_eq!(report["reason"], "deadline_elapsed");
     receiver.close().await;
 }
@@ -1308,6 +1332,8 @@ async fn verified_relay_transfer(proxied: bool) {
     let report = observation.report().unwrap();
     assert_eq!(report["result"], "published");
     assert_eq!(report["firstPath"], "relay");
+    assert!(report["wssConnected"].as_u64().unwrap() > 0);
+    assert!(report["elapsedMs"].as_u64().unwrap() >= report["firstRequestMs"].as_u64().unwrap());
     assert_eq!(report["acceptedPath"], "relay");
     assert_eq!(report["firstRequestPath"], "relay");
     assert_eq!(report["paths"]["relaySelected"], true);
@@ -1469,4 +1495,86 @@ async fn invalid_peer_does_not_count_as_udp_bind_failure() {
     assert_eq!(report["stage"], "target_validation");
     assert_eq!(report["reason"], "invalid_target");
     edge.close().await;
+}
+
+#[tokio::test]
+async fn retry_without_path_loss_keeps_the_bound_socket() {
+    let mut provider = TransferProvider::bind([]).await.unwrap();
+    let observation =
+        provider.observe_transport(Some("https://edge.example/invalid"), String::new());
+    provider
+        .bind_admitted(Instant::now() + Duration::from_secs(2))
+        .await
+        .unwrap();
+    provider
+        .wait_for_retry(Instant::now() + Duration::from_millis(100), false)
+        .await;
+    let progress = OpeningProgress::new(4);
+    observation.finish(&progress, &Ok(PublicationOutcome::Reconcile), false);
+    let report = observation.report().unwrap();
+    assert_eq!(report["relayOffered"], true);
+    assert_eq!(report["relayState"], "invalid");
+    assert_eq!(report["socketRebound"], false);
+    assert!(report["elapsedMs"].as_u64().unwrap() >= 90);
+    provider.endpoint.unwrap().close().await;
+}
+
+#[test]
+fn proxy_environment_skips_empty_overrides_and_honors_bypass() {
+    // Change the proxy environment only in a dedicated test process.
+    if std::env::var_os("NRZ_PROXY_FIXTURE").is_some() {
+        let target = relay::parse_relay("https://edge.example/").unwrap();
+        let skipped = relay::parse_relay("https://skip.example/").unwrap();
+        assert_eq!(
+            relay::proxy(&target).unwrap().as_str(),
+            "http://127.0.0.1:32109/"
+        );
+        assert!(relay::proxy(&skipped).is_none());
+        eprintln!("checked relay proxy");
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "proxy_environment_skips_empty_overrides_and_honors_bypass",
+            "--nocapture",
+        ])
+        .env("NRZ_PROXY_FIXTURE", "1")
+        .env("HTTPS_PROXY", "")
+        .env("https_proxy", "http://127.0.0.1:32109")
+        .env("NO_PROXY", "skip.example")
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && errors.contains("checked relay proxy"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn opening_and_transfer_failures_share_eight_diagnostic_slots() {
+    let observation = TransportObservation::default();
+    let mut progress = OpeningProgress::new(4);
+    for _ in 0..3 {
+        progress.begin_attempt();
+        progress.record(&anyhow::anyhow!("local diagnostics only"));
+    }
+    let lost = Ok(PublicationOutcome::Reconcile);
+    for attempt in 1..=7 {
+        observation.attempt(attempt == 2);
+        observation.stage("transfer");
+        observation.interrupted(&progress, &lost, attempt == 5);
+    }
+    observation.finish(&progress, &lost, false);
+    let report = observation.report().unwrap();
+    let failures = report["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 8);
+    assert_eq!(failures[3]["reason"], "reply_lost");
+    assert_eq!(failures[7]["reason"], "receiver_unavailable");
+    assert_eq!(failures[7]["stage"], "transfer");
+    assert_eq!(failures[7]["attempt"], 5);
+    assert_eq!(report["resumed"], true);
+    assert_eq!(report["attempts"], 7);
+    assert!(!report.to_string().contains("local diagnostics"));
+    assert!(observation.report().is_none());
 }

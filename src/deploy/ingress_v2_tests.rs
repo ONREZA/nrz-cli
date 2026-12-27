@@ -266,6 +266,34 @@ async fn only_an_unopened_transfer_for_the_same_operation_releases_pre_source_cu
 }
 
 #[test]
+fn transfer_grant_has_a_nonempty_bounded_wire_representation() {
+    let now = chrono::Utc::now();
+    for size in [0, 1, 8192, 8193] {
+        let admitted = nrz_api::Admit200Response {
+            operation_id: Uuid::from_u128(42),
+            transfer_grant: Some("g".repeat(size)),
+            receiver_direct_addresses: Some(vec!["127.0.0.1:18571".into()]),
+            expires_at: now + chrono::TimeDelta::minutes(5),
+            observation_valid_until: now + chrono::TimeDelta::minutes(1),
+            ..Default::default()
+        };
+        let mut protected = true;
+        let result = prepare_admitted_transfer(&admitted, &mut protected);
+        if matches!(size, 1 | 8192) {
+            let parameters = result.expect("valid grant");
+            assert!(protected);
+            assert_eq!(parameters.grant.len(), size);
+            assert_eq!(parameters.addresses[0].port(), 18571);
+            assert!(parameters.opening_deadline < parameters.deadline);
+        } else {
+            let failure = result.err().expect("invalid grant");
+            assert!(!protected);
+            assert_eq!(parameter_failure(&failure, true)["reason"], "invalid_grant");
+        }
+    }
+}
+
+#[test]
 fn an_expired_validated_active_admission_releases_pre_source_custody() {
     let request = admission_body();
     let scope = Uuid::from_u128(5).to_string();
@@ -677,15 +705,25 @@ async fn transport_report_sends_the_admitted_operation_and_nullable_timings() {
     report["deploymentId"] = body.deployment_id.to_string().into();
     report["operationId"] = body.operation_id.to_string().into();
     report["cliIdempotencyKey"] = body.cli_idempotency_key.to_string().into();
-    let expected = report.clone();
+    let (observed, mut requests) = tokio::sync::mpsc::unbounded_channel();
     let app = Router::new().route(
         "/v1/deployments/{id}/static-source-v2/transport",
-        post(move |Json(actual): Json<serde_json::Value>| async move {
-            assert_eq!(actual, expected);
-            Json(serde_json::json!({"received":true}))
-        }),
+        post(
+            move |axum::extract::Path(id): axum::extract::Path<String>,
+                  Json(actual): Json<serde_json::Value>| async move {
+                observed.send((id, actual)).unwrap();
+                Json(serde_json::json!({"received":true}))
+            },
+        ),
     );
     let (client, server) = crate::test_support::serve_api(app).await;
-    client.report_source_transport(report).await.unwrap();
+    client
+        .report_source_transport(report.clone())
+        .await
+        .unwrap();
+    let (id, actual) = requests.try_recv().expect("server received the report");
+    assert_eq!(id, body.deployment_id.to_string());
+    assert_eq!(actual, report);
+    assert!(requests.try_recv().is_err());
     server.abort();
 }
