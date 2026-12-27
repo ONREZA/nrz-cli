@@ -2092,6 +2092,60 @@ impl PlatformClient {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1deploymentsByIdStaticSourceV2transportRequest::parse_response(response).await?)
     }
+    /// Verify project permissions for a temporary local development session
+    ///
+    /// * Path: `POST /v1/projects/{id}/dev-access`
+    pub async fn post_v1projects_by_id_dev_access(
+        &self,
+        request: PostV1projectsByIdDevAccessRequest,
+    ) -> anyhow::Result<PostV1projectsByIdDevAccessResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("dev-access");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1projectsByIdDevAccessRequest::parse_response(response).await?)
+    }
+    /// Authorize one read through an opted-in protected preview adapter
+    ///
+    /// * Path: `POST /v1/projects/{id}/dev-connect`
+    pub async fn post_v1projects_by_id_dev_connect(
+        &self,
+        request: PostV1projectsByIdDevConnectRequest,
+    ) -> anyhow::Result<PostV1projectsByIdDevConnectResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("dev-connect");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1projectsByIdDevConnectRequest::parse_response(response).await?)
+    }
+    /// Check connectivity to an eligible source receiver without publishing
+    ///
+    /// * Path: `POST /v1/projects/{id}/source-network`
+    pub async fn post_v1projects_by_id_source_network(
+        &self,
+        request: PostV1projectsByIdSourceNetworkRequest,
+    ) -> anyhow::Result<PostV1projectsByIdSourceNetworkResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("source-network");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1projectsByIdSourceNetworkRequest::parse_response(response).await?)
+    }
     /// Resolve execution context
     ///
     /// * Path: `POST /v1/projects/{id}/execution-context/resolve`
@@ -4287,6 +4341,60 @@ impl PlatformClientRaw {
             .push(&request.path.id.to_string())
             .push("static-source-v2")
             .push("transport");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Verify project permissions for a temporary local development session
+    ///
+    /// * Path: `POST /v1/projects/{id}/dev-access`
+    pub async fn post_v1projects_by_id_dev_access(
+        &self,
+        request: PostV1projectsByIdDevAccessRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("dev-access");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Authorize one read through an opted-in protected preview adapter
+    ///
+    /// * Path: `POST /v1/projects/{id}/dev-connect`
+    pub async fn post_v1projects_by_id_dev_connect(
+        &self,
+        request: PostV1projectsByIdDevConnectRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("dev-connect");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Check connectivity to an eligible source receiver without publishing
+    ///
+    /// * Path: `POST /v1/projects/{id}/source-network`
+    pub async fn post_v1projects_by_id_source_network(
+        &self,
+        request: PostV1projectsByIdSourceNetworkRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("projects")
+            .push(&request.path.id.to_string())
+            .push("source-network");
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }

@@ -14,6 +14,7 @@ mod build_logs;
 pub mod client;
 mod databases;
 mod deployments;
+mod dev_access;
 mod domains;
 mod endpoints;
 mod environments;
@@ -29,6 +30,7 @@ mod releases;
 mod runtime_logs;
 mod service_config;
 mod services;
+mod source_network;
 mod workspace_hobby;
 
 #[cfg(test)]

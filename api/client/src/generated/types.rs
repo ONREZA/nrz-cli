@@ -30,12 +30,17 @@ static REGEX_ATTACHMENT_REQUEST_BODY_EXPECTED_GENERATION: std::sync::LazyLock<re
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[1-9][0-9]{0,18}:[1-9][0-9]{0,18}$").expect("invalid regex")
     });
-static REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,18}$").expect("invalid regex"));
 static REGEX_DEVICE200RESPONSE_USER_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[BCDFGHJKLMNPQRSTVWXZ2345679]{4}-[BCDFGHJKLMNPQRSTVWXZ2345679]{4}$")
             .expect("invalid regex")
+    });
+static REGEX_DEV_ACCESS_REQUEST_BODY_WORKSPACE_BINDING_GENERATION: std::sync::LazyLock<
+    regex::Regex,
+> = std::sync::LazyLock::new(|| regex::Regex::new("^[1-9][0-9]{0,18}$").expect("invalid regex"));
+static REGEX_DEV_CONNECT_REQUEST_BODY_PORT_NAME: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$").expect("invalid regex")
     });
 static REGEX_DOMAIN_RESPONSE2ITEM_ZONE_NAME: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
@@ -101,6 +106,12 @@ static REGEX_REQUEST_REQUEST_BODY_OBJECT_KEY: std::sync::LazyLock<regex::Regex> 
         )
         .expect("invalid regex")
     });
+static REGEX_SOURCE_NETWORK_REQUEST_BODY_CLI_ENDPOINT_ID: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new("^[a-f0-9]{64}$").expect("invalid regex"));
+static REGEX_SOURCE_NETWORK_REQUEST_BODY_NODE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^edge-[a-z0-9-]*[a-z0-9]$").expect("invalid regex")
+    });
 static REGEX_SOURCE_PATH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new("\\.nrz-fn\\.(?:ts|tsx|js|jsx|mjs)$").expect("invalid regex")
 });
@@ -125,6 +136,11 @@ static REGEX_STATUS200RESPONSE_RUNTIME_ARTIFACT_GRAPH_RUNTIME_LAYER_RUNTIME_CONF
 static REGEX_STEP_KIND_OBJECT_R_USE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| {
         regex::Regex::new("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$").expect("invalid regex")
+    });
+static REGEX_TARGET_RESPONSE_ITEM_PROOF: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| {
+        regex::Regex::new("^probe\\.[a-zA-Z0-9_-]+\\.\\d+\\.[a-zA-Z0-9+/]+=*$")
+            .expect("invalid regex")
     });
 static REGEX_TOKEN_REQUEST_BODY_DEVICE_CODE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new("^[A-Za-z0-9]{40}$").expect("invalid regex"));
@@ -18493,6 +18509,34 @@ pub struct TransportRequestBody {
     pub resumed: bool,
     #[serde(rename = "firstPath")]
     pub first_path: TransportRequestBodyFirstPath,
+    #[serde(rename = "acceptedPath")]
+    pub accepted_path: TransportRequestBodyFirstPath,
+    #[serde(rename = "firstRequestPath")]
+    pub first_request_path: TransportRequestBodyFirstPath,
+    #[validate(nested)]
+    pub paths: Option<TransportRequestBodyPaths>,
+    #[serde(rename = "relayProbe")]
+    pub relay_probe: Option<TransportRequestBodyRelayProbe>,
+    #[serde(rename = "udpBindFailed")]
+    pub udp_bind_failed: Option<bool>,
+    #[serde(rename = "encodedBytes")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub encoded_bytes: Option<i64>,
+    #[serde(rename = "outboardReuses")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub outboard_reuses: Option<i64>,
+    #[serde(rename = "wssConnected")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub wss_connected: Option<i64>,
+    #[serde(rename = "wssFailed")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub wss_failed: Option<i64>,
+    #[serde(rename = "wssClosed")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub wss_closed: Option<i64>,
+    #[serde(rename = "queueDrops")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub queue_drops: Option<i64>,
     #[serde(rename = "lastPath")]
     pub last_path: TransportRequestBodyFirstPath,
     #[serde(deserialize_with = "Option::deserialize", rename = "acceptedMs")]
@@ -18622,6 +18666,504 @@ impl PostV1deploymentsByIdStaticSourceV2transportRequest {
 pub enum PostV1deploymentsByIdStaticSourceV2transportResponse {
     ///200: Response for status 200
     Ok(ReceivedResponse),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct DevAccessRequestBody {
+    #[serde(rename = "serviceId")]
+    pub service_id: uuid::Uuid,
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "workspaceBindingGeneration")]
+    #[validate(regex(path = "REGEX_DEV_ACCESS_REQUEST_BODY_WORKSPACE_BINDING_GENERATION"))]
+    pub workspace_binding_generation: String,
+    #[serde(rename = "hostId")]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub host_id: String,
+    #[serde(rename = "viewerId")]
+    #[validate(regex(path = "REGEX_ADMIT_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub viewer_id: String,
+    pub phase: DevAccessRequestBodyPhase,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub proof: Option<uuid::Uuid>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdDevAccessRequestPath {
+    pub id: uuid::Uuid,
+}
+/// Verify project permissions for a temporary local development session
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdDevAccessRequest {
+    pub path: PostV1projectsByIdDevAccessRequestPath,
+    #[validate(nested)]
+    pub body: DevAccessRequestBody,
+}
+impl PostV1projectsByIdDevAccessRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1projectsByIdDevAccessResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<ProofResponse>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevAccessResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1projectsByIdDevAccessResponse::Unknown);
+    }
+}
+/// Response types for postV1ProjectsByIdDevAccess
+#[derive(Debug, Clone)]
+pub enum PostV1projectsByIdDevAccessResponse {
+    ///200: Response for status 200
+    Ok(ProofResponse),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct DevConnectRequestBody {
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    #[serde(rename = "adapterDeploymentId")]
+    pub adapter_deployment_id: uuid::Uuid,
+    #[serde(rename = "serviceId")]
+    pub service_id: uuid::Uuid,
+    #[serde(rename = "layerName")]
+    #[validate(
+        length(min = 1u64, max = 64u64),
+        regex(
+            path = "REGEX_PUT_V1PROJECTS_BY_ID_SERVICES_BY_SERVICE_ID_ENVIRONMENTS_BY_ENVIRONMENT_ID_ENDPOINTS_BY_LAYER_NAME_EXPORT_REQUEST_PATH_LAYER_NAME"
+        )
+    )]
+    pub layer_name: String,
+    #[serde(rename = "adapterLayerName")]
+    #[validate(
+        length(min = 1u64, max = 64u64),
+        regex(
+            path = "REGEX_PUT_V1PROJECTS_BY_ID_SERVICES_BY_SERVICE_ID_ENVIRONMENTS_BY_ENVIRONMENT_ID_ENDPOINTS_BY_LAYER_NAME_EXPORT_REQUEST_PATH_LAYER_NAME"
+        )
+    )]
+    pub adapter_layer_name: String,
+    #[serde(rename = "portName")]
+    #[validate(regex(path = "REGEX_DEV_CONNECT_REQUEST_BODY_PORT_NAME"))]
+    pub port_name: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub path: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub binding: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdDevConnectRequestPath {
+    pub id: uuid::Uuid,
+}
+/// Authorize one read through an opted-in protected preview adapter
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdDevConnectRequest {
+    pub path: PostV1projectsByIdDevConnectRequestPath,
+    #[validate(nested)]
+    pub body: DevConnectRequestBody,
+}
+impl PostV1projectsByIdDevConnectRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1projectsByIdDevConnectResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<DevConnect200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdDevConnectResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1projectsByIdDevConnectResponse::Unknown);
+    }
+}
+/// Response types for postV1ProjectsByIdDevConnect
+#[derive(Debug, Clone)]
+pub enum PostV1projectsByIdDevConnectResponse {
+    ///200: Response for status 200
+    Ok(DevConnect200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SourceNetworkRequestBody {
+    #[serde(rename = "cliEndpointId")]
+    #[validate(regex(path = "REGEX_SOURCE_NETWORK_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub cli_endpoint_id: String,
+    #[validate(
+        length(max = 53u64),
+        regex(path = "REGEX_SOURCE_NETWORK_REQUEST_BODY_NODE")
+    )]
+    pub node: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdSourceNetworkRequestPath {
+    pub id: uuid::Uuid,
+}
+/// Check connectivity to an eligible source receiver without publishing
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct PostV1projectsByIdSourceNetworkRequest {
+    pub path: PostV1projectsByIdSourceNetworkRequestPath,
+    #[validate(nested)]
+    pub body: SourceNetworkRequestBody,
+}
+impl PostV1projectsByIdSourceNetworkRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<PostV1projectsByIdSourceNetworkResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<TargetResponse>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::PaymentRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::ContentTooLarge(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::UpgradeRequired(
+                data,
+            ));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::TooManyRequests(
+                data,
+            ));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(PostV1projectsByIdSourceNetworkResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(PostV1projectsByIdSourceNetworkResponse::Unknown);
+    }
+}
+/// Response types for postV1ProjectsByIdSourceNetwork
+#[derive(Debug, Clone)]
+pub enum PostV1projectsByIdSourceNetworkResponse {
+    ///200: Response for status 200
+    Ok(TargetResponse),
     ///400: Response for status 400
     BadRequest(ApiError400),
     ///401: Response for status 401
@@ -30767,7 +31309,7 @@ pub struct Database200Response3 {
     #[serde(rename = "passwordRotationPending")]
     pub password_rotation_pending: Option<bool>,
     #[serde(rename = "passwordGeneration")]
-    #[validate(regex(path = "REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION"))]
+    #[validate(regex(path = "REGEX_DEV_ACCESS_REQUEST_BODY_WORKSPACE_BINDING_GENERATION"))]
     pub password_generation: Option<String>,
     #[serde(rename = "powerAvailable")]
     pub power_available: Option<bool>,
@@ -30914,7 +31456,7 @@ pub struct Database200Response5 {
     pub suspend_timeout_seconds: Option<i64>,
     pub password: Option<String>,
     #[serde(rename = "passwordGeneration")]
-    #[validate(regex(path = "REGEX_DATABASE200RESPONSE3_PASSWORD_GENERATION"))]
+    #[validate(regex(path = "REGEX_DEV_ACCESS_REQUEST_BODY_WORKSPACE_BINDING_GENERATION"))]
     pub password_generation: Option<String>,
     #[serde(rename = "pendingCuSize")]
     pub pending_cu_size: Option<f64>,
@@ -32193,6 +32735,66 @@ impl core::fmt::Display for TransportRequestBodyFirstPath {
         }
     }
 }
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TransportRequestBodyPathsDirect {
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub tx: i64,
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub rx: i64,
+    #[serde(rename = "lostPackets")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub lost_packets: i64,
+    #[serde(rename = "maxRttMs")]
+    #[validate(range(min = 0i64, max = 86_400_000i64))]
+    pub max_rtt_ms: i64,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TransportRequestBodyPaths {
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub switched: i64,
+    #[serde(rename = "toDirect")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub to_direct: i64,
+    #[serde(rename = "toRelay")]
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub to_relay: i64,
+    pub incomplete: bool,
+    #[serde(rename = "relaySelected")]
+    pub relay_selected: bool,
+    #[serde(rename = "directSelected")]
+    pub direct_selected: bool,
+    pub ipv4: bool,
+    pub ipv6: bool,
+    #[validate(nested)]
+    pub direct: TransportRequestBodyPathsDirect,
+    #[validate(nested)]
+    pub relay: TransportRequestBodyPathsDirect,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum TransportRequestBodyRelayProbe {
+    #[serde(rename = "unknown")]
+    #[default]
+    Unknown,
+    #[serde(rename = "selected")]
+    Selected,
+    #[serde(rename = "no_selection")]
+    NoSelection,
+}
+impl core::fmt::Display for TransportRequestBodyRelayProbe {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Unknown => write!(f, "unknown"),
+            Self::Selected => write!(f, "selected"),
+            Self::NoSelection => write!(f, "no_selection"),
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum TransportRequestBodyResult {
     #[serde(rename = "published")]
@@ -32375,6 +32977,81 @@ pub struct ReceivedResponse {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum DevAccessRequestBodyPhase {
+    #[serde(rename = "check")]
+    #[default]
+    Check,
+    #[serde(rename = "offer")]
+    Offer,
+    #[serde(rename = "join")]
+    Join,
+    #[serde(rename = "confirm")]
+    Confirm,
+}
+impl core::fmt::Display for DevAccessRequestBodyPhase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Check => write!(f, "check"),
+            Self::Offer => write!(f, "offer"),
+            Self::Join => write!(f, "join"),
+            Self::Confirm => write!(f, "confirm"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct ProofResponse {
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub proof: Option<uuid::Uuid>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct DevConnect200Response {
+    pub origin: String,
+    pub binding: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub proof: Option<uuid::Uuid>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TargetResponseItem {
+    #[validate(
+        length(max = 53u64),
+        regex(path = "REGEX_SOURCE_NETWORK_REQUEST_BODY_NODE")
+    )]
+    pub node: String,
+    #[validate(regex(path = "REGEX_SOURCE_NETWORK_REQUEST_BODY_CLI_ENDPOINT_ID"))]
+    pub receiver: String,
+    #[validate(length(min = 1u64, max = 16u64))]
+    pub addresses: Vec<String>,
+    pub relay: bool,
+    #[validate(length(max = 192u64), regex(path = "REGEX_TARGET_RESPONSE_ITEM_PROOF"))]
+    pub proof: String,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+#[serde(deny_unknown_fields)]
+pub struct TargetResponse {
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    #[validate(nested)]
+    pub target: Option<TargetResponseItem>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum ResolveRequestBodySelectionSource {

@@ -1,5 +1,6 @@
 pub mod inject;
 mod process;
+pub(crate) mod share;
 
 #[cfg(test)]
 mod inject_tests;
@@ -67,6 +68,7 @@ pub async fn run(
         .context("dev port 65535 leaves no port available for the local emulator")?;
 
     // 4. Resolve one platform execution context unless explicitly local-only.
+    let mut sharing = None;
     let extra_env = if args.local {
         std::collections::HashMap::new()
     } else {
@@ -99,6 +101,9 @@ pub async fn run(
             ),
             output::Phase::Dev,
         );
+        if args.share {
+            sharing = Some(share::Share::prepare(client, &materialized.context, port).await?);
+        }
         crate::execution_context::execution_environment(&materialized)
     };
 
@@ -155,6 +160,7 @@ pub async fn run(
         inspect_flag,
         &extra_env,
         json,
+        sharing,
     )
     .await?;
 

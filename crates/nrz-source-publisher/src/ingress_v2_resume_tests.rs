@@ -76,6 +76,13 @@ pub(super) async fn accept(
     resumed: bool,
 ) -> (Connection, iroh::endpoint::SendStream) {
     let connection = receiver.accept().await.unwrap().await.unwrap();
+    accept_open(connection, resumed).await
+}
+
+async fn accept_open(
+    connection: Connection,
+    resumed: bool,
+) -> (Connection, iroh::endpoint::SendStream) {
     let (mut send, mut receive) = connection.accept_bi().await.unwrap();
     if resumed {
         let request: Resume = read_frame(&mut receive, wire::MAX_OPEN_BYTES)
@@ -502,7 +509,8 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
             .unwrap();
         provider.relay = Some(format!("https://{port}/").parse().unwrap());
     }
-    let original = provider.endpoint.clone();
+    let original = provider.key.public();
+    let observation = provider.observation.clone();
     let mut target = target(&receiver, hash);
     let server = target.direct_addresses[0];
     let proxy = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -543,13 +551,13 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
     let serve = async {
         if after_acceptance {
             let (connection, _reply) = accept(&receiver, false).await;
-            assert_eq!(connection.remote_id(), original.id());
+            assert_eq!(connection.remote_id(), original);
             assert!(!fetch(&connection, hash, 0, true).await.is_empty());
             drop_original.set(true);
             connection.closed().await;
         }
         let (connection, mut reply) = accept(&receiver, after_acceptance).await;
-        assert_eq!(connection.remote_id(), original.id());
+        assert_eq!(connection.remote_id(), original);
         published(&mut reply, hash).await;
         connection
     };
@@ -558,7 +566,7 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
         (result, _connection) = async { tokio::join!(transfer, serve) } => {
             assert_eq!(result.unwrap(), PublicationOutcome::Published);
             assert!(fresh_path.get(), "resume bypassed the UDP proxy");
-            assert!(original.is_closed(), "superseded endpoint was not closed");
+            assert_eq!(observation.report().unwrap()["socketRebound"], true);
         }
         () = tokio::time::sleep_until(deadline + Duration::from_secs(1)) => panic!("retry timed out"),
     }
@@ -1165,16 +1173,29 @@ fn relay_fixture() -> (
     iroh_relay::tls::CaTlsConfig,
     iroh_relay::server::ServerConfig,
 ) {
+    relay_listener("127.0.0.1:0")
+}
+
+fn relay_listener(
+    bind: &str,
+) -> (
+    iroh::RelayUrl,
+    iroh_relay::tls::CaTlsConfig,
+    iroh_relay::server::ServerConfig,
+) {
     use iroh_relay::{
         server::{self, CertConfig, RelayUrls, ServerConfig, TlsConfig},
         tls::CaTlsConfig,
     };
     let (certs, server_config) = server::testing::self_signed_tls_certs_and_config();
     let ca = CaTlsConfig::custom_roots(certs);
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url: iroh::RelayUrl = format!("https://{}/", listener.local_addr().unwrap())
-        .parse()
-        .unwrap();
+    let listener = std::net::TcpListener::bind(bind).unwrap();
+    let url: iroh::RelayUrl = format!(
+        "https://127.0.0.1:{}/",
+        listener.local_addr().unwrap().port()
+    )
+    .parse()
+    .unwrap();
     let mut cfg = ServerConfig::default();
     let mut relay = server::RelayConfig::new(([127, 0, 0, 1], 0));
     relay.tls = Some(
@@ -1190,29 +1211,53 @@ async fn lost_path_during_wss_setup_keeps_the_only_route() {
     use iroh_relay::server::Server;
     let (url, ca, cfg) = relay_fixture();
     let (mut provider, _, _) = fixture().await;
-    let key = provider.endpoint.id();
+    let key = provider.key.public();
     provider.relay = Some(url.clone());
     provider.test_ca = Some(ca);
     let deadline = Instant::now() + Duration::from_secs(8);
-    provider.activate_relay(deadline).await;
+    provider.bind_admitted(deadline).await.unwrap();
     // TCP accepts but the TLS server has not yet started.
     provider
         .wait_for_retry(Instant::now() + Duration::from_millis(100), true)
         .await;
     assert_eq!(provider.relay, Some(url));
     let _guard = Server::spawn(cfg).await.unwrap();
-    tokio::time::timeout_at(deadline, provider.endpoint.online())
+    tokio::time::timeout_at(deadline, provider.endpoint.as_ref().unwrap().online())
         .await
         .unwrap();
-    assert_eq!(provider.endpoint.id(), key);
-    assert!(provider.endpoint.addr().ip_addrs().next().is_none());
-    provider.endpoint.close().await;
+    assert_eq!(provider.key.public(), key);
+    assert!(
+        provider
+            .endpoint
+            .as_ref()
+            .unwrap()
+            .addr()
+            .ip_addrs()
+            .next()
+            .is_none()
+    );
+    provider.endpoint.unwrap().close().await;
 }
 
 #[tokio::test]
 async fn relay_only_pulls_the_verified_suffix_with_one_admitted_identity() {
+    verified_relay_transfer(false).await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/patchbay/run.sh sets up an isolated CONNECT proxy"]
+async fn patchbay_connect() {
+    assert_eq!(std::env::var("NRZ_TEST_CONNECT").as_deref(), Ok("1"));
+    verified_relay_transfer(true).await;
+}
+
+async fn verified_relay_transfer(proxied: bool) {
     use iroh_relay::server::Server;
-    let (url, ca, cfg) = relay_fixture();
+    let (url, ca, cfg) = if proxied {
+        relay_listener("0.0.0.0:18443")
+    } else {
+        relay_fixture()
+    };
     let map = iroh::RelayConfig::new(url.clone(), None).into();
     let _guard = Server::spawn(cfg).await.unwrap();
     let receiver = receiver_builder(wire::GROUP_ALPN)
@@ -1226,23 +1271,33 @@ async fn relay_only_pulls_the_verified_suffix_with_one_admitted_identity() {
         .await
         .unwrap();
     let (mut provider, hash, bytes) = fixture().await;
-    let key = provider.endpoint.id();
+    let key = provider.key.public();
     let observation =
         provider.observe_transport(Some("https://edge.example/"), "test-coordinate".into());
     provider.relay = Some(url);
     provider.test_ca = Some(ca);
     let mut dst = target(&receiver, hash);
     dst.direct_addresses = vec!["127.0.0.1:1".parse().unwrap()];
-    let deadline = Instant::now() + Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(25);
     let task = tokio::spawn(provider.publish_resume_with_deadlines(
         dst,
         "original-grant".into(),
         deadline,
         deadline,
     ));
-    let (conn, mut ctrl) = tokio::time::timeout_at(deadline, accept(&receiver, false))
-        .await
-        .unwrap();
+    // A timed-out connection may arrive after its caller moved on.
+    // The production receiver keeps accepting independently of that handshake.
+    let (conn, mut ctrl) = tokio::time::timeout_at(deadline, async {
+        loop {
+            match receiver.accept().await.unwrap().await {
+                Ok(connection) => break accept_open(connection, false).await,
+                Err(error) if proxied => eprintln!("Retired handshake {error}"),
+                Err(error) => panic!("unexpected handshake failure {error}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(conn.remote_id(), key);
     let mut received = fetch(&conn, hash, 0, true).await;
     let suffix = fetch(&conn, hash, received.len() as u64, false).await;
@@ -1253,10 +1308,24 @@ async fn relay_only_pulls_the_verified_suffix_with_one_admitted_identity() {
     let report = observation.report().unwrap();
     assert_eq!(report["result"], "published");
     assert_eq!(report["firstPath"], "relay");
+    assert_eq!(report["acceptedPath"], "relay");
+    assert_eq!(report["firstRequestPath"], "relay");
+    assert_eq!(report["paths"]["relaySelected"], true);
+    assert_eq!(report["paths"]["directSelected"], false);
+    assert_eq!(report["paths"]["switched"], 0);
+    assert!(report["paths"]["relay"]["tx"].as_u64().unwrap() > 0);
+    assert!(report["encodedBytes"].as_u64().unwrap() >= bytes.len() as u64);
+    assert!(report["outboardReuses"].as_u64().unwrap() > 0);
     assert_eq!(report["lastPath"], "relay");
     assert_eq!(report["relayState"], "connected");
     assert!(report["firstRequestMs"].is_number());
-    assert_eq!(report["attempts"], 1);
+    if proxied {
+        assert_eq!(report["proxy"], true);
+        assert_eq!(report["socketRebound"], false);
+        eprintln!("Verified publication {report}");
+    } else {
+        assert_eq!(report["attempts"], 1);
+    }
     assert!(!report.to_string().contains("test-coordinate"));
     receiver.close().await;
 }
@@ -1270,4 +1339,134 @@ fn https_proxy_preserves_connect_credentials_and_no_proxy_bypass() {
         relay::proxy_for(&url, raw, "other.test").unwrap().as_str(),
         raw
     );
+}
+
+#[tokio::test]
+async fn refused_resume_after_lost_open_replays_only_after_exact_active() {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let receiver = receiver(wire::RESUME_ALPN).await;
+        let (provider, hash, bytes) = fixture().await;
+        let key = provider.key.public();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let reconciled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = reconciled.clone();
+        let task = tokio::spawn(provider.publish_resume_with_reconciliation(
+            target(&receiver, hash),
+            "original-grant".into(),
+            deadline,
+            deadline,
+            move || {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+                async { Ok(PublicationOutcome::Reconcile) }
+            },
+        ));
+        let lost = receiver.accept().await.unwrap().await.unwrap();
+        let _lost_stream = lost.accept_bi().await.unwrap();
+        lost.close(0u32.into(), b"never admitted");
+        let refused = receiver.accept().await.unwrap().await.unwrap();
+        let (_send, mut recv) = refused.accept_bi().await.unwrap();
+        let resume: Resume = read_frame(&mut recv, wire::MAX_OPEN_BYTES).await.unwrap();
+        assert_eq!(resume.session_id, Uuid::from_u128(2));
+        refused.close(NO_LIVE_OWNER_CLOSE_CODE, b"no live source owner");
+        let (conn, mut ctrl) = accept(&receiver, false).await;
+        assert!(reconciled.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(conn.remote_id(), key);
+        assert_eq!(fetch(&conn, hash, 0, false).await, bytes);
+        published(&mut ctrl, hash).await;
+        assert_eq!(task.await.unwrap().unwrap(), PublicationOutcome::Published);
+        receiver.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn network_challenge_checks_identity_and_omits_target_coordinates() {
+    let edge = receiver(network::ALPN).await;
+    let key = iroh::SecretKey::generate();
+    let target = network::Target {
+        peer: edge.id(),
+        direct: edge.addr().ip_addrs().copied().collect(),
+        relay: None,
+        proof: "probe.test-only".into(),
+    };
+    assert_eq!(
+        target.check(key.clone(), network::Mode::Relay).await["status"],
+        "not_offered"
+    );
+    let (observed, ()) = tokio::join!(target.check(key.clone(), network::Mode::Direct), async {
+        let conn = edge.accept().await.unwrap().await.unwrap();
+        assert_eq!(conn.remote_id(), key.public());
+        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+        assert_eq!(
+            recv.read_to_end(192).await.unwrap(),
+            target.proof.as_bytes()
+        );
+        send.write_all(b"ok").await.unwrap();
+        send.finish().unwrap();
+        let _ = send.stopped().await;
+    });
+    assert_eq!(observed["status"], "ok");
+    assert_eq!(observed["path"], "direct");
+    assert!(!observed.to_string().contains("127.0.0.1"));
+    assert!(!observed.to_string().contains("test-only"));
+    edge.close().await;
+}
+
+#[tokio::test]
+async fn closed_connection_reports_each_path_once() {
+    use futures_util::StreamExt;
+    let edge = receiver(wire::GROUP_ALPN).await;
+    let caller = receiver(wire::GROUP_ALPN).await;
+    let (a, b) = tokio::join!(caller.connect(edge.addr(), wire::GROUP_ALPN), async {
+        edge.accept().await.unwrap().await.unwrap()
+    });
+    let conn = a.unwrap();
+    let observation = TransportObservation::default();
+    let mut watch = observation.watch(&conn);
+    let mut events = conn.path_events();
+    b.close(0u32.into(), b"finished");
+    let expected = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(event) = events.next().await {
+            if let iroh::endpoint::PathEvent::Closed { last_stats, .. } = event {
+                return last_stats.udp_tx.bytes;
+            }
+        }
+        panic!("no final path counters")
+    })
+    .await
+    .unwrap();
+    watch.finish(&conn);
+    observation.finish(
+        &OpeningProgress::new(MAX_FAST_GENERATIONS),
+        &Ok(PublicationOutcome::Published),
+        false,
+    );
+    assert!(expected > 0);
+    assert_eq!(
+        observation.report().unwrap()["paths"]["direct"]["tx"],
+        expected
+    );
+    edge.close().await;
+    caller.close().await;
+}
+
+#[tokio::test]
+async fn invalid_peer_does_not_count_as_udp_bind_failure() {
+    let (mut provider, hash, _) = fixture().await;
+    let observation = provider.observe_transport(None, String::new());
+    let edge = receiver(wire::GROUP_ALPN).await;
+    let mut invalid = target(&edge, hash);
+    invalid.endpoint_id = "bad".into();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert!(
+        provider
+            .publish_resume_with_deadlines(invalid, "original-grant".into(), deadline, deadline)
+            .await
+            .is_err()
+    );
+    let report = observation.report().unwrap();
+    assert_eq!(report["stage"], "target_validation");
+    assert_eq!(report["reason"], "invalid_target");
+    edge.close().await;
 }

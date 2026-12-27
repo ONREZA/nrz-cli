@@ -184,7 +184,7 @@ pub(super) async fn publish(
                 operation_id, admitted.receiver_session_id, admitted.input_digest
             ),
         );
-        let result = provider
+        let transfer = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
                     endpoint_id: admitted.receiver_endpoint_id.clone(),
@@ -200,9 +200,25 @@ pub(super) async fn publish(
                     let (client, body, receiver) = (client.clone(), body.clone(), receiver.clone());
                     async move { reconcile_before(&client, &body, &receiver, deadline).await }
                 },
-            )
-            .await;
+            );
+        tokio::pin!(transfer);
+        let result=loop {
+            tokio::select!{
+                result=&mut transfer => break result,
+                _=tokio::time::sleep(std::time::Duration::from_secs(2)), if !json => {
+                    if let Some((attempt,path,bytes))=observation.progress(){
+                        eprintln!("  Upload · attempt {attempt} · {path} · {bytes} encoded bytes sent");
+                    }
+                }
+            }
+        };
         if let Some(report) = observation.report() {
+            if !json {
+                let path=report["acceptedPath"].as_str().unwrap_or("unknown");
+                let attempts=report["attempts"].as_u64().unwrap_or_default();
+                let outcome=report["result"].as_str().unwrap_or("unknown");
+                eprintln!("  Source {outcome} · accepted via {path} · attempts {attempts} · ID {operation_id}");
+            }
             send_transport_report(
                 reporter,
                 deployment_id,
@@ -223,7 +239,7 @@ fn parameter_failure(diagnostic: &PreOpenDiagnostic, offered: bool) -> serde_jso
     serde_json::json!({
         "attempts":0, "proxy":false, "resumed":false, "socketRebound":false,
         "relayOffered":offered, "relayState":if offered {"unattempted"} else {"absent"},
-        "firstPath":"unknown", "lastPath":"unknown", "connectedMs":null,
+        "firstPath":"unknown", "lastPath":"unknown","acceptedPath":"unknown","firstRequestPath":"unknown", "connectedMs":null,
         "firstAcceptedAttempt":null, "acceptedMs":null, "firstRequestMs":null,
         "elapsedMs":first["elapsedMs"], "result":"failed", "stage":first["stage"],
         "reason":first["reason"], "failures":details["failures"]

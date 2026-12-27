@@ -1681,6 +1681,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
+name = "humantime"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2807,6 +2813,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "n0-qlog"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb1c2fc610d1facce51b0bf5d8245b309c91996a933defdf7742c92ac78a58cb"
+dependencies = [
+ "humantime",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "strum",
+]
+
+[[package]]
 name = "n0-watcher"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3000,6 +3019,7 @@ dependencies = [
  "identity-hash",
  "lru-slab",
  "ml-kem",
+ "n0-qlog",
  "rand",
  "rand_pcg",
  "ring",
@@ -3050,7 +3070,10 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures",
+ "hyper",
+ "hyper-util",
  "indicatif",
+ "iroh",
  "libc",
  "nrz-api",
  "nrz-contract",
@@ -3183,6 +3206,7 @@ dependencies = [
  "anyhow",
  "bao-tree",
  "bytes",
+ "futures-util",
  "hyper-util",
  "iroh",
  "iroh-blobs",

@@ -247,6 +247,11 @@ pub(super) fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'st
             return match error {
                 ConnectionError::TimedOut => "connection_timed_out",
                 ConnectionError::Reset => "connection_reset",
+                ConnectionError::ApplicationClosed(close)
+                    if close.error_code == super::NO_LIVE_OWNER_CLOSE_CODE =>
+                {
+                    "no_live_owner"
+                }
                 ConnectionError::ApplicationClosed(_) | ConnectionError::ConnectionClosed(_) => {
                     "connection_closed"
                 }
@@ -255,6 +260,7 @@ pub(super) fn failure_reason(stage: PreOpenStage, error: &anyhow::Error) -> &'st
         }
     }
     match stage {
+        PreOpenStage::EndpointBind => "bind_failed",
         PreOpenStage::TargetValidation => "invalid_target",
         PreOpenStage::GrantValidation => "invalid_grant",
         PreOpenStage::OpeningDeadline => "admission_expired",
