@@ -94,6 +94,10 @@ impl std::fmt::Display for LayerTarget {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_timeout_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_concurrent_instances: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<nrz_source_bundle::ComputeNetwork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_runtime_version: Option<String>,
@@ -252,6 +256,14 @@ pub fn validate(manifest: &Manifest) -> anyhow::Result<()> {
     }
 
     for layer in &manifest.layers {
+        if layer.target != LayerTarget::Compute
+            && layer.runtime.as_ref().is_some_and(|runtime| {
+                runtime.allow_concurrent_instances.is_some()
+                    || runtime.idle_timeout_seconds.is_some()
+            })
+        {
+            anyhow::bail!("PROCESS policy requires a COMPUTE layer");
+        }
         if layer.target == LayerTarget::Compute {
             let network = layer
                 .runtime
@@ -261,6 +273,14 @@ pub fn validate(manifest: &Manifest) -> anyhow::Result<()> {
                     anyhow::anyhow!("COMPUTE layer '{}' requires explicit network", layer.name)
                 })?;
             network.validate().map_err(anyhow::Error::msg)?;
+            network
+                .validate_sleep(
+                    layer
+                        .runtime
+                        .as_ref()
+                        .and_then(|runtime| runtime.idle_timeout_seconds),
+                )
+                .map_err(anyhow::Error::msg)?;
             if network.exposure == "PUBLIC"
                 && !manifest
                     .routes
@@ -274,7 +294,7 @@ pub fn validate(manifest: &Manifest) -> anyhow::Result<()> {
             }
 
             if manifest.routes.iter().any(|r| r.layer == layer.name)
-                && (network.exposure == "PRIVATE"
+                && (network.exposure != "PUBLIC"
                     || !network.ports.iter().any(|p| {
                         p.binding == "primary"
                             && ["http", "grpc", "websocket"].contains(&p.protocol.as_str())
@@ -413,7 +433,7 @@ pub fn validate(manifest: &Manifest) -> anyhow::Result<()> {
                 && l.runtime
                     .as_ref()
                     .and_then(|r| r.network.as_ref())
-                    .is_some_and(|n| n.exposure == "PRIVATE")
+                    .is_some_and(|n| n.exposure != "PUBLIC")
         })
     {
         anyhow::bail!("at least one route is required");

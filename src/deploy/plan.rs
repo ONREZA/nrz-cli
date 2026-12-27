@@ -297,13 +297,14 @@ impl DeployPlan {
                 .and_then(|health| health.path.as_ref())
         {
             for layer in &mut self.artifact.runtime.manifest.layers {
-                if let Some(network) = layer
+                if let Some(readiness) = layer
                     .runtime
                     .as_mut()
                     .and_then(|runtime| runtime.network.as_mut())
+                    .and_then(|network| network.readiness.as_mut())
                 {
-                    network.readiness.protocol = "http".to_owned();
-                    network.readiness.path = Some(path.clone());
+                    readiness.protocol = "http".to_owned();
+                    readiness.path = Some(path.clone());
                 }
             }
         }
@@ -327,12 +328,18 @@ impl DeployPlan {
                         format!("endpoint '{}' is not a COMPUTE layer", endpoint.name)
                     })?;
                 let network = endpoint.resolve(service_id)?;
-                if network.exposure == "PRIVATE"
-                    && self.manifest_source != BuildManifestSource::File
+                if network.exposure != "PUBLIC" && self.manifest_source != BuildManifestSource::File
                 {
                     manifest.routes.retain(|route| route.layer != endpoint.name);
                 }
-                layer.runtime.get_or_insert_with(Default::default).network = Some(network);
+                let runtime = layer.runtime.get_or_insert_with(Default::default);
+                runtime.network = Some(network);
+                runtime.idle_timeout_seconds = endpoint
+                    .idle_timeout_seconds
+                    .or(runtime.idle_timeout_seconds);
+                runtime.allow_concurrent_instances = endpoint
+                    .allow_concurrent_instances
+                    .or(runtime.allow_concurrent_instances);
             }
             anyhow::ensure!(
                 manifest

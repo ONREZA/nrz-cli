@@ -268,6 +268,23 @@
     },
     "Network": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "ports": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "readiness"
+        ]
+      },
+      "if": {
+        "properties": {
+          "exposure": {
+            "const": "NONE"
+          }
+        }
+      },
       "properties": {
         "allowFrom": {
           "items": {
@@ -284,7 +301,6 @@
             "$ref": "#/definitions/NetworkPort"
           },
           "maxItems": 16,
-          "minItems": 1,
           "type": "array"
         },
         "readiness": {
@@ -298,9 +314,19 @@
         "allowFrom",
         "exposure",
         "ports",
-        "readiness",
         "schemaVersion"
       ],
+      "then": {
+        "properties": {
+          "allowFrom": {
+            "maxItems": 0
+          },
+          "ports": {
+            "maxItems": 0
+          },
+          "readiness": false
+        }
+      },
       "type": "object"
     },
     "NetworkAllowFrom": {
@@ -324,7 +350,8 @@
     "NetworkExposure": {
       "enum": [
         "PUBLIC",
-        "PRIVATE"
+        "PRIVATE",
+        "NONE"
       ],
       "type": "string"
     },
@@ -473,12 +500,29 @@
     "RuntimeConfig": {
       "additionalProperties": false,
       "properties": {
+        "allowConcurrentInstances": {
+          "type": "boolean"
+        },
         "applicationRuntime": {
           "$ref": "#/definitions/ApplicationRuntime"
         },
         "buildRuntimeVersion": {
           "pattern": "^(bun-1\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)|node-(22|24|26)|python-3\\.(12|13|14)|native-linux-x86_64-glibc)$",
           "type": "string"
+        },
+        "idleTimeoutSeconds": {
+          "anyOf": [
+            {
+              "const": 0
+            },
+            {
+              "minimum": 5
+            }
+          ],
+          "format": "uint32",
+          "maximum": 300,
+          "minimum": 0,
+          "type": "integer"
         },
         "memoryMb": {
           "format": "uint64",

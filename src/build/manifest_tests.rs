@@ -2632,3 +2632,27 @@ fn modern_layer_names_accept_codepoints_and_reject_controls() {
         assert!(validate(&manifest).is_err());
     }
 }
+
+#[test]
+fn authored_worker_omits_listener_and_requires_no_sleep() {
+    let mut m = generate_compute_manifest("job.js");
+    let config: crate::config::ProjectConfig = toml::from_str(
+        r#"
+[[services]]
+name = "server"
+exposure = "none"
+idle_timeout_seconds = 0
+allow_concurrent_instances = false
+"#,
+    )
+    .unwrap();
+    let endpoint = &config.services.unwrap()[0];
+    let runtime = m.layers[0].runtime.as_mut().unwrap();
+    runtime.network = Some(endpoint.resolve("unused").unwrap());
+    runtime.allow_concurrent_instances = endpoint.allow_concurrent_instances;
+    assert!(validate(&m).is_err());
+    m.routes.clear();
+    assert!(validate(&m).is_err());
+    m.layers[0].runtime.as_mut().unwrap().idle_timeout_seconds = endpoint.idle_timeout_seconds;
+    validate(&m).unwrap();
+}

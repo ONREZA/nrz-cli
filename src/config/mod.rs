@@ -93,8 +93,11 @@ pub struct ProjectConfig {
 pub struct AuthoredComputeEndpoint {
     pub name: String,
     pub exposure: String,
+    #[serde(default)]
     pub ports: Vec<nrz_source_bundle::ComputePort>,
-    pub readiness: nrz_source_bundle::ComputeEndpointReadiness,
+    pub readiness: Option<nrz_source_bundle::ComputeEndpointReadiness>,
+    pub idle_timeout_seconds: Option<u32>,
+    pub allow_concurrent_instances: Option<bool>,
     #[serde(default)]
     pub allow_from: Vec<AuthoredComputeCaller>,
 }
@@ -109,7 +112,8 @@ impl AuthoredComputeEndpoint {
         let exposure = match self.exposure.as_str() {
             "public" => "PUBLIC",
             "private" => "PRIVATE",
-            _ => anyhow::bail!("endpoint exposure must be public or private"),
+            "none" => "NONE",
+            _ => anyhow::bail!("endpoint exposure must be public, private or none"),
         };
         let network = nrz_source_bundle::ComputeNetwork {
             schema_version: nrz_source_bundle::COMPUTE_NETWORK_SCHEMA_VERSION.into(),

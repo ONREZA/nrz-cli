@@ -5,7 +5,11 @@
   "description": "Build output manifest (manifest.json) — the contract between builder/adapter/CLI and the platform. Generated from the Valibot source of truth used by the API server and consumed by the Rust CLI contract crate. Cross-field rules (layer/route references, regex compatibility, meta size) are enforced in code, not in this schema.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "layers", "routes"],
+  "required": [
+    "version",
+    "layers",
+    "routes"
+  ],
   "properties": {
     "version": {
       "const": 2,
@@ -34,7 +38,11 @@
                 "type": "string"
               }
             },
-            "required": ["name", "directory", "target"],
+            "required": [
+              "name",
+              "directory",
+              "target"
+            ],
             "additionalProperties": false
           },
           {
@@ -64,100 +72,244 @@
                 "type": "object",
                 "properties": {
                   "network": {
-                    "type": "object",
-                    "properties": {
-                      "schemaVersion": {
-                        "const": "COMPUTE_NETWORK_V1",
-                        "type": "string"
-                      },
-                      "exposure": {
-                        "enum": ["PUBLIC", "PRIVATE"],
-                        "type": "string"
-                      },
-                      "ports": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "name": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
-                            },
-                            "protocol": {
-                              "enum": ["http", "grpc", "websocket", "tcp"],
-                              "type": "string"
-                            },
-                            "port": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 65535
-                            },
-                            "binding": {
-                              "enum": ["primary", "fixed"],
-                              "type": "string"
-                            }
-                          },
-                          "required": ["name", "protocol", "port", "binding"],
-                          "additionalProperties": false
-                        },
-                        "minItems": 1,
-                        "maxItems": 16
-                      },
-                      "readiness": {
+                    "anyOf": [
+                      {
                         "type": "object",
                         "properties": {
-                          "protocol": {
-                            "enum": ["tcp", "http"],
+                          "schemaVersion": {
+                            "const": "COMPUTE_NETWORK_V1",
                             "type": "string"
                           },
-                          "port": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+                          "exposure": {
+                            "enum": [
+                              "PUBLIC",
+                              "PRIVATE"
+                            ],
+                            "type": "string"
                           },
-                          "path": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
+                          "ports": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+                                },
+                                "protocol": {
+                                  "enum": [
+                                    "http",
+                                    "grpc",
+                                    "websocket",
+                                    "tcp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "port": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 65535
+                                },
+                                "binding": {
+                                  "enum": [
+                                    "primary",
+                                    "fixed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "protocol",
+                                "port",
+                                "binding"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "minItems": 1,
+                            "maxItems": 16
+                          },
+                          "readiness": {
+                            "type": "object",
+                            "properties": {
+                              "protocol": {
+                                "enum": [
+                                  "tcp",
+                                  "http"
+                                ],
+                                "type": "string"
+                              },
+                              "port": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+                              },
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              }
+                            },
+                            "required": [
+                              "protocol",
+                              "port"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "allowFrom": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "serviceId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^(?!00000000-0000-0000-0000-000000000000$)"
+                                },
+                                "layerName": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                                }
+                              },
+                              "required": [
+                                "serviceId",
+                                "layerName"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 128
                           }
                         },
-                        "required": ["protocol", "port"],
+                        "required": [
+                          "schemaVersion",
+                          "exposure",
+                          "ports",
+                          "readiness",
+                          "allowFrom"
+                        ],
                         "additionalProperties": false
                       },
-                      "allowFrom": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "serviceId": {
-                              "type": "string",
-                              "format": "uuid",
-                              "pattern": "^(?!00000000-0000-0000-0000-000000000000$)"
-                            },
-                            "layerName": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
-                            }
+                      {
+                        "type": "object",
+                        "properties": {
+                          "schemaVersion": {
+                            "const": "COMPUTE_NETWORK_V1",
+                            "type": "string"
                           },
-                          "required": ["serviceId", "layerName"],
-                          "additionalProperties": false
+                          "exposure": {
+                            "const": "NONE",
+                            "type": "string"
+                          },
+                          "ports": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"
+                                },
+                                "protocol": {
+                                  "enum": [
+                                    "http",
+                                    "grpc",
+                                    "websocket",
+                                    "tcp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "port": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 65535
+                                },
+                                "binding": {
+                                  "enum": [
+                                    "primary",
+                                    "fixed"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "protocol",
+                                "port",
+                                "binding"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 0
+                          },
+                          "allowFrom": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "serviceId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^(?!00000000-0000-0000-0000-000000000000$)"
+                                },
+                                "layerName": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                                }
+                              },
+                              "required": [
+                                "serviceId",
+                                "layerName"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 0
+                          }
                         },
-                        "maxItems": 128
+                        "required": [
+                          "schemaVersion",
+                          "exposure",
+                          "ports",
+                          "allowFrom"
+                        ],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": ["schemaVersion", "exposure", "ports", "readiness", "allowFrom"],
-                    "additionalProperties": false
+                    ]
+                  },
+                  "idleTimeoutSeconds": {
+                    "anyOf": [
+                      {
+                        "const": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 5,
+                        "maximum": 300
+                      }
+                    ]
+                  },
+                  "allowConcurrentInstances": {
+                    "type": "boolean"
                   },
                   "applicationRuntime": {
                     "type": "object",
                     "properties": {
                       "family": {
-                        "enum": ["BUN", "NODE", "PYTHON", "EXECUTABLE"],
+                        "enum": [
+                          "BUN",
+                          "NODE",
+                          "PYTHON",
+                          "EXECUTABLE"
+                        ],
                         "type": "string"
                       },
                       "args": {
@@ -170,7 +322,10 @@
                         "maxItems": 64
                       }
                     },
-                    "required": ["family", "args"],
+                    "required": [
+                      "family",
+                      "args"
+                    ],
                     "additionalProperties": false
                   },
                   "buildRuntimeVersion": {
@@ -199,7 +354,12 @@
                 "required": []
               }
             },
-            "required": ["name", "directory", "target", "entry"],
+            "required": [
+              "name",
+              "directory",
+              "target",
+              "entry"
+            ],
             "additionalProperties": false
           }
         ]
@@ -236,7 +396,15 @@
           "methods": {
             "type": "array",
             "items": {
-              "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"],
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "DELETE",
+                "PATCH",
+                "HEAD",
+                "OPTIONS"
+              ],
               "type": "string"
             }
           },
@@ -278,7 +446,10 @@
                       "maxLength": 512
                     }
                   },
-                  "required": ["type", "name"]
+                  "required": [
+                    "type",
+                    "name"
+                  ]
                 },
                 {
                   "type": "object",
@@ -297,7 +468,10 @@
                       "maxLength": 512
                     }
                   },
-                  "required": ["type", "name"]
+                  "required": [
+                    "type",
+                    "name"
+                  ]
                 }
               ]
             },
@@ -305,7 +479,10 @@
             "maxItems": 16
           }
         },
-        "required": ["pattern", "layer"]
+        "required": [
+          "pattern",
+          "layer"
+        ]
       },
       "maxItems": 200
     },
@@ -334,11 +511,16 @@
                 "minLength": 1
               }
             },
-            "required": ["html"]
+            "required": [
+              "html"
+            ]
           }
         }
       },
-      "required": ["layer", "pages"]
+      "required": [
+        "layer",
+        "pages"
+      ]
     },
     "meta": {
       "type": "object",

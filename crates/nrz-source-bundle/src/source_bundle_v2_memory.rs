@@ -51,8 +51,8 @@ pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64>
         .checked_add(counts.object_members.checked_mul(16)?)?;
 
     // Unbounded typed Vec elements: FileEntry112, all remaining elements <=56.
-    // Larger Layer304/Route136 are preflight bounded to10/200; the fixed allowance
-    // covers those Vecs and the at-most-ten V1 adapter layer structs.
+    // Charge the bounded layer vector by its actual ABI, including growth.
+    // The fixed allowance covers 200 Route136 values and ten V1 adapter layers.
     let wire_containers = counts
         .files
         .checked_mul(672)?
@@ -62,6 +62,7 @@ pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64>
                 .checked_sub(counts.files)?
                 .checked_mul(336)?,
         )?
+        .checked_add(6 * 10 * std::mem::size_of::<wire::Layer>() as u64)?
         .checked_add(192 * 1024)?
         .checked_add(dom_maps(
             counts.object_members,
@@ -136,7 +137,6 @@ fn dom_maps(members: u64, objects: u64, value_bytes: u64) -> Option<u64> {
 fn supported_layout() -> bool {
     matches!(std::mem::size_of::<Value>(), 32 | 72)
         && std::mem::size_of::<wire::FileEntry>() <= 112
-        && std::mem::size_of::<wire::Layer>() <= 304
         && std::mem::size_of::<wire::Route>() <= 136
         && std::mem::size_of::<wire::FallthroughCondition>() <= 56
         && std::mem::size_of::<wire::NetworkAllowFrom>() <= 56

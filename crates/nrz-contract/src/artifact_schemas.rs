@@ -63,6 +63,20 @@ fn artifact_schema<T: schemars08::JsonSchema>(name: &str, description: &str) -> 
         .expect("wire schema is JSON");
     schema["$id"] = json!(format!("https://docs.onreza.ru/schemas/{name}.schema.json"));
     schema["description"] = json!(description);
+    if let Some(network) = schema.pointer_mut("/definitions/Network") {
+        network["if"] = json!({"properties":{"exposure":{"const":"NONE"}}});
+        network["then"] = json!({"properties":{
+            "ports":{"maxItems":0}, "allowFrom":{"maxItems":0}, "readiness":false
+        }});
+        network["else"] = json!({"required":["readiness"],"properties":{"ports":{"minItems":1}}});
+    }
+    for name in ["RuntimeConfig", "RuntimeLimits"] {
+        if let Some(value) = schema.pointer_mut(&format!(
+            "/definitions/{name}/properties/idleTimeoutSeconds"
+        )) {
+            value["anyOf"] = json!([{"const":0},{"minimum":5}]);
+        }
+    }
     integer_schema_bounds(&mut schema);
     schema
 }
