@@ -1,9 +1,11 @@
 //! Package metadata validation only: no content, publication or mount authority proof.
 
-use nrz_contract::application_package_v1::{BlobReference, PackageDescriptor};
+use nrz_contract::application_package_v1::{BlobReference, PackageDescriptor, SchemaVersion};
 
 use crate::MAX_SAFE_INTEGER;
 
+pub const EROFS_PACKAGE_MEDIA_TYPE: &str = "application/vnd.onreza.application.erofs.v2";
+// DEPRECATED: remove V1 geometry validation after all retained and in-flight V1 packages expire.
 pub const APPLICATION_PACKAGE_MEDIA_TYPE: &str =
     "application/vnd.onreza.application.erofs-verity.v1";
 pub const APPLICATION_VERITY_BLOCK_SIZE: u64 = 4096;
@@ -104,10 +106,6 @@ pub fn validate_application_package_descriptor(
     policy: &ApplicationPackagePolicy,
 ) -> Result<(), PackageError> {
     validate_blob_reference(&wire.blob)?;
-    require(
-        wire.blob.media_type == APPLICATION_PACKAGE_MEDIA_TYPE,
-        "unsupported package media type",
-    )?;
     for (actual, expected) in [
         (
             &wire.canonicalization_profile,
@@ -125,7 +123,24 @@ pub fn validate_application_package_descriptor(
         )?;
     }
 
-    let verity = &wire.verity;
+    if wire.schema_version == SchemaVersion::ApplicationPackageV2 {
+        return require(
+            wire.blob.media_type == EROFS_PACKAGE_MEDIA_TYPE
+                && wire.verity.is_none()
+                && wire.erofs_size == wire.blob.size
+                && wire.erofs_size > 0
+                && wire.erofs_size.is_multiple_of(4096),
+            "invalid plain EROFS package",
+        );
+    }
+    require(
+        wire.blob.media_type == APPLICATION_PACKAGE_MEDIA_TYPE,
+        "unsupported package media type",
+    )?;
+    let verity = wire
+        .verity
+        .as_ref()
+        .ok_or_else(|| PackageError("missing V1 geometry".into()))?;
     require(
         verity.version == 1
             && u64::from(verity.data_block_size) == APPLICATION_VERITY_BLOCK_SIZE

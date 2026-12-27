@@ -34,7 +34,7 @@ mod codegen_tests;
 
 pub use generated::*;
 
-pub use application_package_v1::PackageDescriptor as ApplicationPackageV1DescriptorWire;
+pub use application_package_v1::PackageDescriptor as ApplicationPackageDescriptorWire;
 pub use edge_rules::OnrezaEdgeRuleSetV1 as EdgeRuleSetAuthoring;
 pub use runtime_artifact_graph::{
     OnrezaRuntimeArtifactGraphV2DependencyMaterializationManifest as DependencyMaterializationManifestV1Wire,

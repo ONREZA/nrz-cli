@@ -226,8 +226,8 @@
           "type": "array"
         },
         "profile": {
-          "type": "string",
-          "pattern": "^(?:BUN|EXECUTABLE|NODE|CPYTHON|NODE_(?:0|[1-9][0-9]{0,8})|CPYTHON_(?:0|[1-9][0-9]{0,8})_(?:0|[1-9][0-9]{0,8}))$"
+          "pattern": "^(?:BUN|EXECUTABLE|NODE|CPYTHON|NODE_(?:0|[1-9][0-9]{0,8})|CPYTHON_(?:0|[1-9][0-9]{0,8})_(?:0|[1-9][0-9]{0,8}))$",
+          "type": "string"
         }
       },
       "required": [
@@ -483,6 +483,30 @@
     },
     "PackageDescriptor": {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "schemaVersion": {
+              "const": "APPLICATION_PACKAGE_V1.0"
+            }
+          },
+          "required": [
+            "verity"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "verity"
+            ]
+          },
+          "properties": {
+            "schemaVersion": {
+              "const": "APPLICATION_PACKAGE_V2.0"
+            }
+          }
+        }
+      ],
       "properties": {
         "blob": {
           "$ref": "#/definitions/BlobReference"
@@ -522,10 +546,9 @@
         "erofsSize",
         "generatorIdentity",
         "role",
-        "schemaVersion",
-        "verity"
+        "schemaVersion"
       ],
-      "title": "ONREZA Application Package V1",
+      "title": "ONREZA Application Package",
       "type": "object"
     },
     "PortBinding": {
@@ -579,7 +602,8 @@
     },
     "SchemaVersion2": {
       "enum": [
-        "APPLICATION_PACKAGE_V1.0"
+        "APPLICATION_PACKAGE_V1.0",
+        "APPLICATION_PACKAGE_V2.0"
       ],
       "type": "string"
     },

@@ -1,0 +1,114 @@
+{
+  "$id": "https://docs.onreza.ru/schemas/application-package-v2.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "definitions": {
+    "BlobDigest": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "$ref": "#/definitions/DigestAlgorithm"
+        },
+        "value": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "type": "object"
+    },
+    "BlobReference": {
+      "additionalProperties": false,
+      "description": "New physical objects use the existing BLAKE3-only source digest domain.",
+      "properties": {
+        "digest": {
+          "$ref": "#/definitions/BlobDigest"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "digest",
+        "mediaType",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DigestAlgorithm": {
+      "enum": [
+        "BLAKE3"
+      ],
+      "type": "string"
+    },
+    "Role": {
+      "enum": [
+        "STATIC",
+        "COMPUTE"
+      ],
+      "type": "string"
+    },
+    "SchemaVersion": {
+      "enum": [
+        "APPLICATION_PACKAGE_V2.0"
+      ],
+      "type": "string"
+    },
+    "VerityHashAlgorithm": {
+      "enum": [
+        "SHA256"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Block-aligned EROFS package. The descriptor covers the entire image. Byte identity, length and publication authority require independent domain verification.",
+  "properties": {
+    "blob": {
+      "$ref": "#/definitions/BlobReference"
+    },
+    "canonicalizationProfile": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[^\\u0000]*$",
+      "type": "string"
+    },
+    "erofsSize": {
+      "description": "Exact EROFS length before canonical alignment padding.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "generatorIdentity": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[^\\u0000]*$",
+      "type": "string"
+    },
+    "role": {
+      "$ref": "#/definitions/Role"
+    },
+    "schemaVersion": {
+      "$ref": "#/definitions/SchemaVersion"
+    }
+  },
+  "required": [
+    "blob",
+    "canonicalizationProfile",
+    "erofsSize",
+    "generatorIdentity",
+    "role",
+    "schemaVersion"
+  ],
+  "title": "ONREZA Application Package V2",
+  "type": "object"
+}
