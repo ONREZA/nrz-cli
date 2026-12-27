@@ -1254,6 +1254,7 @@ async fn relay_only_pulls_the_verified_suffix_with_one_admitted_identity() {
     assert_eq!(report["result"], "published");
     assert_eq!(report["firstPath"], "relay");
     assert_eq!(report["lastPath"], "relay");
+    assert_eq!(report["relayState"], "connected");
     assert!(report["firstRequestMs"].is_number());
     assert_eq!(report["attempts"], 1);
     assert!(!report.to_string().contains("test-coordinate"));

@@ -72,6 +72,11 @@ impl TransportObservation {
         self.update(|o| {
             let time = o.elapsed();
             o.connected_ms.get_or_insert(time);
+            // An on-demand WSS connection can carry QUIC before Iroh
+            // reports a home relay, especially on short publications.
+            if path == Some("relay") {
+                o.state = Some("connected");
+            }
             o.first_path = o.first_path.or(path);
             o.last_path = path.or(o.last_path);
         });
