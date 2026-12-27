@@ -257,6 +257,15 @@ check its status before starting another deployment. A timeout or status-read er
 finishes the uploaded build's log session with a warning, without marking the build
 as failed. Confirmed deployment failures still retain their failure diagnostics.
 
+Run `nrz deployments --id <DEPLOYMENT_UUID> [--json]` to inspect the publication,
+activation outcome, current release and S3 confirmation separately. A successful
+deployment reports `activationConfirmed: true` as soon as activation succeeds.
+During the next 300 seconds a changed process can trigger recovery after a
+repeated crash or sustained failure of a configured readiness check. The report
+shows the triggering layer, the resulting release when known, and any failure
+while restoring the previous release. Recovery can finish after the window.
+The archive upload runs independently of activation.
+
 ## Configuration
 
 Project configuration is stored in `onreza.toml` (committed to git). Local runtime state is stored in `.onreza/` (must stay gitignored).

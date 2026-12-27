@@ -196,6 +196,7 @@ fn compute_config_body_without_path_clears_previous_http_check() {
 #[test]
 fn preview_environment_address_reports_preview_protection() {
     let output = DeployOutput {
+        activation_confirmed: true,
         deployment_id: "dep_123".to_string(),
         url: Some("https://example.test".to_string()),
         status: "live".to_string(),
@@ -222,6 +223,7 @@ fn preview_environment_address_reports_preview_protection() {
     assert_eq!(value["deploymentId"], "dep_123");
     assert_eq!(value["target"]["environment"], "preview");
     assert_eq!(value["previewProtected"], true);
+    assert_eq!(value["activationConfirmed"], true);
     assert_eq!(value["runtimeArtifactFiles"]["total"], 20_679);
     assert_eq!(value["healthCheck"]["path"], "/health");
     assert_eq!(value["verification"]["usedPreviewBypass"], true);

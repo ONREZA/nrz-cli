@@ -288,6 +288,8 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
                         "operation": expected_operation,
                         "environmentId": environment,
                         "status": "live",
+                        "activationConfirmed": true,
+                        "deploymentId": submitted["deployments"][0]["id"],
                         "receipt": root.path().join(format!(".onreza/deployment-sets/{key}.json")),
                     }),
                 );

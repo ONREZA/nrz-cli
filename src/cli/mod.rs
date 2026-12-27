@@ -156,7 +156,7 @@ pub enum Command {
     /// Inspect effective CLI configuration
     Config(ConfigArgs),
 
-    /// List deployments for a project
+    /// List project deployments or inspect one deployment and its activation
     Deployments(DeploymentsArgs),
 
     /// View runtime logs
@@ -199,6 +199,10 @@ pub struct LogoutArgs {
 
 #[derive(Parser)]
 pub struct DeploymentsArgs {
+    /// Show activation, current release, recovery and archive status for this deployment
+    #[arg(long, conflicts_with_all = ["limit", "project_id"])]
+    pub id: Option<uuid::Uuid>,
+
     /// Maximum number of deployments to list
     #[arg(long, default_value = "10", value_parser = clap::value_parser!(u32).range(1..=100))]
     pub limit: u32,

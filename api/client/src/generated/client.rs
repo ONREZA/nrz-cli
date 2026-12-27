@@ -828,6 +828,24 @@ impl PlatformClient {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1deploymentsProjectByProjectIdRequest::parse_response(response).await?)
     }
+    /// Read deployment rollout
+    ///
+    /// * Path: `GET /v1/deployments/{id}/rollout`
+    pub async fn get_v1deployments_by_id_rollout(
+        &self,
+        request: GetV1deploymentsByIdRolloutRequest,
+    ) -> anyhow::Result<GetV1deploymentsByIdRolloutResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("rollout");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1deploymentsByIdRolloutRequest::parse_response(response).await?)
+    }
     /// Get build log upload policy
     ///
     /// Returns whether local CLI build-log upload is enabled for deployment producers.
@@ -3067,6 +3085,24 @@ impl PlatformClientRaw {
             .push("project")
             .push(&request.path.project_id.to_string());
         let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Read deployment rollout
+    ///
+    /// * Path: `GET /v1/deployments/{id}/rollout`
+    pub async fn get_v1deployments_by_id_rollout(
+        &self,
+        request: GetV1deploymentsByIdRolloutRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("rollout");
+        let response = self.client.get(url).send().await?;
         Ok(response)
     }
     /// Get build log upload policy

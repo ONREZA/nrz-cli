@@ -9557,6 +9557,143 @@ pub enum GetV1deploymentsProjectByProjectIdResponse {
     ///default: Unknown response
     Unknown,
 }
+#[derive(Debug, Clone, PartialEq, oas3_gen_support::Default)]
+pub struct GetV1deploymentsByIdRolloutRequestPath {
+    pub id: uuid::Uuid,
+}
+/// Read deployment rollout
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1deploymentsByIdRolloutRequest {
+    pub path: GetV1deploymentsByIdRolloutRequestPath,
+}
+impl GetV1deploymentsByIdRolloutRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1deploymentsByIdRolloutResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<Rollout200Response>::json_with_diagnostics(req)
+                    .await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::BadRequest(data));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::Unauthorized(data));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::RequestTimeout(data));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::UnprocessableEntity(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::InternalServerError(
+                data,
+            ));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1deploymentsByIdRolloutResponse::ServiceUnavailable(
+                data,
+            ));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1deploymentsByIdRolloutResponse::Unknown);
+    }
+}
+/// Response types for getV1DeploymentsByIdRollout
+#[derive(Debug, Clone)]
+pub enum GetV1deploymentsByIdRolloutResponse {
+    ///200: Response for status 200
+    Ok(Rollout200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 /// Returns whether local CLI build-log upload is enabled for deployment producers.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1buildLogSessionsWorkspacePolicyRequest {}
@@ -23116,6 +23253,123 @@ pub struct Endpoint200ResponseEndpoint {
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
+#[serde(deny_unknown_fields)]
+pub struct Endpoint200ResponseAvailableNetworkObject2 {
+    #[serde(rename = "schemaVersion")]
+    #[serde(
+        deserialize_with = "Endpoint200ResponseAvailableNetworkObject2::deserialize_const_schema_version"
+    )]
+    #[serde(
+        serialize_with = "Endpoint200ResponseAvailableNetworkObject2::serialize_const_schema_version"
+    )]
+    #[default("COMPUTE_NETWORK_V1".to_string())]
+    pub schema_version: String,
+    #[serde(
+        deserialize_with = "Endpoint200ResponseAvailableNetworkObject2::deserialize_const_exposure"
+    )]
+    #[serde(
+        serialize_with = "Endpoint200ResponseAvailableNetworkObject2::serialize_const_exposure"
+    )]
+    #[default("NONE".to_string())]
+    pub exposure: String,
+    #[validate(length(max = 0u64), nested)]
+    pub ports: Vec<Endpoint200ResponseEndpointNetworkPort>,
+    #[serde(rename = "allowFrom")]
+    #[validate(length(max = 0u64), nested)]
+    pub allow_from: Vec<Endpoint200ResponseEndpointNetworkAllowFrom>,
+}
+impl Endpoint200ResponseAvailableNetworkObject2 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_schema_version<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String = serde_json::from_str::<String>("\"COMPUTE_NETWORK_V1\"")
+            .map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_schema_version<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String = serde_json::from_str::<String>("\"COMPUTE_NETWORK_V1\"")
+            .map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+impl Endpoint200ResponseAvailableNetworkObject2 {
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn deserialize_const_exposure<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+        let expected: String =
+            serde_json::from_str::<String>("\"NONE\"").map_err(serde::de::Error::custom)?;
+        if value != expected {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(value)
+    }
+    #[allow(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde field serializers receive a reference"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "JSON Schema constants require exact equality"
+    )]
+    fn serialize_const_exposure<S: serde::Serializer>(
+        value: &String,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let expected: String =
+            serde_json::from_str::<String>("\"NONE\"").map_err(serde::ser::Error::custom)?;
+        if value != &expected {
+            return Err(serde::ser::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        serde::Serialize::serialize(value, serializer)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum Endpoint200ResponseAvailableNetwork {
+    #[default]
+    Object(Endpoint200ResponseEndpointNetwork),
+    Object2(Endpoint200ResponseAvailableNetworkObject2),
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
 pub struct Endpoint200ResponseAvailableImport {
     pub id: uuid::Uuid,
     #[serde(rename = "exportId")]
@@ -23148,8 +23402,7 @@ pub struct Endpoint200ResponseAvailable {
     pub service_name: String,
     #[serde(rename = "layerName")]
     pub layer_name: String,
-    #[validate(nested)]
-    pub network: Endpoint200ResponseEndpointNetwork,
+    pub network: Endpoint200ResponseAvailableNetwork,
     #[validate(range(min = 1i64, max = 9_007_199_254_740_991i64))]
     pub generation: i64,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -25860,11 +26113,6 @@ pub struct Environment200ResponseEnvironment {
     )]
     #[serialize_always]
     pub retained_previous_releases: Option<i64>,
-    #[serde(rename = "blueGreenEnabled")]
-    pub blue_green_enabled: bool,
-    #[serde(rename = "blueGreenGracePeriodSec")]
-    #[validate(range(min = -9_007_199_254_740_991i64, max = 9_007_199_254_740_991i64))]
-    pub blue_green_grace_period_sec: i64,
     #[serde(
         deserialize_with = "Option::deserialize",
         rename = "previewActivityTtlDays"
@@ -27207,6 +27455,343 @@ pub struct Project200Response6 {
     pub deployments: Vec<Project200Response6Deployment>,
     #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
     pub total: i64,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponsePublication {
+    pub created: bool,
+    #[serde(deserialize_with = "Option::deserialize", rename = "s3Confirmed")]
+    #[serialize_always]
+    pub s3confirmed: Option<bool>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutPhase {
+    #[serde(rename = "PENDING_CAPACITY")]
+    #[default]
+    PendingCapacity,
+    #[serde(rename = "QUEUED")]
+    Queued,
+    #[serde(rename = "EXECUTING")]
+    Executing,
+    #[serde(rename = "FINISHED")]
+    Finished,
+    #[serde(rename = "UNKNOWN")]
+    Unknown,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutPhase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::PendingCapacity => write!(f, "PENDING_CAPACITY"),
+            Self::Queued => write!(f, "QUEUED"),
+            Self::Executing => write!(f, "EXECUTING"),
+            Self::Finished => write!(f, "FINISHED"),
+            Self::Unknown => write!(f, "UNKNOWN"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutResult {
+    #[serde(rename = "SUCCEEDED")]
+    #[default]
+    Succeeded,
+    #[serde(rename = "FAILED")]
+    Failed,
+    #[serde(rename = "CANCELLED")]
+    Cancelled,
+    #[serde(rename = "SUPERSEDED")]
+    Superseded,
+    #[serde(rename = "ROLLED_BACK")]
+    RolledBack,
+    #[serde(rename = "RECOVERY_FAILED")]
+    RecoveryFailed,
+    #[serde(rename = "REVOKED")]
+    Revoked,
+    #[serde(rename = "PARTIAL")]
+    Partial,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutResult {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Succeeded => write!(f, "SUCCEEDED"),
+            Self::Failed => write!(f, "FAILED"),
+            Self::Cancelled => write!(f, "CANCELLED"),
+            Self::Superseded => write!(f, "SUPERSEDED"),
+            Self::RolledBack => write!(f, "ROLLED_BACK"),
+            Self::RecoveryFailed => write!(f, "RECOVERY_FAILED"),
+            Self::Revoked => write!(f, "REVOKED"),
+            Self::Partial => write!(f, "PARTIAL"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutAdmissionWaitingMemberPhase {
+    #[serde(rename = "WAITING_POLICY")]
+    #[default]
+    WaitingPolicy,
+    #[serde(rename = "WAITING_PLACEMENT")]
+    WaitingPlacement,
+    #[serde(rename = "WAITING_CAPACITY")]
+    WaitingCapacity,
+    #[serde(rename = "WAITING_RECIPIENT")]
+    WaitingRecipient,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutAdmissionWaitingMemberPhase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::WaitingPolicy => write!(f, "WAITING_POLICY"),
+            Self::WaitingPlacement => write!(f, "WAITING_PLACEMENT"),
+            Self::WaitingCapacity => write!(f, "WAITING_CAPACITY"),
+            Self::WaitingRecipient => write!(f, "WAITING_RECIPIENT"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutAdmissionWaitingMember {
+    #[serde(rename = "assignmentId")]
+    pub assignment_id: uuid::Uuid,
+    pub phase: Rollout200ResponseRolloutAdmissionWaitingMemberPhase,
+    #[serde(rename = "reasonKnown")]
+    pub reason_known: Option<bool>,
+    #[serde(rename = "startedAt")]
+    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "lastProgressAt")]
+    pub last_progress_at: chrono::DateTime<chrono::Utc>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutAdmission {
+    #[serde(rename = "startedAt")]
+    pub started_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "lastProgressAt")]
+    pub last_progress_at: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "waitingMembers")]
+    pub waiting_members: Vec<Rollout200ResponseRolloutAdmissionWaitingMember>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutMemberRecoveryTriggerReason {
+    #[serde(rename = "REPEATED_CRASH")]
+    #[default]
+    RepeatedCrash,
+    #[serde(rename = "READINESS_REJECTED")]
+    ReadinessRejected,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutMemberRecoveryTriggerReason {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::RepeatedCrash => write!(f, "REPEATED_CRASH"),
+            Self::ReadinessRejected => write!(f, "READINESS_REJECTED"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMemberRecoveryTrigger {
+    #[serde(rename = "releaseId")]
+    pub release_id: uuid::Uuid,
+    #[serde(rename = "layerName")]
+    pub layer_name: String,
+    pub reason: Rollout200ResponseRolloutMemberRecoveryTriggerReason,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutMemberState {
+    #[serde(rename = "PENDING")]
+    #[default]
+    Pending,
+    #[serde(rename = "EXECUTING")]
+    Executing,
+    #[serde(rename = "TERMINAL")]
+    Terminal,
+    #[serde(rename = "UNKNOWN")]
+    Unknown,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutMemberState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Pending => write!(f, "PENDING"),
+            Self::Executing => write!(f, "EXECUTING"),
+            Self::Terminal => write!(f, "TERMINAL"),
+            Self::Unknown => write!(f, "UNKNOWN"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMemberFailureDiagnostic {
+    pub code: String,
+    pub kind: String,
+    pub message: String,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMemberFailure {
+    #[serde(deserialize_with = "Option::deserialize", rename = "releaseId")]
+    #[serialize_always]
+    pub release_id: Option<uuid::Uuid>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "layerName")]
+    #[serialize_always]
+    pub layer_name: Option<String>,
+    pub diagnostic: Rollout200ResponseRolloutMemberFailureDiagnostic,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponseRolloutMemberCancelResultOutcome {
+    #[serde(rename = "CANCELLED")]
+    #[default]
+    Cancelled,
+    #[serde(rename = "TOO_LATE")]
+    TooLate,
+    #[serde(rename = "FINISHED")]
+    Finished,
+    #[serde(rename = "RETIRED")]
+    Retired,
+}
+impl core::fmt::Display for Rollout200ResponseRolloutMemberCancelResultOutcome {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Cancelled => write!(f, "CANCELLED"),
+            Self::TooLate => write!(f, "TOO_LATE"),
+            Self::Finished => write!(f, "FINISHED"),
+            Self::Retired => write!(f, "RETIRED"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMemberCancelResultObservation {
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub result: Option<Rollout200ResponseRolloutResult>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMemberCancelResult {
+    pub outcome: Rollout200ResponseRolloutMemberCancelResultOutcome,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub observation: Option<Rollout200ResponseRolloutMemberCancelResultObservation>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRolloutMember {
+    #[serde(rename = "assignmentId")]
+    pub assignment_id: uuid::Uuid,
+    #[serde(rename = "regionId")]
+    pub region_id: String,
+    #[serde(rename = "trafficPoolId")]
+    pub traffic_pool_id: String,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "activatedAt"
+    )]
+    pub activated_at: Option<Option<String>>,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "recoveryTrigger"
+    )]
+    pub recovery_trigger: Option<Option<Rollout200ResponseRolloutMemberRecoveryTrigger>>,
+    pub state: Rollout200ResponseRolloutMemberState,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub result: Option<Rollout200ResponseRolloutResult>,
+    #[serde(default, with = "serde_with::rust::double_option")]
+    pub failure: Option<Option<Rollout200ResponseRolloutMemberFailure>>,
+    #[serde(rename = "activeKnown")]
+    pub active_known: bool,
+    #[serde(rename = "cancelRequested")]
+    pub cancel_requested: bool,
+    #[serde(deserialize_with = "Option::deserialize", rename = "cancelResult")]
+    #[serialize_always]
+    pub cancel_result: Option<Rollout200ResponseRolloutMemberCancelResult>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponseRollout {
+    #[serde(rename = "requestId")]
+    pub request_id: uuid::Uuid,
+    #[serde(rename = "environmentId")]
+    pub environment_id: uuid::Uuid,
+    pub phase: Rollout200ResponseRolloutPhase,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub result: Option<Rollout200ResponseRolloutResult>,
+    #[serde(rename = "activeKnown")]
+    pub active_known: bool,
+    #[serde(
+        default,
+        with = "serde_with::rust::double_option",
+        rename = "activeReleaseId"
+    )]
+    pub active_release_id: Option<Option<uuid::Uuid>>,
+    #[serde(
+        deserialize_with = "Option::deserialize",
+        rename = "activeDeploymentId"
+    )]
+    #[serialize_always]
+    pub active_deployment_id: Option<uuid::Uuid>,
+    #[serde(rename = "activationConfirmed")]
+    pub activation_confirmed: bool,
+    #[serde(rename = "targetActiveEverywhere")]
+    pub target_active_everywhere: bool,
+    #[serde(rename = "detailExpired")]
+    pub detail_expired: bool,
+    #[serde(default, with = "serde_with::rust::double_option")]
+    pub admission: Option<Option<Rollout200ResponseRolloutAdmission>>,
+    pub members: Vec<Rollout200ResponseRolloutMember>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct Rollout200Response {
+    pub publication: Option<Rollout200ResponsePublication>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub rollout: Option<Rollout200ResponseRollout>,
+    #[validate(nested)]
+    pub preparation: Option<Serving200ResponseDesiredPendingReason>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -31171,58 +31756,6 @@ pub struct ErrorResponse {
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
-pub enum Status200ResponseAdmissionWaitingMemberPhase {
-    #[serde(rename = "WAITING_POLICY")]
-    #[default]
-    WaitingPolicy,
-    #[serde(rename = "WAITING_PLACEMENT")]
-    WaitingPlacement,
-    #[serde(rename = "WAITING_CAPACITY")]
-    WaitingCapacity,
-    #[serde(rename = "WAITING_RECIPIENT")]
-    WaitingRecipient,
-}
-impl core::fmt::Display for Status200ResponseAdmissionWaitingMemberPhase {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::WaitingPolicy => write!(f, "WAITING_POLICY"),
-            Self::WaitingPlacement => write!(f, "WAITING_PLACEMENT"),
-            Self::WaitingCapacity => write!(f, "WAITING_CAPACITY"),
-            Self::WaitingRecipient => write!(f, "WAITING_RECIPIENT"),
-        }
-    }
-}
-#[serde_with::skip_serializing_none]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Status200ResponseAdmissionWaitingMember {
-    #[serde(rename = "assignmentId")]
-    pub assignment_id: uuid::Uuid,
-    pub phase: Status200ResponseAdmissionWaitingMemberPhase,
-    #[serde(rename = "reasonKnown")]
-    pub reason_known: Option<bool>,
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "lastProgressAt")]
-    pub last_progress_at: chrono::DateTime<chrono::Utc>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
-pub struct Status200ResponseAdmission {
-    #[serde(rename = "startedAt")]
-    pub started_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "lastProgressAt")]
-    pub last_progress_at: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "waitingMembers")]
-    pub waiting_members: Vec<Status200ResponseAdmissionWaitingMember>,
-    /// Additional properties not defined in the schema.
-    #[serde(flatten)]
-    #[default(Default::default())]
-    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum Status200ResponseRuntimeArtifactGraphSchemaVersion {
     #[serde(rename = "RUNTIME_ARTIFACT_GRAPH_V2.0")]
     #[default]
@@ -31725,7 +32258,7 @@ pub struct Status200Response {
     #[serialize_always]
     pub error_details: Option<Box<T011>>,
     #[serde(default, with = "serde_with::rust::double_option")]
-    pub admission: Option<Option<Status200ResponseAdmission>>,
+    pub admission: Option<Option<Rollout200ResponseRolloutAdmission>>,
     #[serde(
         deserialize_with = "Option::deserialize",
         rename = "runtimeArtifactGraphDigest"
@@ -33353,6 +33886,46 @@ impl LayerKindObject {
         serde::Serialize::serialize(value, serializer)
     }
 }
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+#[serde(untagged)]
+pub enum LayerKindObject2RuntimeIdleTimeoutSeconds {
+    #[serde(rename = "0")]
+    #[serde(
+        deserialize_with = "LayerKindObject2RuntimeIdleTimeoutSeconds::deserialize_const_value0"
+    )]
+    #[serde(serialize_with = "LayerKindObject2RuntimeIdleTimeoutSeconds::serialize_const_value0")]
+    #[default]
+    Value0,
+    Integer(i64),
+}
+impl LayerKindObject2RuntimeIdleTimeoutSeconds {
+    #[allow(
+        clippy::float_cmp,
+        reason = "schema numeric constants require exact equality"
+    )]
+    fn deserialize_const_value0<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<(), D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        if !(value.as_number().is_some_and(|value| {
+            value.as_i64() == Some(0i64)
+                || (value.is_f64()
+                    && value
+                        .as_f64()
+                        .is_some_and(|v| v.fract() == 0.0 && v as i128 == i128::from(0i64)))
+        })) {
+            return Err(serde::de::Error::custom(
+                "value does not match schema const",
+            ));
+        }
+        Ok(())
+    }
+    fn serialize_const_value0<S: serde::Serializer>(serializer: S) -> Result<S::Ok, S::Error> {
+        let value: serde_json::Value =
+            serde_json::from_str("0").map_err(serde::ser::Error::custom)?;
+        serde::Serialize::serialize(&value, serializer)
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
 pub enum LayerKindObject2RuntimeApplicationRuntimeFamily {
     #[serde(rename = "BUN")]
@@ -33389,8 +33962,11 @@ pub struct LayerKindObject2RuntimeApplicationRuntime {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct LayerKindObject2Runtime {
-    #[validate(nested)]
-    pub network: Option<Endpoint200ResponseEndpointNetwork>,
+    pub network: Option<Endpoint200ResponseAvailableNetwork>,
+    #[serde(rename = "idleTimeoutSeconds")]
+    pub idle_timeout_seconds: Option<LayerKindObject2RuntimeIdleTimeoutSeconds>,
+    #[serde(rename = "allowConcurrentInstances")]
+    pub allow_concurrent_instances: Option<bool>,
     #[serde(rename = "applicationRuntime")]
     #[validate(nested)]
     pub application_runtime: Option<LayerKindObject2RuntimeApplicationRuntime>,

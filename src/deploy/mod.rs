@@ -205,6 +205,7 @@ fn require_runner_context_protocol(protocol: &str) -> anyhow::Result<()> {
 #[serde(rename_all = "camelCase")]
 struct DeployOutput {
     deployment_id: String,
+    activation_confirmed: bool,
     url: Option<String>,
     status: String,
     target: DeployTargetOutput,
