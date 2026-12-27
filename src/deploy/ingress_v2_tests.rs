@@ -223,7 +223,11 @@ fn reconciliation_accepts_only_closed_published_without_replacing_input() {
         let result = require_published(&response);
         assert_eq!(result.is_ok(), published);
         if let Err(error) = result {
-            assert!(crate::errors::find_cli_error(&error).is_none());
+            let cli = crate::errors::find_cli_error(&error);
+            assert_eq!(
+                cli.is_some(),
+                response.state == nrz_api::Admit200ResponseState::Closed
+            );
         }
     }
 }
@@ -518,7 +522,7 @@ async fn authenticated_active_retries_transient_observation_before_same_operatio
 }
 
 #[tokio::test]
-async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver() {
+async fn terminal_results_are_read_only_for_the_original_receiver() {
     use axum::{Json, Router, routing::post};
     let body = admission_body();
     let original = nrz_api::Admit200Response {
@@ -539,22 +543,53 @@ async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver
     let mut foreign = failed.clone();
     foreign.receiver_session_id = Uuid::from_u128(3);
 
-    for (response, expected) in [(foreign, false), (failed, true)] {
+    const DENIED: &str = "COMPUTE_EXPOSURE_CHANGE_REQUIRES_AUTHORIZATION";
+    let terminal = |reason: &str| nrz_api::Admit200Response {
+        terminal_reason: Some(reason.to_string()),
+        ..failed.clone()
+    };
+    for (response, code, advice) in [
+        (foreign, None, ""),
+        (terminal(DENIED), Some(DENIED), "Keep the endpoint private"),
+        (
+            terminal("EXPIRED"),
+            Some("ARTIFACT_PUBLICATION_EXPIRED"),
+            "Start a new deployment",
+        ),
+        (
+            terminal("CANCELLED"),
+            Some("ARTIFACT_PUBLICATION_CLOSED"),
+            "Check the deployment",
+        ),
+        (terminal("PUBLISHED"), None, ""),
+        (
+            failed,
+            Some("ARTIFACT_PACKAGING_FAILED"),
+            "Check the build output. If it includes native dependencies",
+        ),
+    ] {
+        let reason = response.terminal_reason.clone().unwrap();
         let app = Router::new().route(
             "/v1/deployments/{id}/static-source-v2/admit",
             post(move || async move { Json(response) }),
         );
         let (client, server) = crate::test_support::serve_api(app).await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let failure = reconcile_before(&client, &body, &original, deadline).await;
+        let result =
+            observe_final(Ok(PublicationOutcome::Reconcile), &client, &body, &original).await;
         let mut protected = true;
-        let error = complete_transfer(failure, body.operation_id, &mut protected).unwrap_err();
+        let outcome = complete_transfer(result, body.operation_id, &mut protected);
+        server.abort();
+        if reason == "PUBLISHED" {
+            outcome.unwrap();
+            continue;
+        }
+        let error = outcome.unwrap_err();
         assert!(protected);
         let cli = crate::errors::find_cli_error(&error);
-        assert_eq!(cli.is_some(), expected);
+        assert_eq!(cli.is_some(), code.is_some());
         if let Some(cli) = cli {
             let json = serde_json::to_value(cli.json()).unwrap();
-            assert_eq!(json["code"], "ARTIFACT_PACKAGING_FAILED");
+            assert_eq!(json["code"], code.unwrap());
             assert_eq!(json["phase"], "deploy");
             assert_eq!(
                 json["details"]["deploymentId"],
@@ -566,14 +601,14 @@ async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver
             );
             assert_eq!(
                 json["details"]["sourcePublication"]["terminalReason"],
-                "PACKAGING_FAILED"
+                reason
             );
             assert!(json.get("retryable").is_none());
             let hint = json["hint"].as_str().unwrap();
-            assert!(hint.starts_with("Check the build output. If it includes native dependencies"));
+            assert!(hint.starts_with(advice));
             assert!(error.to_string().contains(hint));
+            assert!(!error.to_string().contains("pending"));
         }
-        server.abort();
     }
 }
 

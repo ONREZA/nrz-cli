@@ -184,6 +184,7 @@ pub(super) async fn publish(
                 operation_id, admitted.receiver_session_id, admitted.input_digest
             ),
         );
+        let frozen = body.clone();
         let transfer = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
@@ -228,6 +229,7 @@ pub(super) async fn publish(
             )
             .await;
         }
+        let result = observe_final(result, reporter, &frozen, &admitted).await;
         complete_transfer(result, operation_id, source_admitted_or_unknown)
     })
     .await
@@ -322,6 +324,27 @@ fn prepare_admitted_transfer<'a>(
         // The provider has not been started for this grant.
         *source_admitted_or_unknown = false;
     })
+}
+
+// A deadline can expire while the receiver's final reply is in flight.
+// Read back the original operation once the provider is retired. The
+// transfer deadline and the receiver's authority are never extended.
+async fn observe_final(
+    result: anyhow::Result<PublicationOutcome>,
+    client: &ApiClient,
+    body: &nrz_api::AdmitRequestBody,
+    original: &nrz_api::Admit200Response,
+) -> anyhow::Result<PublicationOutcome> {
+    if matches!(result, Ok(PublicationOutcome::Reconcile)) {
+        return reconcile_before(
+            client,
+            body,
+            original,
+            tokio::time::Instant::now() + Duration::from_secs(10),
+        )
+        .await;
+    }
+    result
 }
 
 fn complete_transfer(
@@ -571,29 +594,50 @@ fn validate_receiver_custody(
 }
 
 fn require_published(result: &nrz_api::Admit200Response) -> anyhow::Result<()> {
-    match (&result.state, result.terminal_reason.as_deref()) {
-        (nrz_api::Admit200ResponseState::Closed, Some("PUBLISHED")) => Ok(()),
-        (nrz_api::Admit200ResponseState::Closed, Some("PACKAGING_FAILED")) => {
-            Err(crate::errors::CliError::new(
-                "ARTIFACT_PACKAGING_FAILED",
-                format!(
-                    "ONREZA could not package the uploaded artifact for deployment {} (source operation {}).",
-                    result.input.deployment_id, result.operation_id
-                ),
-            )
-            .phase(output::Phase::Deploy)
-            .hint("Check the build output. If it includes native dependencies, build them for the deployment runtime's OS, architecture, and ABI before redeploying.")
-            .details(serde_json::json!({
-                "deploymentId": result.input.deployment_id,
-                "sourcePublication": {
-                    "operationId": result.operation_id,
-                    "terminalReason": "PACKAGING_FAILED",
-                },
-            }))
-            .into_anyhow())
-        }
-        _ => anyhow::bail!("Source V2 publication unresolved; original operation may remain pending"),
+    if result.state != nrz_api::Admit200ResponseState::Closed {
+        anyhow::bail!("Source V2 publication unresolved; original operation may remain pending");
     }
+    const DENIED: &str = "COMPUTE_EXPOSURE_CHANGE_REQUIRES_AUTHORIZATION";
+    let (code, message, hint) = match result.terminal_reason.as_deref() {
+        Some("PUBLISHED") => return Ok(()),
+        Some("PACKAGING_FAILED") => (
+            "ARTIFACT_PACKAGING_FAILED",
+            "ONREZA could not package the uploaded artifact",
+            "Check the build output. If it includes native dependencies, build them for the deployment runtime's OS, architecture, and ABI before redeploying.",
+        ),
+        Some(DENIED) => (
+            DENIED,
+            "Public access requires explicit authorization",
+            "Keep the endpoint private or authorize public access before deploying.",
+        ),
+        Some("EXPIRED") => (
+            "ARTIFACT_PUBLICATION_EXPIRED",
+            "Source publication expired",
+            "Start a new deployment to upload the source again.",
+        ),
+        _ => (
+            "ARTIFACT_PUBLICATION_CLOSED",
+            "Source publication closed without publishing",
+            "Check the deployment status and the source publication details.",
+        ),
+    };
+    Err(crate::errors::CliError::new(
+        code,
+        format!(
+            "{message} for deployment {} (source operation {}).",
+            result.input.deployment_id, result.operation_id
+        ),
+    )
+    .phase(output::Phase::Deploy)
+    .hint(hint)
+    .details(serde_json::json!({
+        "deploymentId": result.input.deployment_id,
+        "sourcePublication": {
+            "operationId": result.operation_id,
+            "terminalReason": result.terminal_reason,
+        },
+    }))
+    .into_anyhow())
 }
 
 fn digest(input: &str) -> anyhow::Result<[u8; 32]> {
