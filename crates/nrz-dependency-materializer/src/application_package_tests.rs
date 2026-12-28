@@ -100,7 +100,7 @@ fn fixture_image(invocation: &ApplicationToolInvocation<'_>) -> Vec<u8> {
 }
 
 #[test]
-fn successful_packages_keep_executor_storage_until_package_readers_are_released() {
+fn package_at_byte_limit_keeps_executor_storage_until_readers_are_released() {
     struct StorageExecutor {
         storage: tempfile::TempDir,
         remaining_at_release: Arc<AtomicUsize>,
@@ -153,7 +153,11 @@ fn successful_packages_keep_executor_storage_until_package_readers_are_released(
     let hash = hex::encode(Sha256::digest(b"test tool"));
     let tools =
         ApplicationErofsTools::new(executable.clone(), executable, &hash, &hash, executor).unwrap();
-    let packages = materialize_application_packages(source, &parent, &tools, limits()).unwrap();
+    let limits = ApplicationMaterializationLimits {
+        max_package_bytes: 4096,
+        ..limits()
+    };
+    let packages = materialize_application_packages(source, &parent, &tools, limits).unwrap();
     drop(tools);
     assert!(
         retained.upgrade().is_some(),
@@ -162,6 +166,7 @@ fn successful_packages_keep_executor_storage_until_package_readers_are_released(
     let mut reader = packages.open_package(Role::Static).unwrap();
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes.len() as u64, limits.max_package_bytes);
     assert_eq!(
         bytes.len() as u64,
         packages.descriptors().next().unwrap().wire().blob.size

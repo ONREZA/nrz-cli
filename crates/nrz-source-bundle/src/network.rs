@@ -57,8 +57,8 @@ fn valid_uuid(value: &str) -> bool {
 }
 impl ComputeNetwork {
     pub fn validate_sleep(&self, idle_timeout_seconds: Option<u32>) -> Result<(), String> {
-        if !matches!(idle_timeout_seconds, None | Some(0 | 5..=300)) {
-            return Err("idleTimeoutSeconds must be 0 or 5..300".into());
+        if let Some(seconds) = idle_timeout_seconds {
+            nrz_contract::ProcessIdleTimeout::try_from(seconds)?;
         }
         if self.exposure == "NONE" && idle_timeout_seconds != Some(0) {
             return Err("a worker without an endpoint requires idleTimeoutSeconds=0".into());

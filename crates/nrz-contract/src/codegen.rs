@@ -38,6 +38,24 @@ pub fn generate(documents: &[SchemaDocument<'_>], header: &str) -> Result<String
 
         let mut settings = TypeSpaceSettings::default();
         settings.with_derive("PartialEq".to_owned());
+        if document.module == "manifest" {
+            // Typify flattens anyOf into an object, but the wire value is a scalar.
+            let source: serde_json::Value = serde_json::from_str(document.schema)?;
+            let timeout = source
+                .pointer("/properties/layers/items/oneOf")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|layers| {
+                    layers.iter().find_map(|layer| {
+                        layer.pointer("/properties/runtime/properties/idleTimeoutSeconds")
+                    })
+                })
+                .context("manifest idle timeout schema missing")?;
+            settings.with_conversion(
+                serde_json::from_value(timeout.clone())?,
+                "crate::ProcessIdleTimeout",
+                [].into_iter(),
+            );
+        }
         if document.module == "runtime_artifact_graph" {
             let source: serde_json::Value = serde_json::from_str(document.schema)?;
             let profile = source.pointer("/properties/runtimeArtifactGraph/properties/runtimeLayers/items/properties/launch/properties/profile")

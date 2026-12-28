@@ -5,7 +5,7 @@ use std::path::Path;
 use super::build_tests::assert_static_server_routes;
 
 use super::manifest::{
-    LayerTarget, NextjsAdapterPrerenderPage, generate_astro_ssr_manifest,
+    LayerTarget, NextjsAdapterPrerenderPage, RuntimeConfig, generate_astro_ssr_manifest,
     generate_compute_manifest, generate_nextjs_adapter_manifest_for_server,
     generate_nextjs_standalone_manifest_for_server, generate_nuxt_manifest,
     generate_remix_manifest, generate_static_manifest, generate_sveltekit_manifest,
@@ -2655,4 +2655,26 @@ allow_concurrent_instances = false
     assert!(validate(&m).is_err());
     m.layers[0].runtime.as_mut().unwrap().idle_timeout_seconds = endpoint.idle_timeout_seconds;
     validate(&m).unwrap();
+}
+
+#[test]
+fn explicit_process_policy_is_rejected_even_when_disabled_on_static_layers() {
+    for runtime in [
+        RuntimeConfig {
+            idle_timeout_seconds: Some(0),
+            ..Default::default()
+        },
+        RuntimeConfig {
+            allow_concurrent_instances: Some(false),
+            ..Default::default()
+        },
+    ] {
+        let mut manifest = generate_static_manifest();
+        manifest.layers[0].runtime = Some(runtime);
+        let error = validate(&manifest).unwrap_err().to_string();
+        assert!(
+            error.contains("PROCESS policy requires a COMPUTE layer"),
+            "{error}"
+        );
+    }
 }

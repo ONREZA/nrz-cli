@@ -4703,8 +4703,7 @@ pub mod manifest {
             rename = "idleTimeoutSeconds",
             skip_serializing_if = "::std::option::Option::is_none"
         )]
-        pub idle_timeout_seconds:
-            ::std::option::Option<OnrezaBuildOutputManifestLayersItemRuntimeIdleTimeoutSeconds>,
+        pub idle_timeout_seconds: ::std::option::Option<crate::ProcessIdleTimeout>,
         #[serde(
             rename = "maxConcurrency",
             skip_serializing_if = "::std::option::Option::is_none"
@@ -4921,14 +4920,6 @@ pub mod manifest {
                     <D::Error as ::serde::de::Error>::custom(e.to_string())
                 })
         }
-    }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeIdleTimeoutSeconds`
-    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeIdleTimeoutSeconds {
-        #[serde(flatten, skip_serializing_if = "::std::option::Option::is_none")]
-        pub subtype_0: ::std::option::Option<f64>,
-        #[serde(flatten, skip_serializing_if = "::std::option::Option::is_none")]
-        pub subtype_1: ::std::option::Option<i64>,
     }
     ///`OnrezaBuildOutputManifestLayersItemRuntimeNetwork`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]

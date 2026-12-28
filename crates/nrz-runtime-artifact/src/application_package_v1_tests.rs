@@ -241,8 +241,12 @@ fn plain_erofs_requires_exact_size_and_excludes_verity() {
     assert!(!check(&plain));
     plain.erofs_size += 1;
     assert!(!check(&plain));
+    plain.blob.size = 0;
+    plain.erofs_size = 0;
+    assert!(!check(&plain));
     plain.blob.size = 4096;
     plain.erofs_size = 4096;
+    assert!(check(&plain));
     plain.blob.media_type = APPLICATION_PACKAGE_MEDIA_TYPE.into();
     assert!(!check(&plain));
     plain.schema_version = SchemaVersion::ApplicationPackageV1;

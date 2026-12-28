@@ -32,6 +32,22 @@ pub mod codegen;
 #[cfg(all(test, feature = "codegen"))]
 mod codegen_tests;
 
+/// PROCESS idle timeout in seconds. Zero keeps a process running without traffic.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u32")]
+pub struct ProcessIdleTimeout(u32);
+
+impl TryFrom<u32> for ProcessIdleTimeout {
+    type Error = &'static str;
+
+    fn try_from(seconds: u32) -> Result<Self, Self::Error> {
+        match seconds {
+            0 | 5..=300 => Ok(Self(seconds)),
+            _ => Err("idleTimeoutSeconds must be 0 or 5..300"),
+        }
+    }
+}
+
 pub use generated::*;
 
 pub use application_package_v1::PackageDescriptor as ApplicationPackageDescriptorWire;

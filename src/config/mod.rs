@@ -133,6 +133,9 @@ impl AuthoredComputeEndpoint {
                 .collect(),
         };
         network.validate().map_err(anyhow::Error::msg)?;
+        network
+            .validate_sleep(self.idle_timeout_seconds)
+            .map_err(anyhow::Error::msg)?;
         Ok(network)
     }
 }

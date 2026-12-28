@@ -28,6 +28,10 @@ use crate::detect::types::{ComputeType, PackageManagerType};
 use crate::output;
 
 #[cfg(test)]
+#[path = "plan_endpoint_tests.rs"]
+mod endpoint_tests;
+
+#[cfg(test)]
 #[path = "plan_python_scan_tests.rs"]
 mod python_scan_tests;
 

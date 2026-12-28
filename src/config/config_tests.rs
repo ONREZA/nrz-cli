@@ -1498,3 +1498,32 @@ fn implicit_child_python_selectors_replace_foreign_parent_launches() {
         }
     }
 }
+
+#[test]
+fn private_endpoint_resolves_implicit_callers_in_the_selected_service_only() {
+    let selected = "00000000-0000-0000-0000-000000000001";
+    let config: ProjectConfig = toml::from_str(
+        r#"
+[[services]]
+name = "cache"
+exposure = "private"
+ports = [{ name = "cache", protocol = "tcp", port = 6379, binding = "fixed" }]
+readiness = { protocol = "tcp", port = "cache" }
+allow_from = [
+    { layer_name = "web" },
+    { service_id = "00000000-0000-0000-0000-000000000002", layer_name = "web" },
+]
+"#,
+    )
+    .unwrap();
+    let endpoint = &config.services.as_ref().unwrap()[0];
+    assert!(endpoint.resolve("").is_err());
+    let network = endpoint.resolve(selected).unwrap();
+    assert_eq!(network.exposure, "PRIVATE");
+    assert_eq!(network.allow_from.len(), 2);
+    assert_eq!(network.allow_from[0].service_id, selected);
+    assert_eq!(
+        network.allow_from[1].service_id,
+        "00000000-0000-0000-0000-000000000002"
+    );
+}

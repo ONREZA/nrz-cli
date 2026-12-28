@@ -87,6 +87,19 @@ async fn only_an_initial_owner_quota_refusal_releases_pre_source_custody() {
     }
 }
 
+// A premature return (including a panic) must fail the test instead of
+// leaving it parked on a server notification that can never arrive.
+async fn wait_for_admission_request<T>(
+    entered: &tokio::sync::Notify,
+    task: &mut tokio::task::JoinHandle<T>,
+) {
+    tokio::select! {
+        () = entered.notified() => {}
+        _ = task => panic!("admission ended before the receiver saw a request"),
+        () = tokio::time::sleep(Duration::from_secs(5)) => panic!("no admission request"),
+    }
+}
+
 #[tokio::test]
 async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
     use axum::{Json, Router, http::StatusCode, routing::post};
@@ -118,7 +131,7 @@ async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
         }),
     );
     let (client, server) = crate::test_support::serve_api(app).await;
-    let task = tokio::spawn(async move {
+    let mut task = tokio::spawn(async move {
         let request = admission_body();
         let mut protected = false;
         admit(
@@ -131,7 +144,7 @@ async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
         .unwrap_err();
         protected
     });
-    entered.notified().await;
+    wait_for_admission_request(&entered, &mut task).await;
     tokio::time::pause();
     tokio::time::advance(SOURCE_REGISTRATION_REQUEST_TIMEOUT).await;
     // Resume real network scheduling after the request deadline has fired.
@@ -409,7 +422,7 @@ async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
     let request = admission_body();
     let expected = serde_json::to_value(&request).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-    let task = tokio::spawn(async move {
+    let mut task = tokio::spawn(async move {
         let mut protected = true;
         let error = admit_before(
             &client,
@@ -422,7 +435,7 @@ async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
         .unwrap_err();
         (protected, error)
     });
-    entered.notified().await;
+    wait_for_admission_request(&entered, &mut task).await;
     tokio::time::pause();
     let remaining = deadline - tokio::time::Instant::now();
     tokio::time::advance(remaining + Duration::from_millis(1)).await;

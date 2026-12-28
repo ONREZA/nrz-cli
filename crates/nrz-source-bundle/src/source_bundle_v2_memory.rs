@@ -26,7 +26,13 @@ pub(super) fn preflight_reservation(profile: &AllocationProfile) -> Option<u64> 
 /// Includes old/new growth allocations; RSS, worker stacks and allocator arenas
 /// require separate process headroom/backstops. Keep this permit until proof drop.
 pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64> {
-    if !supported_layout() {
+    if !supported_layout(
+        size_of::<Value>(),
+        size_of::<wire::FileEntry>(),
+        size_of::<wire::Route>(),
+        size_of::<wire::FallthroughCondition>(),
+        size_of::<wire::NetworkAllowFrom>(),
+    ) {
         return None;
     }
     let value_bytes = std::mem::size_of::<Value>() as u64;
@@ -134,12 +140,14 @@ fn dom_maps(members: u64, objects: u64, value_bytes: u64) -> Option<u64> {
     }
 }
 
-fn supported_layout() -> bool {
-    matches!(std::mem::size_of::<Value>(), 32 | 72)
-        && std::mem::size_of::<wire::FileEntry>() <= 112
-        && std::mem::size_of::<wire::Route>() <= 136
-        && std::mem::size_of::<wire::FallthroughCondition>() <= 56
-        && std::mem::size_of::<wire::NetworkAllowFrom>() <= 56
+fn supported_layout(
+    value: usize,
+    file: usize,
+    route: usize,
+    fallthrough: usize,
+    caller: usize,
+) -> bool {
+    matches!(value, 32 | 72) && file <= 112 && route <= 136 && fallthrough <= 56 && caller <= 56
 }
 
 #[cfg(test)]

@@ -417,6 +417,23 @@ fn wire_manifest_contract_rejects_unknown_layer_fields() {
 }
 
 #[test]
+fn source_v2_rejects_unsupported_compute_concurrency_before_registration() {
+    let manifest = serde_json::json!({
+        "version": 2,
+        "layers": [{
+            "name": "app",
+            "target": "COMPUTE",
+            "directory": ".",
+            "entry": "server.js",
+            "runtime": {"network":crate::network_fixture::network(), "maxConcurrency": 4 },
+        }],
+        "routes": [{ "pattern": "^/.*", "layer": "app" }],
+    });
+    let error = conform_manifest_to_wire_contract(manifest).unwrap_err();
+    assert!(error.to_string().contains("maxConcurrency"), "{error}");
+}
+
+#[test]
 fn wire_manifest_contract_enforces_runtime_memory_bounds() {
     for memory_mb in [-1, 31, 8193] {
         let manifest = serde_json::json!({
