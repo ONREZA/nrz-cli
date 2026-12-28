@@ -219,6 +219,24 @@ fn describe_rollout(id: uuid::Uuid, report: &nrz_api::Rollout200Response) -> Vec
         None => "unknown",
     };
     lines.push(format!("S3  {archive}"));
+    if let Some(loss) = report.publication.as_ref().and_then(|p| p.loss.as_ref()) {
+        use nrz_api::Rollout200ResponsePublicationLossOutcome as Outcome;
+        let detail = match loss.outcome {
+            Outcome::Reupload => "upload the CLI release again",
+            Outcome::SnapshotUnavailable => "the original build snapshot is unavailable",
+            Outcome::Withdrawn => "automatic recovery stopped",
+            Outcome::Queued => "automatic rebuild queued or in progress",
+            Outcome::Replacement => "the rebuild produced a different release",
+            Outcome::RebuildFailed => "automatic rebuild failed",
+        };
+        lines.push(format!(
+            "Last artifact copy lost  {}  {detail}",
+            loss.outcome
+        ));
+        if let Some(id) = loss.rebuild_id {
+            lines.push(format!("Recovery deployment  {id}"));
+        }
+    }
     if let Some(preparation) = &report.preparation {
         lines.push(format!("Preparation pending  {}", preparation.operation_id));
     }
@@ -226,16 +244,30 @@ fn describe_rollout(id: uuid::Uuid, report: &nrz_api::Rollout200Response) -> Vec
         lines.push("Activation  no recorded request".into());
         return lines;
     };
+    let previous = report
+        .preparation
+        .as_ref()
+        .is_some_and(|pending| pending.operation_id != rollout.request_id);
+    let activation = if previous {
+        "Previous activation"
+    } else {
+        "Activation"
+    };
     lines.push(format!(
-        "Activation {}  {}",
+        "{activation} {}  {}",
         rollout.request_id, rollout.phase
     ));
     lines.push(format!(
-        "Activation confirmed  {}",
+        "{activation} confirmed  {}",
         rollout.activation_confirmed
     ));
     if let Some(result) = &rollout.result {
-        lines.push(format!("Latest result  {result}"));
+        let label = if previous {
+            "Previous result"
+        } else {
+            "Latest result"
+        };
+        lines.push(format!("{label}  {result}"));
     }
     if rollout.active_known {
         let release = rollout.active_release_id.flatten().map_or_else(

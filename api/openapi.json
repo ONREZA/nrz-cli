@@ -16968,6 +16968,37 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "loss": {
+                          "type": "object",
+                          "properties": {
+                            "outcome": {
+                              "enum": [
+                                "REUPLOAD",
+                                "SNAPSHOT_UNAVAILABLE",
+                                "WITHDRAWN",
+                                "QUEUED",
+                                "REPLACEMENT",
+                                "REBUILD_FAILED"
+                              ],
+                              "type": "string"
+                            },
+                            "rebuildId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "outcome",
+                            "rebuildId"
+                          ]
                         }
                       },
                       "required": [
@@ -38042,6 +38073,7 @@
                       "operation_failed",
                       "none",
                       "receiver_unavailable",
+                      "no_live_owner",
                       "reply_lost"
                     ],
                     "type": "string"
@@ -38097,6 +38129,7 @@
                             "operation_failed",
                             "none",
                             "receiver_unavailable",
+                            "no_live_owner",
                             "reply_lost"
                           ],
                           "type": "string"

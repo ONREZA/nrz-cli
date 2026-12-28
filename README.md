@@ -271,7 +271,11 @@ finishes the uploaded build's log session with a warning, without marking the bu
 as failed. Confirmed deployment failures still retain their failure diagnostics.
 
 Run `nrz deployments --id <DEPLOYMENT_UUID> [--json]` to inspect the publication,
-activation outcome, current release and S3 confirmation separately. A successful
+activation outcome, current release and S3 confirmation separately. If the last
+copy was lost, `publication.loss` reports whether a CLI upload is required or
+how the automatic rebuild progressed. Inspect `rebuildId` separately using the
+same command. A rebuild may produce a different release.
+A successful
 deployment reports `activationConfirmed: true` as soon as activation succeeds.
 During the next 300 seconds a changed process can trigger recovery after a
 repeated crash or sustained failure of a configured readiness check. The report

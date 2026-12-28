@@ -28201,6 +28201,46 @@ pub struct Project200Response6 {
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
 }
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum Rollout200ResponsePublicationLossOutcome {
+    #[serde(rename = "REUPLOAD")]
+    #[default]
+    Reupload,
+    #[serde(rename = "SNAPSHOT_UNAVAILABLE")]
+    SnapshotUnavailable,
+    #[serde(rename = "WITHDRAWN")]
+    Withdrawn,
+    #[serde(rename = "QUEUED")]
+    Queued,
+    #[serde(rename = "REPLACEMENT")]
+    Replacement,
+    #[serde(rename = "REBUILD_FAILED")]
+    RebuildFailed,
+}
+impl core::fmt::Display for Rollout200ResponsePublicationLossOutcome {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Reupload => write!(f, "REUPLOAD"),
+            Self::SnapshotUnavailable => write!(f, "SNAPSHOT_UNAVAILABLE"),
+            Self::Withdrawn => write!(f, "WITHDRAWN"),
+            Self::Queued => write!(f, "QUEUED"),
+            Self::Replacement => write!(f, "REPLACEMENT"),
+            Self::RebuildFailed => write!(f, "REBUILD_FAILED"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
+pub struct Rollout200ResponsePublicationLoss {
+    pub outcome: Rollout200ResponsePublicationLossOutcome,
+    #[serde(deserialize_with = "Option::deserialize", rename = "rebuildId")]
+    #[serialize_always]
+    pub rebuild_id: Option<uuid::Uuid>,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, oas3_gen_support::Default)]
 pub struct Rollout200ResponsePublication {
@@ -28208,6 +28248,7 @@ pub struct Rollout200ResponsePublication {
     #[serde(deserialize_with = "Option::deserialize", rename = "s3Confirmed")]
     #[serialize_always]
     pub s3confirmed: Option<bool>,
+    pub loss: Option<Rollout200ResponsePublicationLoss>,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]
@@ -33453,6 +33494,8 @@ pub enum TransportRequestBodyReason {
     None,
     #[serde(rename = "receiver_unavailable")]
     ReceiverUnavailable,
+    #[serde(rename = "no_live_owner")]
+    NoLiveOwner,
     #[serde(rename = "reply_lost")]
     ReplyLost,
 }
@@ -33483,6 +33526,7 @@ impl core::fmt::Display for TransportRequestBodyReason {
             Self::OperationFailed => write!(f, "operation_failed"),
             Self::None => write!(f, "none"),
             Self::ReceiverUnavailable => write!(f, "receiver_unavailable"),
+            Self::NoLiveOwner => write!(f, "no_live_owner"),
             Self::ReplyLost => write!(f, "reply_lost"),
         }
     }

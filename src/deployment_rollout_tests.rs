@@ -77,6 +77,45 @@ async fn activation_and_late_failure_preserve_distinct_releases_and_causes() {
 }
 
 #[test]
+fn lost_publication_reports_the_action_even_before_activation() {
+    let id = Uuid::parse_str(DEPLOYMENT).unwrap();
+    for (outcome, action, recovery) in [
+        ("REUPLOAD", "upload the CLI release again", false),
+        (
+            "SNAPSHOT_UNAVAILABLE",
+            "original build snapshot is unavailable",
+            false,
+        ),
+        ("WITHDRAWN", "automatic recovery stopped", false),
+        ("QUEUED", "queued or in progress", true),
+        ("REBUILD_FAILED", "automatic rebuild failed", true),
+        ("REPLACEMENT", "produced a different release", true),
+    ] {
+        let rebuild = recovery.then(|| Uuid::from_u128(43));
+        let body = json!({
+            "publication": {
+                "created": true,
+                "s3Confirmed": false,
+                "loss": {"outcome": outcome, "rebuildId": rebuild}
+            },
+            "rollout": null
+        });
+        let report = serde_json::from_value(body.clone()).unwrap();
+        let text = describe_rollout(id, &report).join("\n");
+        assert!(text.contains(&format!("Last artifact copy lost  {outcome}  ")));
+        assert!(text.contains(action));
+        assert!(text.contains("S3  unconfirmed"));
+        if let Some(other) = rebuild {
+            assert!(text.contains(&format!("Recovery deployment  {other}")));
+        } else {
+            assert!(!text.contains("Recovery deployment"));
+        }
+        let value = serde_json::to_value(report).unwrap();
+        assert_eq!(value["publication"], body["publication"]);
+    }
+}
+
+#[test]
 fn expired_details_and_pending_requests_do_not_infer_current_version() {
     let id = Uuid::parse_str(DEPLOYMENT).unwrap();
     let pending = serde_json::from_value(
@@ -85,7 +124,7 @@ fn expired_details_and_pending_requests_do_not_infer_current_version() {
     .unwrap();
     let lines = describe_rollout(id, &pending).join("\n");
     assert!(lines.contains("no recorded request") && lines.contains("S3  unknown"));
-    let expired = serde_json::from_value(json!({
+    let mut expired = serde_json::from_value(json!({
         "publication":{"created":true,"s3Confirmed":true},
         "rollout":{
             "requestId":Uuid::from_u128(1),"environmentId":Uuid::from_u128(2),
@@ -98,4 +137,20 @@ fn expired_details_and_pending_requests_do_not_infer_current_version() {
     let lines = describe_rollout(id, &expired).join("\n");
     assert!(lines.contains("ROLLED_BACK") && lines.contains("S3  confirmed"));
     assert!(lines.contains("Active release  unknown") && lines.contains("Member details expired"));
+    let next = Uuid::from_u128(42);
+    expired.preparation = Some(
+        serde_json::from_value(json!({
+            "operationId":next, "requestedAt":"2026-03-20T14:00:00Z",
+            "layers":[], "code":"RELEASE_MATERIALIZATION_PENDING"
+        }))
+        .unwrap(),
+    );
+    let lines = describe_rollout(id, &expired).join("\n");
+    assert!(lines.contains(&format!("Preparation pending  {next}")));
+    assert!(lines.contains(&format!(
+        "Previous activation {}  FINISHED",
+        Uuid::from_u128(1)
+    )));
+    assert!(lines.contains("Previous result  ROLLED_BACK"));
+    assert!(!lines.contains("Latest result"));
 }
