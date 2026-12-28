@@ -21,8 +21,8 @@ use nrz_contract::{
     source_bundle_v2::{BlobDigest, DigestAlgorithm, FileEntry, FileRole},
 };
 use nrz_runtime_artifact::application_package_v1::{
-    APPLICATION_PACKAGE_MEDIA_TYPE, ApplicationPackagePolicy, VerifiedApplicationPackageDescriptor,
-    application_package_layout, verify_application_package_descriptor,
+    ApplicationPackagePolicy, EROFS_PACKAGE_MEDIA_TYPE, VerifiedApplicationPackageDescriptor,
+    verify_application_package_descriptor,
 };
 use nrz_source_bundle::source_bundle_v2::{
     VerifiedSourceBundleV2Manifest, admission::AdmittedSourceBundleV2Manifest,
@@ -35,7 +35,6 @@ use crate::{
     application_erofs_tools::{
         ApplicationErofsToolExecutor, ApplicationErofsTools, ApplicationToolLimits, ToolError,
     },
-    application_verity::append_application_verity,
     source_v2_preparation::{
         PreparationError, PreparedSourceV2, common_prefix_bytes, create_directory, entry_path,
     },
@@ -44,14 +43,14 @@ use crate::{
 /// Candidate profile; production enablement needs host/toolchain qualification.
 /// Fixed by this version: zstd level 3, 4 KiB blocks/clusters, one worker,
 /// epoch timestamps, uid/gid zero, no xattrs/hardlinks, files/dirs 0775,
-/// symlinks 0777, and UUID/salt derived from the role tree and exact tools.
+/// symlinks 0777, and UUID derived from the role tree and exact tools.
 pub use nrz_contract::application_package_v1::APPLICATION_EROFS_PROFILE_V1;
 const RECIPE_CONTEXT: &str = "ONREZA application package role recipe v1";
 const WORKING_HEADROOM: u64 = 256 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ApplicationMaterializationLimits {
-    /// Upper bound for each complete EROFS + verity package.
+    /// Upper bound for each complete EROFS package.
     pub max_package_bytes: u64,
     /// Additional logical regular-file bytes, excluding the prepared snapshot.
     pub max_staging_file_bytes: u64,
@@ -222,8 +221,7 @@ pub fn materialize_application_packages(
             return invalid("generator replaced the private image inode");
         }
         let size = image.metadata()?.len();
-        let layout = application_package_layout(size).map_err(invalid_error)?;
-        if layout.package_size > usage[index].package_bytes {
+        if size > usage[index].package_bytes {
             return Err(ApplicationMaterializationError::Limit("package byte limit"));
         }
         let erofs_size = verify_erofs_metadata(
@@ -260,28 +258,31 @@ pub fn materialize_application_packages(
             memory,
         )
         .map_err(invalid_error)?;
-        // No writable worker handles survive execute; content proof and verity share this inode.
+        // No writable worker handles survive execute; hash the same verified inode.
         scratch.close()?;
-        let computed =
-            append_application_verity(&mut image, erofs_size, salt).map_err(invalid_error)?;
+        image.rewind()?;
+        let mut digest = blake3::Hasher::new();
+        if io::copy(&mut image, &mut digest)? != erofs_size {
+            return invalid("image length changed after verification");
+        }
         image.sync_all()?;
         drop(image);
         let descriptor = verify_application_package_descriptor(
             PackageDescriptor {
-                schema_version: SchemaVersion::ApplicationPackageV1,
+                schema_version: SchemaVersion::ApplicationPackageV2,
                 role,
                 blob: BlobReference {
-                    media_type: APPLICATION_PACKAGE_MEDIA_TYPE.into(),
+                    media_type: EROFS_PACKAGE_MEDIA_TYPE.into(),
                     digest: BlobDigest {
                         algorithm: DigestAlgorithm::Blake3,
-                        value: computed.blob_digest,
+                        value: digest.finalize().to_hex().to_string(),
                     },
-                    size: computed.blob_size,
+                    size: erofs_size,
                 },
                 canonicalization_profile: policy.canonicalization_profile.clone(),
                 generator_identity: policy.generator_identity.clone(),
                 erofs_size,
-                verity: computed.verity,
+                verity: None,
             },
             &policy,
         )
@@ -308,7 +309,7 @@ fn preflight(
     files: &[FileEntry],
     limits: ApplicationMaterializationLimits,
 ) -> Result<[RoleUsage; 2], ApplicationMaterializationError> {
-    if application_package_layout(limits.max_package_bytes).is_err() {
+    if !(1..=9_007_199_254_740_991).contains(&limits.max_package_bytes) {
         return Err(ApplicationMaterializationError::Limit("package byte limit"));
     }
     let packages = crate::source_v2_storage::application_package_bounds(files)

@@ -172,6 +172,8 @@ pub fn compile_source_bundle_v2_runtime_graph(
                     },
                     network: config.network.clone().expect("verified compute network"),
                     limits: graph::RuntimeLimits {
+                        idle_timeout_seconds: config.idle_timeout_seconds,
+                        allow_concurrent_instances: config.allow_concurrent_instances,
                         timeout_ms: config.timeout_ms,
                         memory_mb: config.memory_mb,
                     },

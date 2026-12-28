@@ -79,7 +79,7 @@ fn roles_are_independent_and_identical_contents_still_fund_distinct_inodes() {
 }
 
 #[test]
-fn larger_files_include_cluster_index_and_exact_verity_growth() {
+fn larger_files_include_cluster_index_and_block_alignment() {
     let small = source_v2_storage_plan(&source(vec![file("a", "compute", 1)])).unwrap();
     let large =
         source_v2_storage_plan(&source(vec![file("a", "compute", 1024 * 1024 * 1024)])).unwrap();

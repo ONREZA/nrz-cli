@@ -142,6 +142,10 @@ fn committed_package_and_graph_schemas_match_rust_projection() {
             crate::artifact_schemas::application_package_v1(),
         ),
         (
+            include_str!("../schemas/application-package-v2.schema.json"),
+            crate::artifact_schemas::application_package_v2(),
+        ),
+        (
             include_str!("../schemas/runtime-artifact-graph-v3.schema.json"),
             crate::artifact_schemas::runtime_artifact_graph_v3(),
         ),

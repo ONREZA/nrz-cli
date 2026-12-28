@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 const DEPLOYMENT: &str = "00000000-0000-0000-0000-000000000001";
 
-fn source_config_json() -> Value {
+pub(super) fn source_config_json() -> Value {
     json!({"version":2,"layers":[{"name":"static","target":"STATIC","directory":"."}],"routes":[{"pattern":"^/.*","layer":"static"}]})
 }
 

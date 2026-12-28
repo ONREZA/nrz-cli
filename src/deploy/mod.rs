@@ -94,7 +94,7 @@ use scan::*;
 use std::collections::{HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use indicatif::{ProgressBar, ProgressStyle};
@@ -209,6 +209,7 @@ fn require_runner_context_protocol(protocol: &str) -> anyhow::Result<()> {
 #[serde(rename_all = "camelCase")]
 struct DeployOutput {
     deployment_id: String,
+    activation_confirmed: bool,
     url: Option<String>,
     status: String,
     target: DeployTargetOutput,

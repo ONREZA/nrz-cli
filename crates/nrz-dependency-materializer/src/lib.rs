@@ -9,14 +9,13 @@
 //!
 //! V2 content preparation copies mutable inputs into new private inodes; its
 //! custody and proof boundary are documented in [`source_v2_preparation`].
-//! [`application_package`] builds independently checked role images and verity
-//! packages without granting publication, native compatibility or READY authority.
+//! [`application_package`] builds independently checked EROFS images per role
+//! without granting publication, native compatibility or READY authority.
 
 mod application_erofs_metadata;
 mod application_erofs_readback;
 pub mod application_erofs_tools;
 pub mod application_package;
-mod application_verity;
 mod source_bundle;
 pub mod source_v2_dependencies;
 pub mod source_v2_materialization;

@@ -18,6 +18,7 @@
   "getV1BuildLogSessionsWorkspacePolicy",
   "getV1ComputeConfigByProjectId",
   "getV1DeploymentsById",
+  "getV1DeploymentsByIdRollout",
   "getV1DeploymentsByIdRunnerContext",
   "getV1DeploymentsByIdStatus",
   "getV1DeploymentsProjectByProjectId",

@@ -67,7 +67,12 @@ pub(crate) fn classify_api_retry(error: &anyhow::Error) -> Option<ApiRetry> {
     error
         .chain()
         .any(|cause| {
-            cause
+            // The headers can arrive before a connection is lost. A body
+            // read error is distinct from an incompatible JSON contract.
+            matches!(
+                cause.downcast_ref::<nrz_api::DiagnosticsError>(),
+                Some(nrz_api::DiagnosticsError::BodyReadError(_))
+            ) || cause
                 .downcast_ref::<reqwest::Error>()
                 .is_some_and(|error| error.is_timeout() || error.is_connect() || error.is_request())
         })

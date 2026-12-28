@@ -651,3 +651,49 @@ fn producer_number_normalization_preserves_literal_magic_objects() {
         );
     }
 }
+
+#[test]
+fn no_listener_requires_explicit_persistent_execution_and_never_accepts_routes() {
+    let mut value = compute_manifest();
+    let config = &mut value["layers"][0]["runtimeConfig"];
+    config["network"] =
+        json!({"schemaVersion":"COMPUTE_NETWORK_V1","exposure":"NONE","ports":[],"allowFrom":[]});
+    config["allowConcurrentInstances"] = json!(false);
+    config["idleTimeoutSeconds"] = json!(0);
+    assert!(verify_source_bundle_v2_manifest(value.clone(), budget()).is_err());
+    value["routes"] = json!([]);
+    let encoded = encode_source_bundle_v2_manifest(value.clone(), budget()).unwrap();
+    decode_source_bundle_v2_manifest(&encoded, budget()).unwrap();
+    let bad = [
+        (
+            "ports",
+            json!([{"name":"web","protocol":"http","port":3000,"binding":"primary"}]),
+        ),
+        (
+            "allowFrom",
+            json!([{"serviceId":"11111111-1111-1111-1111-111111111111","layerName":"server"}]),
+        ),
+        ("readiness", json!({"protocol":"tcp","port":"web"})),
+        ("exposure", json!("PRIVATE")),
+    ];
+    for (field, replacement) in bad {
+        let mut bad = value.clone();
+        bad["layers"][0]["runtimeConfig"]["network"][field] = replacement;
+        assert!(verify_source_bundle_v2_manifest(bad, budget()).is_err());
+    }
+    for idle in [json!(false), json!(5), json!(300), json!(null)] {
+        let mut bad = value.clone();
+        bad["layers"][0]["runtimeConfig"]["idleTimeoutSeconds"] = idle;
+        assert!(verify_source_bundle_v2_manifest(bad, budget()).is_err());
+    }
+    value["layers"][0]["runtimeConfig"]
+        .as_object_mut()
+        .unwrap()
+        .remove("idleTimeoutSeconds");
+    assert!(verify_source_bundle_v2_manifest(value, budget()).is_err());
+    for seconds in [1, 4, 301] {
+        let mut bad = compute_manifest();
+        bad["layers"][0]["runtimeConfig"]["idleTimeoutSeconds"] = json!(seconds);
+        assert!(verify_source_bundle_v2_manifest(bad, budget()).is_err());
+    }
+}

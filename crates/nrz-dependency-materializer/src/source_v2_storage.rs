@@ -7,7 +7,6 @@
 use std::collections::BTreeMap;
 
 use nrz_contract::source_bundle_v2::{FileEntry, FileRole};
-use nrz_runtime_artifact::application_package_v1::application_package_layout;
 use nrz_source_bundle::{
     dependency::dependency_source_root, source_bundle_v2::VerifiedSourceBundleV2Manifest,
 };
@@ -115,20 +114,12 @@ pub(crate) fn application_package_bounds(
     }
     let mut bounds = [0; 2];
     for (index, tree) in roles.iter().enumerate().filter(|(_, tree)| tree.nodes != 0) {
-        bounds[index] = package_bound(tree)?;
+        bounds[index] = tree.erofs;
     }
     Ok(bounds)
 }
 
-fn package_bound(tree: &Tree<'_>) -> Result<u64, SourceV2StorageError> {
-    application_package_layout(tree.erofs)
-        .map(|layout| layout.package_size)
-        .map_err(|_| SourceV2StorageError("package geometry"))
-}
-
-/// Uses the verified, sorted inventory, never an upload's declared total alone.
-/// Bounds compression without a compression ratio, and uses the canonical
-/// verity geometry. Global package/tree limits remain independent policy caps.
+/// Uses the verified, sorted inventory. EROFS occupies the entire package.
 pub fn source_v2_storage_plan(
     source: &VerifiedSourceBundleV2Manifest,
 ) -> Result<SourceV2StoragePlan, SourceV2StorageError> {
@@ -160,7 +151,7 @@ pub fn source_v2_storage_plan(
         ..SourceV2StoragePlan::default()
     };
     for (index, tree) in roles.iter().enumerate().filter(|(_, tree)| tree.nodes != 0) {
-        let package = package_bound(tree)?;
+        let package = tree.erofs;
         plan.application_package_bytes[index] = package;
         plan.staging_bytes = add(plan.staging_bytes, add(mul(tree.bytes, 2)?, package)?)?;
         // Role scratch, tree, extraction tree, package and package container.

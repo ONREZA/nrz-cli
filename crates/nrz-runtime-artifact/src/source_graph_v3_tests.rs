@@ -491,3 +491,49 @@ fn empty_dependency_materialization_does_not_require_a_source_file_placeholder()
         .is_ok()
     );
 }
+
+#[test]
+fn web_and_worker_keep_independent_policy_in_the_verified_graph() {
+    let mut value = manifest();
+    let server = &mut value["layers"][1];
+    server["runtimeConfig"]["allowConcurrentInstances"] = json!(true);
+    server["runtimeConfig"]["idleTimeoutSeconds"] = json!(5);
+    let mut worker = server.clone();
+    worker["name"] = json!("queue");
+    worker["entrypoint"] = json!("worker/job.js");
+    worker["rootPath"] = json!("worker");
+    worker["runtimeConfig"]["network"] = json!({"schemaVersion":"COMPUTE_NETWORK_V1",
+        "exposure":"NONE","ports":[], "allowFrom":[]});
+    worker["runtimeConfig"]["allowConcurrentInstances"] = json!(false);
+    worker["runtimeConfig"]["idleTimeoutSeconds"] = json!(0);
+    value["layers"].as_array_mut().unwrap().push(worker);
+    value["entrypoints"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("worker/job.js"));
+    value["files"]
+        .as_array_mut()
+        .unwrap()
+        .push(file("worker/job.js", "compute", Some("queue")));
+    let mut builds = Vec::from(targets());
+    builds.push(LayerBuildTarget {
+        layer_name: "queue",
+        ..targets()[0]
+    });
+    let graph = compile_source_bundle_v2_runtime_graph(
+        &verified(value),
+        &[&package(Role::Compute), &package(Role::Static)],
+        &builds,
+        &[],
+        &policy(),
+    )
+    .unwrap();
+    let wire = serde_json::to_value(graph.wire()).unwrap();
+    let policy = &wire["layers"];
+    assert_eq!(policy[1]["limits"]["idleTimeoutSeconds"], 5);
+    assert_eq!(policy[1]["limits"]["allowConcurrentInstances"], true);
+    assert_eq!(policy[2]["limits"]["idleTimeoutSeconds"], 0);
+    assert_eq!(policy[2]["limits"]["allowConcurrentInstances"], false);
+    assert_eq!(policy[2]["network"]["exposure"], "NONE");
+    assert!(policy[2]["network"].get("readiness").is_none());
+}

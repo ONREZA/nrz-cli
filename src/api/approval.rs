@@ -93,7 +93,12 @@ impl ApiClient {
                 path: nrz_api::GetV1accessApprovalsByIdRequestPath { id },
             })
             .await?;
-        Ok(ensure_success(response).await?.json().await?)
+        let bytes = ensure_success(response)
+            .await?
+            .bytes()
+            .await
+            .map_err(nrz_api::DiagnosticsError::BodyReadError)?;
+        Ok(serde_json::from_slice(&bytes)?)
     }
 
     pub(crate) async fn approved_retry(

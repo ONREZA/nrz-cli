@@ -76,3 +76,42 @@ fn modern_layer_names_preserve_legacy_readers_and_reject_control_identity() {
     manifest.layers[0].runtime_config = None;
     assert!(!validate_source_network(&manifest).unwrap());
 }
+
+#[test]
+fn endpoint_version_and_exposure_must_each_be_supported() {
+    for (field, invalid) in [
+        ("schemaVersion", "COMPUTE_NETWORK_V2"),
+        ("exposure", "INTERNAL"),
+    ] {
+        let mut network = private_network();
+        network[field] = json!(invalid);
+        assert!(
+            layer_compute_network(Some(&json!({"network":network}))).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn either_process_policy_requires_an_explicit_compute_network_even_on_legacy_input() {
+    for policy in [
+        json!({"allowConcurrentInstances":false}),
+        json!({"idleTimeoutSeconds":0}),
+    ] {
+        let mut layer: crate::SourceLogicalManifestLayer = serde_json::from_value(json!({
+            "name":"cache","target":"COMPUTE","runtimeConfig":policy
+        }))
+        .unwrap();
+        let layers = std::slice::from_ref(&layer);
+        assert!(validate_source_network_layers(&[], layers, std::iter::empty()).is_err());
+        layer.runtime_config.as_mut().unwrap()["network"] = private_network();
+        assert!(
+            validate_source_network_layers(
+                &[COMPUTE_NETWORK_SCHEMA_VERSION.into()],
+                &[layer],
+                std::iter::empty(),
+            )
+            .unwrap()
+        );
+    }
+}

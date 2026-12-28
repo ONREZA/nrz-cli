@@ -353,13 +353,18 @@ pub(crate) async fn run(
             output::json_output(&json!({
                 "operation": admitted,
                 "status": state.status,
+                "activationConfirmed": true,
+                "deploymentId": anchor,
                 "receipt": receipt,
                 "environmentId": pending.environment_id,
             }));
         } else {
             output::success(
                 false,
-                format!("Service set {} is active", admitted["operationId"]),
+                format!(
+                    "Service set {} activated. Check the current release with nrz deployments --id {}",
+                    admitted["operationId"], anchor
+                ),
                 output::Phase::Deploy,
             );
         }

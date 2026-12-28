@@ -87,6 +87,19 @@ async fn only_an_initial_owner_quota_refusal_releases_pre_source_custody() {
     }
 }
 
+// A premature return (including a panic) must fail the test instead of
+// leaving it parked on a server notification that can never arrive.
+async fn wait_for_admission_request<T>(
+    entered: &tokio::sync::Notify,
+    task: &mut tokio::task::JoinHandle<T>,
+) {
+    tokio::select! {
+        () = entered.notified() => {}
+        _ = task => panic!("admission ended before the receiver saw a request"),
+        () = tokio::time::sleep(Duration::from_secs(5)) => panic!("no admission request"),
+    }
+}
+
 #[tokio::test]
 async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
     use axum::{Json, Router, http::StatusCode, routing::post};
@@ -118,7 +131,7 @@ async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
         }),
     );
     let (client, server) = crate::test_support::serve_api(app).await;
-    let task = tokio::spawn(async move {
+    let mut task = tokio::spawn(async move {
         let request = admission_body();
         let mut protected = false;
         admit(
@@ -131,7 +144,7 @@ async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
         .unwrap_err();
         protected
     });
-    entered.notified().await;
+    wait_for_admission_request(&entered, &mut task).await;
     tokio::time::pause();
     tokio::time::advance(SOURCE_REGISTRATION_REQUEST_TIMEOUT).await;
     // Resume real network scheduling after the request deadline has fired.
@@ -144,52 +157,58 @@ async fn timeout_before_a_quota_refusal_keeps_unknown_custody() {
 #[tokio::test]
 async fn lost_transport_reply_before_a_quota_refusal_keeps_unknown_custody() {
     use axum::{Json, Router, http::StatusCode, routing::post};
-    use tokio::io::AsyncReadExt;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let client = ApiClient::with_http_client(
-        format!("http://{}", listener.local_addr().unwrap()),
-        reqwest::Client::new(),
-    )
-    .unwrap();
-    let server = tokio::spawn(async move {
-        let (mut connection, _) = listener.accept().await.unwrap();
-        assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
-        // A sent request loses its reply before the caller can learn custody.
-        drop(connection);
-        let app = Router::new().route(
-            "/v1/deployments/{id}/static-source-v2/admit",
-            post(|| async {
-                (
-                    StatusCode::FORBIDDEN,
-                    Json(serde_json::json!({"code":"LIMIT_EXCEEDED","message":"quota"})),
-                )
-            }),
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for truncated in [false, true] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = ApiClient::with_http_client(
+            format!("http://{}", listener.local_addr().unwrap()),
+            reqwest::Client::new(),
+        )
+        .unwrap();
+        let server = tokio::spawn(async move {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+            // A sent request loses its reply before the caller can learn custody.
+            if truncated {
+                connection.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{").await.unwrap();
+                connection.shutdown().await.unwrap();
+            }
+            drop(connection);
+            let app = Router::new().route(
+                "/v1/deployments/{id}/static-source-v2/admit",
+                post(|| async {
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(serde_json::json!({"code":"LIMIT_EXCEEDED","message":"quota"})),
+                    )
+                }),
+            );
+            axum::serve(listener, app).await.unwrap();
+        });
+        let request = admission_body();
+        let mut protected = false;
+        let error = tokio::time::timeout(
+            Duration::from_secs(5),
+            admit(
+                &client,
+                &request.deployment_id.to_string(),
+                &request,
+                &mut protected,
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<crate::api::StructuredApiError>()
+                .unwrap()
+                .code,
+            "LIMIT_EXCEEDED"
         );
-        axum::serve(listener, app).await.unwrap();
-    });
-    let request = admission_body();
-    let mut protected = false;
-    let error = tokio::time::timeout(
-        Duration::from_secs(5),
-        admit(
-            &client,
-            &request.deployment_id.to_string(),
-            &request,
-            &mut protected,
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap_err();
-    assert_eq!(
-        error
-            .downcast_ref::<crate::api::StructuredApiError>()
-            .unwrap()
-            .code,
-        "LIMIT_EXCEEDED"
-    );
-    assert!(protected);
-    server.abort();
+        assert!(protected);
+        server.abort();
+    }
 }
 
 #[test]
@@ -223,7 +242,11 @@ fn reconciliation_accepts_only_closed_published_without_replacing_input() {
         let result = require_published(&response);
         assert_eq!(result.is_ok(), published);
         if let Err(error) = result {
-            assert!(crate::errors::find_cli_error(&error).is_none());
+            let cli = crate::errors::find_cli_error(&error);
+            assert_eq!(
+                cli.is_some(),
+                response.state == nrz_api::Admit200ResponseState::Closed
+            );
         }
     }
 }
@@ -405,20 +428,21 @@ async fn reconciliation_admit_keeps_exact_body_and_original_deadline() {
     let request = admission_body();
     let expected = serde_json::to_value(&request).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-    let task = tokio::spawn(async move {
+    let mut task = tokio::spawn(async move {
         let mut protected = true;
         let error = admit_before(
             &client,
             &request.deployment_id.to_string(),
             &request,
             &mut protected,
-            deadline,
+            Some(deadline),
+            &mut None,
         )
         .await
         .unwrap_err();
         (protected, error)
     });
-    entered.notified().await;
+    wait_for_admission_request(&entered, &mut task).await;
     tokio::time::pause();
     let remaining = deadline - tokio::time::Instant::now();
     tokio::time::advance(remaining + Duration::from_millis(1)).await;
@@ -499,13 +523,13 @@ async fn authenticated_active_retries_transient_observation_before_same_operatio
     let (client, server) = crate::test_support::serve_api(app).await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     assert_eq!(
-        reconcile_before(&client, &body, &original, deadline)
+        reconcile_before(&client, &body, &original, deadline, &mut None)
             .await
             .unwrap(),
         PublicationOutcome::Reconcile
     );
     assert_eq!(
-        reconcile_before(&client, &body, &original, deadline)
+        reconcile_before(&client, &body, &original, deadline, &mut None)
             .await
             .unwrap(),
         PublicationOutcome::Published
@@ -518,7 +542,401 @@ async fn authenticated_active_retries_transient_observation_before_same_operatio
 }
 
 #[tokio::test]
-async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver() {
+async fn source_votes_cover_one_send_across_lost_admission_and_reconciliation() {
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+    };
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    let body = admission_body();
+    let expected = serde_json::to_value(&body).unwrap();
+    let active = nrz_api::Admit200Response {
+        operation_id: body.operation_id,
+        cli_idempotency_key: body.cli_idempotency_key,
+        receiver_session_id: Uuid::from_u128(1),
+        receiver_instance_id: Uuid::from_u128(2),
+        receiver_endpoint_id: "ab".repeat(32),
+        state: nrz_api::Admit200ResponseState::Active,
+        ..Default::default()
+    };
+    let mut published = active.clone();
+    published.state = nrz_api::Admit200ResponseState::Closed;
+    published.terminal_reason = Some("PUBLISHED".into());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+    let app = Router::new()
+        .route("/v1/access/approvals/{id}", get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
+            Json(json!({"id":id, "digest":"a".repeat(64), "status":"approved",
+                "expiresAt":chrono::Utc::now()+chrono::Duration::minutes(1)}))
+        }))
+        .route("/v1/deployments/{id}/static-source-v2/admit", post({
+            let sent = sent.clone();
+            move |headers:HeaderMap, Json(input):Json<Value>| {
+                assert_eq!(input, expected);
+                let mut calls = sent.lock().unwrap();
+                let index = calls.len();
+                calls.push(headers.get("x-access-request-id").map(|v| v.to_str().unwrap().parse::<Uuid>().unwrap()));
+                let response = match index {
+                    0 | 2 | 4 => (StatusCode::CONFLICT, json!({"code":"CONFLICT","message":"approval",
+                        "details":{"reason":"APPROVAL_REQUIRED","requestId":ids[index/2],"digest":"a".repeat(64)}})),
+                    1 => (StatusCode::SERVICE_UNAVAILABLE, json!({"code":"SERVICE_UNAVAILABLE","message":"response lost","retryAfterSeconds":0})),
+                    3 => (StatusCode::OK, json!(active)),
+                    5 => (StatusCode::OK, json!(published)),
+                    _ => panic!("unexpected admission"),
+                };
+                async move { (response.0, Json(response.1)) }
+            }
+        }));
+    let (client, server) = crate::test_support::serve_api(app).await;
+    let client = client.wait_for_approvals("test", true, output::Phase::Deploy);
+    let mut protected = false;
+    let receipt = admit(
+        &client,
+        &body.deployment_id.to_string(),
+        &body,
+        &mut protected,
+    )
+    .await
+    .unwrap();
+    assert!(protected);
+    let client =
+        client.with_build_deadline(Some(chrono::Utc::now() - chrono::Duration::minutes(1)));
+    assert_eq!(
+        observe_final(
+            Ok(PublicationOutcome::Reconcile),
+            &client,
+            &body,
+            &receipt,
+            &mut None
+        )
+        .await
+        .unwrap(),
+        PublicationOutcome::Published,
+    );
+    assert_eq!(
+        *sent.lock().unwrap(),
+        [None, Some(ids[0]), None, Some(ids[1]), None, Some(ids[2])]
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn readback_resumes_one_pending_vote_after_either_transfer_timer_fires() {
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    for (provider_times_out, decision_status) in [
+        (false, "approved"),
+        (true, "approved"),
+        (false, "expired"),
+        (true, "cancelled"),
+    ] {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let requests = Arc::new(AtomicUsize::new(0));
+        let decision = Uuid::now_v7();
+        let body = admission_body();
+        let active = nrz_api::Admit200Response {
+            operation_id: body.operation_id,
+            cli_idempotency_key: body.cli_idempotency_key,
+            state: nrz_api::Admit200ResponseState::Active,
+            ..Default::default()
+        };
+        let published = nrz_api::Admit200Response {
+            state: nrz_api::Admit200ResponseState::Closed,
+            terminal_reason: Some("PUBLISHED".into()),
+            ..active.clone()
+        };
+        let app=Router::new()
+            .route("/v1/access/approvals/{id}", get({
+                let entered=entered.clone();
+                let release=release.clone();
+                move || async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    Json(serde_json::json!({"id":decision,"digest":"b".repeat(64),"status":decision_status,
+                        "expiresAt":chrono::Utc::now()+chrono::Duration::minutes(1)}))
+                }
+            }))
+            .route("/v1/deployments/{id}/static-source-v2/admit", post({
+                let requests=requests.clone();
+                move |headers:HeaderMap| async move {
+                    let index=requests.fetch_add(1,Ordering::SeqCst);
+                    if index==0 {
+                        assert!(!headers.contains_key("x-access-request-id"));
+                        return (StatusCode::CONFLICT,Json(serde_json::json!({"code":"CONFLICT","message":"approval",
+                            "details":{"reason":"APPROVAL_REQUIRED","requestId":decision,"digest":"b".repeat(64)}})));
+                    }
+                    assert_eq!(headers["x-access-request-id"],decision.to_string());
+                    (StatusCode::OK, Json(serde_json::json!(published)))
+                }
+            }));
+        let (client, server) = crate::test_support::serve_api(app).await;
+        let client = client.wait_for_approvals("test", true, output::Phase::Deploy);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut task = tokio::spawn({
+            let active = active.clone();
+            let client = client.clone();
+            async move {
+                let mut vote = None;
+                let body = admission_body();
+                let read = reconcile_before(&client, &body, &active, deadline, &mut vote);
+                let result = if provider_times_out {
+                    tokio::time::timeout_at(deadline - Duration::from_secs(1), read)
+                        .await
+                        .unwrap_err();
+                    Ok(PublicationOutcome::Reconcile)
+                } else {
+                    let result = read.await;
+                    assert!(result.as_ref().is_err_and(|e| e.is::<AdmissionDeadline>()));
+                    result
+                };
+                (result, vote)
+            }
+        });
+        wait_for_admission_request(&entered, &mut task).await;
+        tokio::time::pause();
+        let first = if provider_times_out {
+            deadline - Duration::from_secs(1)
+        } else {
+            deadline
+        };
+        tokio::time::advance(first - tokio::time::Instant::now() + Duration::from_millis(1)).await;
+        let past = tokio::time::Instant::now();
+        let (result, mut vote) = task.await.unwrap();
+        assert_eq!(past, tokio::time::Instant::now());
+        assert!(vote.is_some());
+        tokio::time::resume();
+        release.notify_one();
+        let status = observe_final(result, &client, &body, &active, &mut vote).await;
+        if decision_status == "approved" {
+            assert_eq!(status.unwrap(), PublicationOutcome::Published);
+            assert!(vote.is_none());
+            assert_eq!(requests.load(Ordering::SeqCst), 2);
+        } else {
+            assert!(status.unwrap_err().to_string().contains(decision_status));
+            assert_eq!(requests.load(Ordering::SeqCst), 1);
+        }
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn source_votes_pause_but_never_refill_the_remaining_retry_budget() {
+    use crate::deploy::publication_wire_tests::source_config_json;
+    use crate::test_support::serve_api;
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        routing::{get, post},
+    };
+    use serde_json::json;
+    use std::sync::Arc;
+    const DEPLOYMENT: &str = "00000000-0000-4000-8000-000000000001";
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    async fn spend(seconds: u64) {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(seconds)).await;
+        tokio::time::resume();
+    }
+    for (path, seconds) in [
+        ("execution-context/skip-before-source", 4),
+        ("source-v2/metadata", 240),
+        ("static-source-v2/admit", 240),
+    ] {
+        let count = Arc::new(AtomicUsize::new(0));
+        let decision = Uuid::now_v7();
+        let app=Router::new()
+            .route("/v1/access/approvals/{id}", get(move || async move {
+                // In the skip case this wait would exhaust the budget
+                // unless the client pauses it for a human decision.
+                spend(4).await;
+                Json(json!({"id":decision,"digest":"d".repeat(64),"status":"approved",
+                    "expiresAt":chrono::Utc::now()+chrono::Duration::minutes(1)}))
+            }))
+            .route(&format!("/v1/deployments/{{id}}/{path}"),post({
+                let count=count.clone();
+                move |headers:HeaderMap| async move {
+                    let index=count.fetch_add(1,Ordering::SeqCst);
+                    if index>2 {
+                        return StatusCode::BAD_REQUEST.into_response();
+                    }
+                    spend(seconds).await;
+                    if index==1 {
+                        return (StatusCode::CONFLICT,Json(json!({"code":"CONFLICT","message":"approval",
+                            "details":{"reason":"APPROVAL_REQUIRED","requestId":decision,"digest":"d".repeat(64)}}))).into_response();
+                    }
+                    assert_eq!(headers.contains_key("x-access-request-id"),index==2);
+                    (StatusCode::SERVICE_UNAVAILABLE,Json(json!({"code":"SERVICE_UNAVAILABLE","message":"busy","retryAfterSeconds":0}))).into_response()
+                }
+            }));
+        let (client, server) = serve_api(app).await;
+        let client = client.wait_for_approvals("test", true, output::Phase::Deploy);
+        match path {
+            "execution-context/skip-before-source" => {
+                mark_pre_source_skipped(&client, DEPLOYMENT, 2, "unchanged")
+                    .await
+                    .unwrap_err();
+            }
+            "source-v2/metadata" => {
+                register_deployment_source_v2_metadata(
+                    &client,
+                    DEPLOYMENT,
+                    2,
+                    source_config_json(),
+                    None,
+                    true,
+                )
+                .await
+                .unwrap_err();
+            }
+            _ => {
+                let body = admission_body();
+                let error = admit(&client, &body.deployment_id.to_string(), &body, &mut false)
+                    .await
+                    .unwrap_err();
+                assert!(error.is::<AdmissionDeadline>(), "{error:?}");
+            }
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 3, "{path}");
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_vote_ready_at_the_deadline_remains_unused_for_the_final_read() {
+    use axum::{Json, Router, http::HeaderMap, routing::post};
+    let body = admission_body();
+    let original = nrz_api::Admit200Response {
+        operation_id: body.operation_id,
+        cli_idempotency_key: body.cli_idempotency_key,
+        ..Default::default()
+    };
+    let approved = nrz_api::Admit200Response {
+        state: nrz_api::Admit200ResponseState::Closed,
+        terminal_reason: Some("PUBLISHED".into()),
+        ..original.clone()
+    };
+    let id = Uuid::now_v7();
+    let app = Router::new().route(
+        "/v1/deployments/{id}/static-source-v2/admit",
+        post(move |headers: HeaderMap| async move {
+            assert_eq!(headers["x-access-request-id"], id.to_string());
+            Json(approved)
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let client = ApiClient::with_http_client(base.clone(), reqwest::Client::new()).unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for inside in [false, true] {
+        let until = tokio::time::Instant::now()
+            + if inside {
+                Duration::from_secs(3)
+            } else {
+                Duration::ZERO
+            };
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-access-request-id", id.to_string().parse().unwrap());
+        let approved = ApiClient::with_http_client(
+            base.clone(),
+            reqwest::Client::builder()
+                .default_headers(headers)
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let granted = std::sync::Arc::new(AtomicBool::new(false));
+        let sent = granted.clone();
+        let mut pending: SourceVote = Some(Box::pin(async move {
+            tokio::time::sleep_until(until).await;
+            sent.store(true, Ordering::SeqCst);
+            Ok(approved)
+        }));
+        tokio::time::pause();
+        let expired = reconcile_before(&client, &body, &original, until, &mut pending).await;
+        tokio::time::resume();
+        assert!(expired.as_ref().is_err_and(|e| e.is::<AdmissionDeadline>()));
+        assert!(pending.is_some());
+        assert_eq!(granted.load(Ordering::SeqCst), inside);
+        assert_eq!(
+            observe_final(expired, &client, &body, &original, &mut pending)
+                .await
+                .unwrap(),
+            PublicationOutcome::Published
+        );
+        assert!(pending.is_none());
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_vote_preserves_previous_unknown_custody_on_quota_refusal() {
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for lost_response in [false, true] {
+        let decision = Uuid::now_v7();
+        let app=Router::new()
+            .route("/v1/access/approvals/{id}", get(move || async move {
+                Json(serde_json::json!({"id":decision,"digest":"c".repeat(64),"status":"approved",
+                    "expiresAt":chrono::Utc::now()+chrono::Duration::minutes(1)}))
+            }))
+            .route("/v1/deployments/{id}/static-source-v2/admit", post({
+                let first=std::sync::Arc::new(AtomicBool::new(true));
+                move |headers:HeaderMap| async move {
+                    if lost_response && first.swap(false,Ordering::SeqCst) {
+                        (StatusCode::SERVICE_UNAVAILABLE,Json(serde_json::json!({"code":"SERVICE_UNAVAILABLE","message":"lost","retryAfterSeconds":0})))
+                    } else if !headers.contains_key("x-access-request-id"){
+                        (StatusCode::CONFLICT,Json(serde_json::json!({"code":"CONFLICT","message":"approval",
+                            "details":{"reason":"APPROVAL_REQUIRED","requestId":decision,"digest":"c".repeat(64)}})))
+                    } else {
+                        assert_eq!(headers["x-access-request-id"],decision.to_string());
+                        (StatusCode::FORBIDDEN,Json(serde_json::json!({"code":"LIMIT_EXCEEDED","message":"quota"})))
+                    }
+                }
+            }));
+        let (client, server) = crate::test_support::serve_api(app).await;
+        let client = client.wait_for_approvals("test", true, output::Phase::Deploy);
+        let body = admission_body();
+        let mut protected = false;
+        let error = admit(
+            &client,
+            &body.deployment_id.to_string(),
+            &body,
+            &mut protected,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error
+                .downcast_ref::<crate::api::StructuredApiError>()
+                .unwrap()
+                .code,
+            "LIMIT_EXCEEDED"
+        );
+        assert_eq!(protected, lost_response);
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn terminal_results_are_read_only_for_the_original_receiver() {
     use axum::{Json, Router, routing::post};
     let body = admission_body();
     let original = nrz_api::Admit200Response {
@@ -539,22 +957,81 @@ async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver
     let mut foreign = failed.clone();
     foreign.receiver_session_id = Uuid::from_u128(3);
 
-    for (response, expected) in [(foreign, false), (failed, true)] {
+    const DENIED: &str = "COMPUTE_EXPOSURE_CHANGE_REQUIRES_AUTHORIZATION";
+    let terminal = |reason: &str| nrz_api::Admit200Response {
+        terminal_reason: Some(reason.to_string()),
+        ..failed.clone()
+    };
+    for (response, code, advice) in [
+        (foreign, None, ""),
+        (terminal(DENIED), Some(DENIED), "Keep the endpoint private"),
+        (
+            terminal("EXPIRED"),
+            Some("ARTIFACT_PUBLICATION_EXPIRED"),
+            "Start a new deployment",
+        ),
+        (
+            terminal("CANCELLED"),
+            Some("ARTIFACT_PUBLICATION_CLOSED"),
+            "Check the deployment",
+        ),
+        (terminal("PUBLISHED"), None, ""),
+        (
+            failed,
+            Some("ARTIFACT_PACKAGING_FAILED"),
+            "Check the build output. If it includes native dependencies",
+        ),
+    ] {
+        let reason = response.terminal_reason.clone().unwrap();
+        let stall_first = matches!(reason.as_str(), "PUBLISHED" | DENIED);
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let received = requests.clone();
         let app = Router::new().route(
             "/v1/deployments/{id}/static-source-v2/admit",
-            post(move || async move { Json(response) }),
+            post(move |Json(input): Json<serde_json::Value>| async move {
+                let first = {
+                    let mut received = received.lock().unwrap();
+                    received.push(input);
+                    received.len() == 1
+                };
+                if stall_first && first {
+                    std::future::pending::<()>().await;
+                }
+                Json(response)
+            }),
         );
         let (client, server) = crate::test_support::serve_api(app).await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let failure = reconcile_before(&client, &body, &original, deadline).await;
+        let transfer = if stall_first {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+            let result = reconcile_before(&client, &body, &original, deadline, &mut None).await;
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.is::<AdmissionDeadline>())
+            );
+            result
+        } else {
+            Ok(PublicationOutcome::Reconcile)
+        };
+        let result = observe_final(transfer, &client, &body, &original, &mut None).await;
+        assert_eq!(
+            *requests.lock().unwrap(),
+            vec![serde_json::to_value(&body).unwrap(); if stall_first { 2 } else { 1 }]
+        );
         let mut protected = true;
-        let error = complete_transfer(failure, body.operation_id, &mut protected).unwrap_err();
+        let outcome = complete_transfer(result, body.operation_id, &mut protected);
+        server.abort();
+        if reason == "PUBLISHED" {
+            outcome.unwrap();
+            continue;
+        }
+        let error = outcome.unwrap_err();
         assert!(protected);
         let cli = crate::errors::find_cli_error(&error);
-        assert_eq!(cli.is_some(), expected);
+        assert_eq!(cli.is_some(), code.is_some());
         if let Some(cli) = cli {
             let json = serde_json::to_value(cli.json()).unwrap();
-            assert_eq!(json["code"], "ARTIFACT_PACKAGING_FAILED");
+            assert_eq!(json["code"], code.unwrap());
             assert_eq!(json["phase"], "deploy");
             assert_eq!(
                 json["details"]["deploymentId"],
@@ -566,14 +1043,14 @@ async fn reconciliation_reports_packaging_failure_only_for_the_original_receiver
             );
             assert_eq!(
                 json["details"]["sourcePublication"]["terminalReason"],
-                "PACKAGING_FAILED"
+                reason
             );
             assert!(json.get("retryable").is_none());
             let hint = json["hint"].as_str().unwrap();
-            assert!(hint.starts_with("Check the build output. If it includes native dependencies"));
+            assert!(hint.starts_with(advice));
             assert!(error.to_string().contains(hint));
+            assert!(!error.to_string().contains("pending"));
         }
-        server.abort();
     }
 }
 

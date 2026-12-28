@@ -26,7 +26,13 @@ pub(super) fn preflight_reservation(profile: &AllocationProfile) -> Option<u64> 
 /// Includes old/new growth allocations; RSS, worker stacks and allocator arenas
 /// require separate process headroom/backstops. Keep this permit until proof drop.
 pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64> {
-    if !supported_layout() {
+    if !supported_layout(
+        size_of::<Value>(),
+        size_of::<wire::FileEntry>(),
+        size_of::<wire::Route>(),
+        size_of::<wire::FallthroughCondition>(),
+        size_of::<wire::NetworkAllowFrom>(),
+    ) {
         return None;
     }
     let value_bytes = std::mem::size_of::<Value>() as u64;
@@ -51,8 +57,8 @@ pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64>
         .checked_add(counts.object_members.checked_mul(16)?)?;
 
     // Unbounded typed Vec elements: FileEntry112, all remaining elements <=56.
-    // Larger Layer304/Route136 are preflight bounded to10/200; the fixed allowance
-    // covers those Vecs and the at-most-ten V1 adapter layer structs.
+    // Charge the bounded layer vector by its actual ABI, including growth.
+    // The fixed allowance covers 200 Route136 values and ten V1 adapter layers.
     let wire_containers = counts
         .files
         .checked_mul(672)?
@@ -62,6 +68,7 @@ pub(super) fn verification_reservation(counts: &StructuralCounts) -> Option<u64>
                 .checked_sub(counts.files)?
                 .checked_mul(336)?,
         )?
+        .checked_add(6 * 10 * std::mem::size_of::<wire::Layer>() as u64)?
         .checked_add(192 * 1024)?
         .checked_add(dom_maps(
             counts.object_members,
@@ -133,13 +140,14 @@ fn dom_maps(members: u64, objects: u64, value_bytes: u64) -> Option<u64> {
     }
 }
 
-fn supported_layout() -> bool {
-    matches!(std::mem::size_of::<Value>(), 32 | 72)
-        && std::mem::size_of::<wire::FileEntry>() <= 112
-        && std::mem::size_of::<wire::Layer>() <= 304
-        && std::mem::size_of::<wire::Route>() <= 136
-        && std::mem::size_of::<wire::FallthroughCondition>() <= 56
-        && std::mem::size_of::<wire::NetworkAllowFrom>() <= 56
+fn supported_layout(
+    value: usize,
+    file: usize,
+    route: usize,
+    fallthrough: usize,
+    caller: usize,
+) -> bool {
+    matches!(value, 32 | 72) && file <= 112 && route <= 136 && fallthrough <= 56 && caller <= 56
 }
 
 #[cfg(test)]

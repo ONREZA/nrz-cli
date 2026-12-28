@@ -226,8 +226,8 @@
           "type": "array"
         },
         "profile": {
-          "type": "string",
-          "pattern": "^(?:BUN|EXECUTABLE|NODE|CPYTHON|NODE_(?:0|[1-9][0-9]{0,8})|CPYTHON_(?:0|[1-9][0-9]{0,8})_(?:0|[1-9][0-9]{0,8}))$"
+          "pattern": "^(?:BUN|EXECUTABLE|NODE|CPYTHON|NODE_(?:0|[1-9][0-9]{0,8})|CPYTHON_(?:0|[1-9][0-9]{0,8})_(?:0|[1-9][0-9]{0,8}))$",
+          "type": "string"
         }
       },
       "required": [
@@ -347,6 +347,23 @@
     },
     "Network": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "ports": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "readiness"
+        ]
+      },
+      "if": {
+        "properties": {
+          "exposure": {
+            "const": "NONE"
+          }
+        }
+      },
       "properties": {
         "allowFrom": {
           "items": {
@@ -363,7 +380,6 @@
             "$ref": "#/definitions/NetworkPort"
           },
           "maxItems": 16,
-          "minItems": 1,
           "type": "array"
         },
         "readiness": {
@@ -377,9 +393,19 @@
         "allowFrom",
         "exposure",
         "ports",
-        "readiness",
         "schemaVersion"
       ],
+      "then": {
+        "properties": {
+          "allowFrom": {
+            "maxItems": 0
+          },
+          "ports": {
+            "maxItems": 0
+          },
+          "readiness": false
+        }
+      },
       "type": "object"
     },
     "NetworkAllowFrom": {
@@ -403,7 +429,8 @@
     "NetworkExposure": {
       "enum": [
         "PUBLIC",
-        "PRIVATE"
+        "PRIVATE",
+        "NONE"
       ],
       "type": "string"
     },
@@ -483,6 +510,30 @@
     },
     "PackageDescriptor": {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "schemaVersion": {
+              "const": "APPLICATION_PACKAGE_V1.0"
+            }
+          },
+          "required": [
+            "verity"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "verity"
+            ]
+          },
+          "properties": {
+            "schemaVersion": {
+              "const": "APPLICATION_PACKAGE_V2.0"
+            }
+          }
+        }
+      ],
       "properties": {
         "blob": {
           "$ref": "#/definitions/BlobReference"
@@ -522,10 +573,9 @@
         "erofsSize",
         "generatorIdentity",
         "role",
-        "schemaVersion",
-        "verity"
+        "schemaVersion"
       ],
-      "title": "ONREZA Application Package V1",
+      "title": "ONREZA Application Package",
       "type": "object"
     },
     "PortBinding": {
@@ -556,6 +606,23 @@
     "RuntimeLimits": {
       "additionalProperties": false,
       "properties": {
+        "allowConcurrentInstances": {
+          "type": "boolean"
+        },
+        "idleTimeoutSeconds": {
+          "anyOf": [
+            {
+              "const": 0
+            },
+            {
+              "minimum": 5
+            }
+          ],
+          "format": "uint32",
+          "maximum": 300,
+          "minimum": 0,
+          "type": "integer"
+        },
         "memoryMb": {
           "format": "uint64",
           "maximum": 8192,
@@ -579,7 +646,8 @@
     },
     "SchemaVersion2": {
       "enum": [
-        "APPLICATION_PACKAGE_V1.0"
+        "APPLICATION_PACKAGE_V1.0",
+        "APPLICATION_PACKAGE_V2.0"
       ],
       "type": "string"
     },

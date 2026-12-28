@@ -28,10 +28,10 @@ fn serving(environment: &str) -> Value {
 
 #[tokio::test]
 async fn rollback_activates_exact_retained_release_with_generation_and_idempotency() {
-    for (target, option, public_address) in [
-        (RELEASE, "--release-id", true),
-        (COMPOSITION, "--composition-id", true),
-        (COMPOSITION, "--composition-id", false),
+    for (target, option, kind, public_address) in [
+        (RELEASE, "--release-id", "RELEASE", true),
+        (COMPOSITION, "--composition-id", "COMPOSITION", true),
+        (COMPOSITION, "--composition-id", "COMPOSITION", false),
     ] {
         for finish_observation_early in [false, true] {
             let mut arguments = vec!["rollback", option, target];
@@ -54,7 +54,7 @@ async fn rollback_activates_exact_retained_release_with_generation_and_idempoten
             post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
                 assert_eq!(
                     body,
-                    json!({"releaseId": target, "expectedGeneration": "7", "finishObservationEarly": finish_observation_early})
+                    json!({"releaseId": target, "expectedTargetKind": kind, "expectedGeneration": "7", "finishObservationEarly": finish_observation_early})
                 );
                 let key = headers.get("idempotency-key").unwrap().to_str().unwrap();
                 let key_id = uuid::Uuid::parse_str(key).unwrap();
@@ -70,10 +70,7 @@ async fn rollback_activates_exact_retained_release_with_generation_and_idempoten
             }),
         );
             let (client, server) = serve_api(app).await;
-            let response =
-                activate_release(&client, ENVIRONMENT, target, args.finish_observation_early)
-                    .await
-                    .unwrap();
+            let response = activate_release(&client, ENVIRONMENT, &args).await.unwrap();
             assert_eq!(response.operation_id.to_string(), OPERATION);
             assert_eq!(response.release_id.to_string(), target);
             assert_eq!(response.desired_generation, "8");
@@ -150,8 +147,10 @@ async fn rollback_rejects_serving_state_from_another_environment_before_mutation
             post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
         );
     let (client, server) = serve_api(app).await;
+    let args =
+        crate::cli::RollbackArgs::try_parse_from(["rollback", "--release-id", RELEASE]).unwrap();
     assert!(
-        activate_release(&client, ENVIRONMENT, RELEASE, false)
+        activate_release(&client, ENVIRONMENT, &args)
             .await
             .unwrap_err()
             .to_string()

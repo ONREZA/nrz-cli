@@ -214,7 +214,7 @@ pub(crate) struct DeploymentStatusResponse {
     pub(super) error: Option<String>,
     pub(super) error_code: Option<String>,
     pub(super) error_details: Option<DeploymentErrorDetails>,
-    pub(super) admission: Option<nrz_api::Status200ResponseAdmission>,
+    pub(super) admission: Option<nrz_api::Rollout200ResponseRolloutAdmission>,
     #[allow(dead_code)]
     pub(super) created_at: Option<String>,
     #[allow(dead_code)]
@@ -326,7 +326,7 @@ pub(super) fn activation_progress(
     status: &DeploymentStatusResponse,
     now: chrono::DateTime<chrono::Utc>,
 ) -> String {
-    use nrz_api::Status200ResponseAdmissionWaitingMemberPhase as Waiting;
+    use nrz_api::Rollout200ResponseRolloutAdmissionWaitingMemberPhase as Waiting;
     let Some(admission) = &status.admission else {
         return status.status.clone();
     };

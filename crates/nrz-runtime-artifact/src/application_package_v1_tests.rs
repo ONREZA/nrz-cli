@@ -29,7 +29,7 @@ fn descriptor(data_blocks: u64, tree_blocks: u64) -> PackageDescriptor {
         canonicalization_profile: policy.canonicalization_profile,
         generator_identity: policy.generator_identity,
         erofs_size: data_blocks * 4096,
-        verity: VerityGeometry {
+        verity: Some(VerityGeometry {
             version: 1,
             hash_algorithm: VerityHashAlgorithm::Sha256,
             root_hash: "cd".repeat(32),
@@ -40,7 +40,7 @@ fn descriptor(data_blocks: u64, tree_blocks: u64) -> PackageDescriptor {
             data_offset: 0,
             tree_offset: data_blocks * 4096,
             tree_length: tree_blocks * 4096,
-        },
+        }),
     }
 }
 
@@ -176,7 +176,7 @@ fn closed_wire_shapes_reject_unknown_fields_nulls_and_digest_domain_swaps() {
         assert!(serde_json::from_value::<PackageDescriptor>(invalid).is_err());
     }
     for (pointer, replacement) in [
-        ("/schemaVersion", json!("APPLICATION_PACKAGE_V2.0")),
+        ("/schemaVersion", json!("APPLICATION_PACKAGE_V3.0")),
         ("/role", json!("static")),
         ("/blob/digest/algorithm", json!("SHA256")),
         ("/verity/hashAlgorithm", json!("BLAKE3")),
@@ -218,4 +218,37 @@ fn layout_helper_checks_safe_integer_boundaries_without_image_allocation() {
             tree_blocks * APPLICATION_VERITY_BLOCK_SIZE
         );
     }
+}
+
+#[test]
+fn plain_erofs_requires_exact_size_and_excludes_verity() {
+    let mut plain = descriptor(2, 1);
+    plain.schema_version = SchemaVersion::ApplicationPackageV2;
+    plain.blob.media_type = EROFS_PACKAGE_MEDIA_TYPE.into();
+    plain.blob.size = plain.erofs_size;
+    let check =
+        |wire: &PackageDescriptor| validate_application_package_descriptor(wire, &policy()).is_ok();
+    assert!(!check(&plain));
+    plain.verity = None;
+    assert!(check(&plain));
+    let encoded = serde_json::to_value(&plain).unwrap();
+    assert!(encoded.get("verity").is_none());
+    assert_eq!(
+        serde_json::from_value::<PackageDescriptor>(encoded).unwrap(),
+        plain
+    );
+    plain.blob.size += 1;
+    assert!(!check(&plain));
+    plain.erofs_size += 1;
+    assert!(!check(&plain));
+    plain.blob.size = 0;
+    plain.erofs_size = 0;
+    assert!(!check(&plain));
+    plain.blob.size = 4096;
+    plain.erofs_size = 4096;
+    assert!(check(&plain));
+    plain.blob.media_type = APPLICATION_PACKAGE_MEDIA_TYPE.into();
+    assert!(!check(&plain));
+    plain.schema_version = SchemaVersion::ApplicationPackageV1;
+    assert!(!check(&plain));
 }

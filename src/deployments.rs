@@ -114,6 +114,26 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
+    if let Some(id) = args.id {
+        let client = crate::auth::connect_workspace(token, workspace, json).await?;
+        let report = client
+            .deployment_rollout(id)
+            .await
+            .context("failed to read deployment rollout")?;
+        if json {
+            output::json_output(&serde_json::json!({
+                "deploymentId": id, "publication": report.publication,
+                "cancellableRollbackId": report.cancellable_rollback_id,
+                "rollout": report.rollout, "preparation": report.preparation,
+            }));
+        } else {
+            for line in describe_rollout(id, &report) {
+                eprintln!("  {}", output::terminal_line(&line));
+            }
+        }
+        return Ok(());
+    }
+
     let (client, project_id) = crate::cli::remote::project_client(
         token,
         workspace,
@@ -188,3 +208,121 @@ pub(crate) fn first_preview_url(deployments: &[Deployment]) -> Option<&str> {
 pub fn truncate_id(s: &str, max: usize) -> &str {
     s.get(..max).unwrap_or(s)
 }
+
+fn describe_rollout(id: uuid::Uuid, report: &nrz_api::Rollout200Response) -> Vec<String> {
+    let mut lines = vec![format!("Deployment {id}")];
+    if let Some(publication) = &report.publication {
+        lines.push(format!("Publication created  {}", publication.created));
+    }
+    let archive = match report.publication.as_ref().and_then(|p| p.s3confirmed) {
+        Some(true) => "confirmed",
+        Some(false) => "unconfirmed",
+        None => "unknown",
+    };
+    lines.push(format!("S3  {archive}"));
+    if let Some(loss) = report.publication.as_ref().and_then(|p| p.loss.as_ref()) {
+        use nrz_api::Rollout200ResponsePublicationLossOutcome as Outcome;
+        let detail = match loss.outcome {
+            Outcome::Reupload => "upload the CLI release again",
+            Outcome::SnapshotUnavailable => "the original build snapshot is unavailable",
+            Outcome::Withdrawn => "automatic recovery stopped",
+            Outcome::Queued => "automatic rebuild queued or in progress",
+            Outcome::Replacement => "the rebuild produced a different release",
+            Outcome::RebuildFailed => "automatic rebuild failed",
+        };
+        lines.push(format!(
+            "Last artifact copy lost  {}  {detail}",
+            loss.outcome
+        ));
+        if let Some(id) = loss.rebuild_id {
+            lines.push(format!("Recovery deployment  {id}"));
+        }
+    }
+    if let Some(command) = report.cancellable_rollback_id {
+        lines.push(format!("Cancellable activation  {command}"));
+    }
+    if let Some(preparation) = &report.preparation {
+        lines.push(format!("Preparation pending  {}", preparation.operation_id));
+    }
+    let Some(rollout) = &report.rollout else {
+        if report.preparation.is_none() && report.cancellable_rollback_id.is_none() {
+            lines.push("Activation  no recorded request".into());
+        }
+        return lines;
+    };
+    let previous = report
+        .preparation
+        .as_ref()
+        .is_some_and(|pending| pending.operation_id != rollout.request_id);
+    let activation = if previous {
+        "Previous activation"
+    } else {
+        "Activation"
+    };
+    lines.push(format!(
+        "{activation} {}  {}",
+        rollout.request_id, rollout.phase
+    ));
+    lines.push(format!(
+        "{activation} confirmed  {}",
+        rollout.activation_confirmed
+    ));
+    if let Some(result) = &rollout.result {
+        let label = if previous {
+            "Previous result"
+        } else {
+            "Latest result"
+        };
+        lines.push(format!("{label}  {result}"));
+    }
+    if rollout.active_known {
+        let release = rollout.active_release_id.flatten().map_or_else(
+            || {
+                if rollout.active_deployment_id.is_some() {
+                    "unknown".into()
+                } else {
+                    "none".into()
+                }
+            },
+            |release| release.to_string(),
+        );
+        lines.push(format!("Active release  {release}"));
+        if let Some(active) = rollout.active_deployment_id {
+            lines.push(format!("Active deployment  {active}"));
+        }
+    } else {
+        lines.push("Active release  unknown".into());
+    }
+    lines.push(format!(
+        "Target active everywhere  {}",
+        rollout.target_active_everywhere
+    ));
+    for member in &rollout.members {
+        if let Some(trigger) = member.recovery_trigger.as_ref().and_then(Option::as_ref) {
+            lines.push(format!(
+                "Recovery trigger on {}  {}  {}  {}",
+                member.assignment_id, trigger.release_id, trigger.layer_name, trigger.reason
+            ));
+        }
+        if let Some(failure) = member.failure.as_ref().and_then(Option::as_ref) {
+            lines.push(format!(
+                "Failure on {}  {}  {}  {}  {}",
+                member.assignment_id,
+                failure
+                    .release_id
+                    .map_or_else(|| "unknown".into(), |release| release.to_string()),
+                failure.layer_name.as_deref().unwrap_or("unknown"),
+                failure.diagnostic.code,
+                failure.diagnostic.message
+            ));
+        }
+    }
+    if rollout.detail_expired {
+        lines.push("Member details expired".into());
+    }
+    lines
+}
+
+#[cfg(test)]
+#[path = "deployment_rollout_tests.rs"]
+mod rollout_tests;

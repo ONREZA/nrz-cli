@@ -52,7 +52,6 @@ fn rejects_overflow_in_allocation_arithmetic() {
 
 #[test]
 fn pinned_layouts_and_metadata_transients_are_covered() {
-    assert!(supported_layout());
     assert_eq!(std::mem::size_of::<serde::__private229::de::Content>(), 32);
     let baseline = verification_reservation(&StructuralCounts::default()).unwrap();
     let counts = StructuralCounts {
@@ -90,5 +89,30 @@ fn scratch_funding_uses_shape_and_keeps_the_numeric_fallback() {
     assert_eq!(
         preflight_reservation(&allocation_profile(b"99999999999999999999")),
         Some(60 + 4 * 1024 * 1024)
+    );
+}
+
+#[test]
+fn verification_requires_every_pinned_layout_bound() {
+    for value in [32, 72] {
+        assert!(supported_layout(value, 104, 128, 48, 48));
+        assert!(supported_layout(value, 112, 136, 56, 56));
+        assert!(!supported_layout(value, 113, 136, 56, 56));
+        assert!(!supported_layout(value, 112, 137, 56, 56));
+        assert!(!supported_layout(value, 112, 136, 57, 56));
+        assert!(!supported_layout(value, 112, 136, 56, 57));
+    }
+    assert!(!supported_layout(40, 112, 136, 56, 56));
+}
+
+#[test]
+fn fixed_reservation_includes_ten_native_layers_with_vector_growth() {
+    let empty_index = crate::SourceArchivePathIndex::working_memory_bytes(0, 0).unwrap();
+    // In the absence of input-dependent costs the semantic pass sets the peak.
+    let layer_storage = size_of::<[wire::Layer; 10]>() as u64;
+    let peak = FIXED_BYTES + empty_index + 192 * 1024 + layer_storage * 6;
+    assert_eq!(
+        verification_reservation(&StructuralCounts::default()),
+        Some((peak * 5).div_ceil(4))
     );
 }

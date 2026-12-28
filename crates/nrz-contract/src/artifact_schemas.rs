@@ -1,5 +1,6 @@
 //! Public artifact schema projection from the Rust wire model.
 
+use crate::application_package_v1::SchemaVersion as PackageVersion;
 use schemars08::{r#gen::SchemaSettings, schema::Schema};
 use serde_json::json;
 
@@ -11,17 +12,47 @@ pub fn source_bundle_v2() -> serde_json::Value {
 }
 
 pub fn application_package_v1() -> serde_json::Value {
-    artifact_schema::<crate::ApplicationPackageV1DescriptorWire>(
+    // DEPRECATED: retain the exact descriptor while V1 releases remain deployable.
+    let mut schema = artifact_schema::<crate::ApplicationPackageDescriptorWire>(
         "application-package-v1",
         "Application package descriptor. Exact bytes, checked geometry, allowlisted profiles and publication authority require independent domain verification.",
-    )
+    );
+    schema["title"] = json!("ONREZA Application Package V1");
+    schema["definitions"]["SchemaVersion"]["enum"] = json!([PackageVersion::ApplicationPackageV1]);
+    schema["required"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("verity"));
+    schema
+}
+
+pub fn application_package_v2() -> serde_json::Value {
+    let mut schema = artifact_schema::<crate::ApplicationPackageDescriptorWire>(
+        "application-package-v2",
+        "Block-aligned EROFS package. The descriptor covers the entire image. Byte identity, length and publication authority require independent domain verification.",
+    );
+    schema["title"] = json!("ONREZA Application Package V2");
+    let definitions = schema["definitions"].as_object_mut().unwrap();
+    definitions.remove("VerityGeometry");
+    definitions.get_mut("SchemaVersion").unwrap()["enum"] =
+        json!([PackageVersion::ApplicationPackageV2]);
+    schema["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("verity");
+    schema
 }
 
 pub fn runtime_artifact_graph_v3() -> serde_json::Value {
-    artifact_schema::<crate::RuntimeArtifactGraphV3Wire>(
+    let mut schema = artifact_schema::<crate::RuntimeArtifactGraphV3Wire>(
         "runtime-artifact-graph-v3",
         "Bounded immutable application and launch projection. Routing and execution authority remain release-owned; canonical byte identity and publication binding require independent verification.",
-    )
+    );
+    schema["definitions"]["PackageDescriptor"]["oneOf"] = json!([
+        {"properties":{"schemaVersion":{"const":PackageVersion::ApplicationPackageV1}}, "required":["verity"]},
+        {"properties":{"schemaVersion":{"const":PackageVersion::ApplicationPackageV2}}, "not":{"required":["verity"]}}
+    ]);
+    schema
 }
 
 fn artifact_schema<T: schemars08::JsonSchema>(name: &str, description: &str) -> serde_json::Value {
@@ -32,6 +63,20 @@ fn artifact_schema<T: schemars08::JsonSchema>(name: &str, description: &str) -> 
         .expect("wire schema is JSON");
     schema["$id"] = json!(format!("https://docs.onreza.ru/schemas/{name}.schema.json"));
     schema["description"] = json!(description);
+    if let Some(network) = schema.pointer_mut("/definitions/Network") {
+        network["if"] = json!({"properties":{"exposure":{"const":"NONE"}}});
+        network["then"] = json!({"properties":{
+            "ports":{"maxItems":0}, "allowFrom":{"maxItems":0}, "readiness":false
+        }});
+        network["else"] = json!({"required":["readiness"],"properties":{"ports":{"minItems":1}}});
+    }
+    for name in ["RuntimeConfig", "RuntimeLimits"] {
+        if let Some(value) = schema.pointer_mut(&format!(
+            "/definitions/{name}/properties/idleTimeoutSeconds"
+        )) {
+            value["anyOf"] = json!([{"const":0},{"minimum":5}]);
+        }
+    }
     integer_schema_bounds(&mut schema);
     schema
 }

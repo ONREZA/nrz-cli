@@ -1,4 +1,4 @@
-//! Application package metadata; V1 fixes appended, superblock-free verity layout.
+//! Application packages. V2 stores a single block-aligned EROFS image.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,8 +10,11 @@ pub const APPLICATION_EROFS_PROFILE_V1: &str = "nrz.application.erofs-zstd3-4k.v
 #[cfg_attr(feature = "codegen", derive(schemars08::JsonSchema))]
 #[cfg_attr(feature = "codegen", schemars(crate = "schemars08"))]
 pub enum SchemaVersion {
+    // DEPRECATED: remove V1 after the last retained or in-flight V1 package expires.
     #[serde(rename = "APPLICATION_PACKAGE_V1.0")]
     ApplicationPackageV1,
+    #[serde(rename = "APPLICATION_PACKAGE_V2.0")]
+    ApplicationPackageV2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,7 +54,7 @@ pub struct BlobReference {
 #[cfg_attr(feature = "codegen", derive(schemars08::JsonSchema))]
 #[cfg_attr(
     feature = "codegen",
-    schemars(crate = "schemars08", title = "ONREZA Application Package V1")
+    schemars(crate = "schemars08", title = "ONREZA Application Package")
 )]
 pub struct PackageDescriptor {
     pub schema_version: SchemaVersion,
@@ -73,7 +76,12 @@ pub struct PackageDescriptor {
         schemars(range(min = 1, max = 9007199254740991u64))
     )]
     pub erofs_size: u64,
-    pub verity: VerityGeometry,
+    #[serde(
+        default,
+        deserialize_with = "present_geometry",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub verity: Option<VerityGeometry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,4 +119,10 @@ pub struct VerityGeometry {
         schemars(range(min = 0, max = 9007199254740991u64))
     )]
     pub tree_length: u64,
+}
+
+fn present_geometry<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<VerityGeometry>, D::Error> {
+    VerityGeometry::deserialize(deserializer).map(Some)
 }

@@ -905,6 +905,12 @@ fn runtime_config_value(
                 object.insert("runtimeFamily".into(), serde_json::json!("PYTHON"));
             }
         }
+        if let Some(value) = runtime.idle_timeout_seconds {
+            object.insert("idleTimeoutSeconds".into(), serde_json::json!(value));
+        }
+        if let Some(value) = runtime.allow_concurrent_instances {
+            object.insert("allowConcurrentInstances".into(), serde_json::json!(value));
+        }
         if let Some(value) = runtime.timeout_ms {
             object.insert("timeoutMs".to_string(), serde_json::json!(value));
         }

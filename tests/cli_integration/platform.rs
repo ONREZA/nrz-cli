@@ -171,6 +171,25 @@ fn preview_revoke_deletes_bypass_secret_json() {
 }
 
 #[test]
+fn deployment_detail_ignores_an_unrelated_invalid_project_config() {
+    const ID: &str = "01234567-0000-0000-0000-000000000001";
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("onreza.toml"), "invalid = [").unwrap();
+    let api = support::api_mock::spawn(axum::Router::new().route(
+        &format!("/v1/deployments/{ID}/rollout"),
+        axum::routing::get(|| async { axum::Json(json!({"rollout":null})) }),
+    ));
+    let result = nrz()
+        .current_dir(&project)
+        .env("NRZ_API_URL", api)
+        .args(["--token", "test-token", "deployments", "--id", ID, "--json"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(stdout_json(&result)["deploymentId"], ID);
+}
+
+#[test]
 fn deployments_preserve_platform_rows_in_json_and_render_human_table() {
     use axum::{Json, Router, extract, http::HeaderMap, routing::get};
     let response = json!({

@@ -660,12 +660,17 @@ fails, use the displayed secret ID with `nrz preview revoke`.
 If verification fails after activation, check the deployment ID and its live
 status before redeploying.
 
-`nrz rollback --environment production --list` lists retained releases.
+`nrz rollback --environment production --list` lists retained releases and
+saved compositions.
 When a Product moves to another Workspace, each environment starts its release
 history with its current running Services. Earlier releases are unavailable for rollback.
-`nrz rollback --environment production --release-id <release-id>` requests a
-new activation of the selected immutable release. The request reports an
-operation ID and desired generation; Edge receipt determines when it is live.
+Use `--release-id <release-id>` to reactivate one Service or
+`--composition-id <composition-id>` to restore the complete saved composition.
+The server rejects an ID of the wrong kind. The request reports an operation
+ID and desired generation. An Edge receipt confirms when it is live.
+After a lost response check the Environment state before retrying. A new
+invocation starts a new command unless you resume the same pending approval
+with `--access-request-id`. That retry preserves the original activation key.
 By default, activation waits for the current rollout's final observation.
 Add `--finish-observation-early` to finish that observation early for this
 activation; process grace and connection draining remain unchanged.
@@ -692,6 +697,20 @@ status. The deployment is not cancelled and may still complete on the server;
 check its status before starting another deployment. A timeout or status-read error
 finishes the uploaded build's log session with a warning, without marking the build
 as failed. Confirmed deployment failures still retain their failure diagnostics.
+
+Run `nrz deployments --id <DEPLOYMENT_UUID> [--json]` to inspect the publication,
+activation outcome, current release and S3 confirmation separately. If the last
+copy was lost, `publication.loss` reports whether a CLI upload is required or
+how the automatic rebuild progressed. Inspect `rebuildId` separately using the
+same command. A rebuild may produce a different release.
+While a rollback can still be cancelled in Console, `cancellableRollbackId`
+identifies the command, including across retries during a move.
+A successful deployment reports `activationConfirmed: true` as soon as activation succeeds.
+During the next 300 seconds a changed process can trigger recovery after a
+repeated crash or sustained failure of a configured readiness check. The report
+shows the triggering layer, the resulting release when known, and any failure
+while restoring the previous release. Recovery can finish after the window.
+The archive upload runs independently of activation.
 
 ## Configuration
 

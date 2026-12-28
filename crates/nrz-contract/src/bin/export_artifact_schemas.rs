@@ -22,6 +22,10 @@ fn main() -> Result<()> {
             nrz_contract::artifact_schemas::application_package_v1(),
         ),
         (
+            "application-package-v2",
+            nrz_contract::artifact_schemas::application_package_v2(),
+        ),
+        (
             "runtime-artifact-graph-v3",
             nrz_contract::artifact_schemas::runtime_artifact_graph_v3(),
         ),

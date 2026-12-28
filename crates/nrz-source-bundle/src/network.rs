@@ -10,7 +10,8 @@ pub struct ComputeNetwork {
     pub schema_version: String,
     pub exposure: String,
     pub ports: Vec<ComputePort>,
-    pub readiness: ComputeEndpointReadiness,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<ComputeEndpointReadiness>,
     pub allow_from: Vec<ComputeCaller>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,12 +56,39 @@ fn valid_uuid(value: &str) -> bool {
         })
 }
 impl ComputeNetwork {
+    pub fn validate_sleep(&self, idle_timeout_seconds: Option<u32>) -> Result<(), String> {
+        if let Some(seconds) = idle_timeout_seconds {
+            nrz_contract::ProcessIdleTimeout::try_from(seconds)?;
+        }
+        if self.exposure == "NONE" && idle_timeout_seconds != Some(0) {
+            return Err("a worker without an endpoint requires idleTimeoutSeconds=0".into());
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != COMPUTE_NETWORK_SCHEMA_VERSION
-            || !["PUBLIC", "PRIVATE"].contains(&self.exposure.as_str())
+            || !["PUBLIC", "PRIVATE", "NONE"].contains(&self.exposure.as_str())
         {
             return Err("unsupported endpoint network declaration".into());
         }
+        if self.exposure == "NONE" {
+            return if self.ports.is_empty()
+                && self.readiness.is_none()
+                && self.allow_from.is_empty()
+            {
+                Ok(())
+            } else {
+                Err(
+                    "a worker without an endpoint cannot declare ports, readiness or callers"
+                        .into(),
+                )
+            };
+        }
+        let readiness = self
+            .readiness
+            .as_ref()
+            .ok_or("endpoint readiness required")?;
         if self.ports.is_empty() || self.ports.len() > 16 || self.allow_from.len() > 128 {
             return Err("endpoint ports/callers exceed bounds".into());
         }
@@ -79,13 +107,13 @@ impl ComputeNetwork {
             }
             primary += usize::from(port.binding == "primary");
         }
-        if primary > 1 || !names.contains(self.readiness.port.as_str()) {
+        if primary > 1 || !names.contains(readiness.port.as_str()) {
             return Err("multiple primary ports or undeclared readiness port".into());
         }
-        match self.readiness.protocol.as_str() {
-            "tcp" if self.readiness.path.is_none() => {}
+        match readiness.protocol.as_str() {
+            "tcp" if readiness.path.is_none() => {}
             "http"
-                if self.readiness.path.as_ref().is_some_and(|path| {
+                if readiness.path.as_ref().is_some_and(|path| {
                     path.starts_with('/')
                         && path.len() <= 2048
                         && !path
@@ -117,11 +145,11 @@ impl ComputeNetwork {
                 port: 3000,
                 binding: "primary".into(),
             }],
-            readiness: ComputeEndpointReadiness {
+            readiness: Some(ComputeEndpointReadiness {
                 protocol: "tcp".into(),
                 port: "http".into(),
                 path: None,
-            },
+            }),
             allow_from: vec![],
         }
     }
@@ -173,7 +201,18 @@ pub(crate) fn validate_source_network_layers<'a>(
         if !names.insert(layer.name.as_str()) {
             return Err("duplicate source layer".into());
         }
-        let network = layer_compute_network(layer.runtime_config.as_ref())?;
+        let config = layer.runtime_config.as_ref();
+        let network = layer_compute_network(config)?;
+        let idle_timeout = config.and_then(|c| c.get("idleTimeoutSeconds"));
+        let overlap = config.and_then(|c| c.get("allowConcurrentInstances"));
+        if (idle_timeout.is_some() || overlap.is_some())
+            && (network.is_none() || layer.target != "COMPUTE")
+        {
+            return Err("PROCESS policy requires a COMPUTE network declaration".into());
+        }
+        if overlap.is_some_and(|value| !value.is_boolean()) {
+            return Err("allowConcurrentInstances must be boolean".into());
+        }
         if network.is_some() && (!declared || layer.target != "COMPUTE") {
             return Err("network declaration requires COMPUTE network capability".into());
         }
@@ -181,12 +220,21 @@ pub(crate) fn validate_source_network_layers<'a>(
             return Err("network declarations must cover every COMPUTE layer".into());
         }
         if let Some(network) = network {
+            network.validate_sleep(
+                idle_timeout
+                    .map(|n| {
+                        n.as_u64()
+                            .and_then(|v| v.try_into().ok())
+                            .ok_or("invalid idleTimeoutSeconds")
+                    })
+                    .transpose()?,
+            )?;
             if network.exposure == "PUBLIC" && !route_layers.clone().any(|name| name == layer.name)
             {
                 return Err("PUBLIC endpoint requires an explicit public route".into());
             }
             if route_layers.clone().any(|name| name == layer.name)
-                && (network.exposure == "PRIVATE"
+                && (network.exposure != "PUBLIC"
                     || !network.ports.iter().any(|port| {
                         port.binding == "primary"
                             && ["http", "grpc", "websocket"].contains(&port.protocol.as_str())
@@ -203,10 +251,10 @@ pub(crate) fn validate_source_network_layers<'a>(
                 || !layer_compute_network(layer.runtime_config.as_ref())
                     .ok()
                     .flatten()
-                    .is_some_and(|network| network.exposure == "PRIVATE")
+                    .is_some_and(|network| network.exposure != "PUBLIC")
         })
     {
-        return Err("empty route set requires private-only COMPUTE".into());
+        return Err("empty route set requires exclusively non-public COMPUTE layers".into());
     }
     Ok(declared)
 }

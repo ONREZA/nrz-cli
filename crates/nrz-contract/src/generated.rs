@@ -4683,6 +4683,11 @@ pub mod manifest {
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default, PartialEq)]
     pub struct OnrezaBuildOutputManifestLayersItemRuntime {
         #[serde(
+            rename = "allowConcurrentInstances",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub allow_concurrent_instances: ::std::option::Option<bool>,
+        #[serde(
             rename = "applicationRuntime",
             skip_serializing_if = "::std::option::Option::is_none"
         )]
@@ -4694,6 +4699,11 @@ pub mod manifest {
         )]
         pub build_runtime_version:
             ::std::option::Option<OnrezaBuildOutputManifestLayersItemRuntimeBuildRuntimeVersion>,
+        #[serde(
+            rename = "idleTimeoutSeconds",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub idle_timeout_seconds: ::std::option::Option<crate::ProcessIdleTimeout>,
         #[serde(
             rename = "maxConcurrency",
             skip_serializing_if = "::std::option::Option::is_none"
@@ -4913,33 +4923,51 @@ pub mod manifest {
     }
     ///`OnrezaBuildOutputManifestLayersItemRuntimeNetwork`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
-    #[serde(deny_unknown_fields)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetwork {
-        #[serde(rename = "allowFrom")]
-        pub allow_from:
-            ::std::vec::Vec<OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItem>,
-        pub exposure: OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure,
-        pub ports: ::std::vec::Vec<OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItem>,
-        pub readiness: OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadiness,
-        #[serde(rename = "schemaVersion")]
-        pub schema_version: ::std::string::String,
+    #[serde(untagged, deny_unknown_fields)]
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetwork {
+        Variant0 {
+            #[serde(rename = "allowFrom")]
+            allow_from: ::std::vec::Vec<
+                OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItem,
+            >,
+            exposure: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure,
+            ports:
+                ::std::vec::Vec<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItem>,
+            readiness: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Readiness,
+            #[serde(rename = "schemaVersion")]
+            schema_version: ::std::string::String,
+        },
+        Variant1 {
+            #[serde(rename = "allowFrom")]
+            allow_from: ::std::vec::Vec<
+                OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItem,
+            >,
+            exposure: ::std::string::String,
+            ports:
+                ::std::vec::Vec<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItem>,
+            #[serde(rename = "schemaVersion")]
+            schema_version: ::std::string::String,
+        },
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItem`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItem`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
     #[serde(deny_unknown_fields)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItem {
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItem {
         #[serde(rename = "layerName")]
-        pub layer_name: OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName,
+        pub layer_name:
+            OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName,
         #[serde(rename = "serviceId")]
         pub service_id: ::uuid::Uuid,
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName(
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName(
         ::std::string::String,
     );
-    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName {
+    impl ::std::ops::Deref
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName
+    {
         type Target = ::std::string::String;
         fn deref(&self) -> &::std::string::String {
             &self.0
@@ -4947,17 +4975,17 @@ pub mod manifest {
     }
     impl
         ::std::convert::From<
-            OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName,
+            OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName,
         > for ::std::string::String
     {
         fn from(
-            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName,
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName,
         ) -> Self {
             value.0
         }
     }
     impl ::std::str::FromStr
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName
     {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -4978,7 +5006,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -4986,7 +5014,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -4996,7 +5024,7 @@ pub mod manifest {
         }
     }
     impl<'de> ::serde::Deserialize<'de>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkAllowFromItemLayerName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0AllowFromItemLayerName
     {
         fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
         where
@@ -5009,7 +5037,7 @@ pub mod manifest {
                 })
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure`
     #[derive(
         ::serde::Deserialize,
         ::serde::Serialize,
@@ -5022,13 +5050,13 @@ pub mod manifest {
         PartialEq,
         PartialOrd,
     )]
-    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure {
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure {
         #[serde(rename = "PUBLIC")]
         Public,
         #[serde(rename = "PRIVATE")]
         Private,
     }
-    impl ::std::fmt::Display for OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure {
+    impl ::std::fmt::Display for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure {
         fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
             match *self {
                 Self::Public => f.write_str("PUBLIC"),
@@ -5036,7 +5064,7 @@ pub mod manifest {
             }
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure {
+    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             match value {
@@ -5046,14 +5074,16 @@ pub mod manifest {
             }
         }
     }
-    impl ::std::convert::TryFrom<&str> for OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure {
+    impl ::std::convert::TryFrom<&str>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure
+    {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             value.parse()
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkExposure
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Exposure
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5062,16 +5092,16 @@ pub mod manifest {
             value.parse()
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItem`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItem`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
     #[serde(deny_unknown_fields)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItem {
-        pub binding: OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding,
-        pub name: OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName,
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItem {
+        pub binding: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding,
+        pub name: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName,
         pub port: ::std::num::NonZeroU64,
-        pub protocol: OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol,
+        pub protocol: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol,
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding`
     #[derive(
         ::serde::Deserialize,
         ::serde::Serialize,
@@ -5084,13 +5114,15 @@ pub mod manifest {
         PartialEq,
         PartialOrd,
     )]
-    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding {
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding {
         #[serde(rename = "primary")]
         Primary,
         #[serde(rename = "fixed")]
         Fixed,
     }
-    impl ::std::fmt::Display for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding {
+    impl ::std::fmt::Display
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding
+    {
         fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
             match *self {
                 Self::Primary => f.write_str("primary"),
@@ -5098,7 +5130,9 @@ pub mod manifest {
             }
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             match value {
@@ -5109,7 +5143,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5117,7 +5151,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemBinding
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemBinding
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5126,26 +5160,31 @@ pub mod manifest {
             value.parse()
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName(
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName(
         ::std::string::String,
     );
-    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName {
+    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName {
         type Target = ::std::string::String;
         fn deref(&self) -> &::std::string::String {
             &self.0
         }
     }
-    impl ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName>
+    impl
+        ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName>
         for ::std::string::String
     {
-        fn from(value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName) -> Self {
+        fn from(
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName,
+        ) -> Self {
             value.0
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             if value.chars().count() > 64usize {
@@ -5165,7 +5204,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5173,7 +5212,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5183,7 +5222,7 @@ pub mod manifest {
         }
     }
     impl<'de> ::serde::Deserialize<'de>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemName
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemName
     {
         fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
         where
@@ -5196,7 +5235,7 @@ pub mod manifest {
                 })
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol`
     #[derive(
         ::serde::Deserialize,
         ::serde::Serialize,
@@ -5209,7 +5248,7 @@ pub mod manifest {
         PartialEq,
         PartialOrd,
     )]
-    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol {
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol {
         #[serde(rename = "http")]
         Http,
         #[serde(rename = "grpc")]
@@ -5219,7 +5258,9 @@ pub mod manifest {
         #[serde(rename = "tcp")]
         Tcp,
     }
-    impl ::std::fmt::Display for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol {
+    impl ::std::fmt::Display
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol
+    {
         fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
             match *self {
                 Self::Http => f.write_str("http"),
@@ -5229,7 +5270,9 @@ pub mod manifest {
             }
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             match value {
@@ -5242,7 +5285,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5250,7 +5293,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkPortsItemProtocol
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0PortsItemProtocol
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5259,36 +5302,42 @@ pub mod manifest {
             value.parse()
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadiness`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Readiness`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
     #[serde(deny_unknown_fields)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadiness {
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0Readiness {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        pub path:
-            ::std::option::Option<OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath>,
-        pub port: OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort,
-        pub protocol: OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol,
+        pub path: ::std::option::Option<
+            OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath,
+        >,
+        pub port: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort,
+        pub protocol: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol,
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath(
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath(
         ::std::string::String,
     );
-    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath {
+    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath {
         type Target = ::std::string::String;
         fn deref(&self) -> &::std::string::String {
             &self.0
         }
     }
-    impl ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath>
+    impl
+        ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath>
         for ::std::string::String
     {
-        fn from(value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath) -> Self {
+        fn from(
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath,
+        ) -> Self {
             value.0
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             if value.chars().count() > 2048usize {
@@ -5301,7 +5350,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5309,7 +5358,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5319,7 +5368,7 @@ pub mod manifest {
         }
     }
     impl<'de> ::serde::Deserialize<'de>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPath
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPath
     {
         fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
         where
@@ -5332,26 +5381,31 @@ pub mod manifest {
                 })
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort`
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
-    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort(
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort(
         ::std::string::String,
     );
-    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort {
+    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort {
         type Target = ::std::string::String;
         fn deref(&self) -> &::std::string::String {
             &self.0
         }
     }
-    impl ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort>
+    impl
+        ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort>
         for ::std::string::String
     {
-        fn from(value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort) -> Self {
+        fn from(
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort,
+        ) -> Self {
             value.0
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             if value.chars().count() > 64usize {
@@ -5371,7 +5425,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5379,7 +5433,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort
     {
         type Error = self::error::ConversionError;
         fn try_from(
@@ -5389,7 +5443,7 @@ pub mod manifest {
         }
     }
     impl<'de> ::serde::Deserialize<'de>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessPort
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessPort
     {
         fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
         where
@@ -5402,7 +5456,7 @@ pub mod manifest {
                 })
         }
     }
-    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol`
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol`
     #[derive(
         ::serde::Deserialize,
         ::serde::Serialize,
@@ -5415,13 +5469,15 @@ pub mod manifest {
         PartialEq,
         PartialOrd,
     )]
-    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol {
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol {
         #[serde(rename = "tcp")]
         Tcp,
         #[serde(rename = "http")]
         Http,
     }
-    impl ::std::fmt::Display for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol {
+    impl ::std::fmt::Display
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol
+    {
         fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
             match *self {
                 Self::Tcp => f.write_str("tcp"),
@@ -5429,7 +5485,9 @@ pub mod manifest {
             }
         }
     }
-    impl ::std::str::FromStr for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol {
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol
+    {
         type Err = self::error::ConversionError;
         fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
             match value {
@@ -5440,7 +5498,7 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<&str>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol
     {
         type Error = self::error::ConversionError;
         fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
@@ -5448,7 +5506,305 @@ pub mod manifest {
         }
     }
     impl ::std::convert::TryFrom<::std::string::String>
-        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkReadinessProtocol
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant0ReadinessProtocol
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItem {
+        #[serde(rename = "layerName")]
+        pub layer_name:
+            OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName,
+        #[serde(rename = "serviceId")]
+        pub service_id: ::uuid::Uuid,
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName(
+        ::std::string::String,
+    );
+    impl ::std::ops::Deref
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName
+    {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl
+        ::std::convert::From<
+            OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName,
+        > for ::std::string::String
+    {
+        fn from(
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName,
+        ) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName
+    {
+        type Err = self::error::ConversionError;
+        fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 64usize {
+                return Err("longer than 64 characters".into());
+            }
+            if value.chars().count() < 1usize {
+                return Err("shorter than 1 characters".into());
+            }
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> =
+                ::std::sync::LazyLock::new(|| {
+                    ::regress::Regex::new("^[^\\x00-\\x1f\\x7f-\\x9f]*$").unwrap()
+                });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[^\\x00-\\x1f\\x7f-\\x9f]*$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1AllowFromItemLayerName
+    {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItem {
+        pub binding: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding,
+        pub name: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName,
+        pub port: ::std::num::NonZeroU64,
+        pub protocol: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol,
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd,
+    )]
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding {
+        #[serde(rename = "primary")]
+        Primary,
+        #[serde(rename = "fixed")]
+        Fixed,
+    }
+    impl ::std::fmt::Display
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding
+    {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Primary => f.write_str("primary"),
+                Self::Fixed => f.write_str("fixed"),
+            }
+        }
+    }
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding
+    {
+        type Err = self::error::ConversionError;
+        fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "primary" => Ok(Self::Primary),
+                "fixed" => Ok(Self::Fixed),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemBinding
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName(
+        ::std::string::String,
+    );
+    impl ::std::ops::Deref for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl
+        ::std::convert::From<OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName>
+        for ::std::string::String
+    {
+        fn from(
+            value: OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName,
+        ) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName
+    {
+        type Err = self::error::ConversionError;
+        fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 64usize {
+                return Err("longer than 64 characters".into());
+            }
+            if value.chars().count() < 1usize {
+                return Err("shorter than 1 characters".into());
+            }
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> =
+                ::std::sync::LazyLock::new(|| {
+                    ::regress::Regex::new("^[a-zA-Z0-9][a-zA-Z0-9_-]*$").unwrap()
+                });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[a-zA-Z0-9][a-zA-Z0-9_-]*$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemName
+    {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
+    ///`OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd,
+    )]
+    pub enum OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol {
+        #[serde(rename = "http")]
+        Http,
+        #[serde(rename = "grpc")]
+        Grpc,
+        #[serde(rename = "websocket")]
+        Websocket,
+        #[serde(rename = "tcp")]
+        Tcp,
+    }
+    impl ::std::fmt::Display
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol
+    {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Http => f.write_str("http"),
+                Self::Grpc => f.write_str("grpc"),
+                Self::Websocket => f.write_str("websocket"),
+                Self::Tcp => f.write_str("tcp"),
+            }
+        }
+    }
+    impl ::std::str::FromStr
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol
+    {
+        type Err = self::error::ConversionError;
+        fn from_str(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "http" => Ok(Self::Http),
+                "grpc" => Ok(Self::Grpc),
+                "websocket" => Ok(Self::Websocket),
+                "tcp" => Ok(Self::Tcp),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol
+    {
+        type Error = self::error::ConversionError;
+        fn try_from(value: &str) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+        for OnrezaBuildOutputManifestLayersItemRuntimeNetworkVariant1PortsItemProtocol
     {
         type Error = self::error::ConversionError;
         fn try_from(

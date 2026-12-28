@@ -145,7 +145,8 @@ fn load_initial_config(command: &Command) -> anyhow::Result<ProjectConfig> {
     if matches!(
         command,
         Command::Access(_) | Command::DeploySet(_) | Command::Fork(_) | Command::Publish(_)
-    ) {
+    ) || matches!(command, Command::Deployments(args) if args.id.is_some())
+    {
         return Ok(ProjectConfig::default());
     }
     if matches!(

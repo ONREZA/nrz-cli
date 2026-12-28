@@ -28,7 +28,7 @@ string_enum!(FileRole { Static => "static", Compute => "compute", Prerender => "
 string_enum!(LayerTarget { Static => "STATIC", Compute => "COMPUTE" });
 string_enum!(ApplicationRuntimeFamily { Bun => "BUN", Node => "NODE", Python => "PYTHON", Executable => "EXECUTABLE" });
 string_enum!(NetworkSchemaVersion { V1 => "COMPUTE_NETWORK_V1" });
-string_enum!(NetworkExposure { Public => "PUBLIC", Private => "PRIVATE" });
+string_enum!(NetworkExposure { Public => "PUBLIC", Private => "PRIVATE", None => "NONE" });
 string_enum!(NetworkProtocol { Http => "http", Grpc => "grpc", Websocket => "websocket", Tcp => "tcp" });
 string_enum!(PortBinding { Primary => "primary", Fixed => "fixed" });
 string_enum!(NetworkReadinessProtocol { Tcp => "tcp", Http => "http" });
@@ -172,64 +172,75 @@ pub struct Layer {
     pub runtime_config: Option<RuntimeConfig>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "codegen", derive(schemars08::JsonSchema))]
-#[cfg_attr(feature = "codegen", schemars(crate = "schemars08"))]
-pub struct RuntimeConfig {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    pub network: Option<Network>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(
-        feature = "codegen",
-        schemars(regex(
-            pattern = r"^(BUN:CURRENT|NODE:[1-9][0-9]{0,8}|PYTHON:[1-9][0-9]{0,8}\.(0|[1-9][0-9]{0,8}))$"
-        ))
-    )]
-    pub runtime_policy_lineage: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(
-        feature = "codegen",
-        schemars(range(min = 1, max = 9007199254740991u64))
-    )]
-    pub timeout_ms: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(feature = "codegen", schemars(range(min = 32, max = 8192)))]
-    pub memory_mb: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    pub application_runtime: Option<ApplicationRuntime>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(
-        feature = "codegen",
-        schemars(regex(
-            pattern = r"^(bun-1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)|node-(22|24|26)|python-3\.(12|13|14)|native-linux-x86_64-glibc)$"
-        ))
-    )]
-    pub build_runtime_version: Option<String>,
+// A source layer and its compiled graph share an exact policy contract.
+// Keep strict unknown-field rejection on both objects without serde flatten.
+macro_rules! runtime_with_limits {
+    ($(#[$attr:meta])* pub struct $name:ident { $($extra:tt)* }) => {
+        $(#[$attr])*
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        #[cfg_attr(feature = "codegen", derive(schemars08::JsonSchema))]
+        #[cfg_attr(feature = "codegen", schemars(crate = "schemars08"))]
+        pub struct $name {
+            #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "optional_non_null")]
+            #[cfg_attr(feature = "codegen", schemars(range(max = 300)))]
+            pub idle_timeout_seconds: Option<u32>,
+            #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "optional_non_null")]
+            pub allow_concurrent_instances: Option<bool>,
+            #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "optional_non_null")]
+            #[cfg_attr(
+                feature = "codegen",
+                schemars(range(min = 1, max = 9007199254740991u64))
+            )]
+            pub timeout_ms: Option<u64>,
+            #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "optional_non_null")]
+            #[cfg_attr(feature = "codegen", schemars(range(min = 32, max = 8192)))]
+            pub memory_mb: Option<u64>,
+            $($extra)*
+        }
+    };
+}
+pub(crate) use runtime_with_limits;
+
+runtime_with_limits! {
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct RuntimeConfig {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_non_null"
+        )]
+        pub network: Option<Network>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_non_null"
+        )]
+        #[cfg_attr(
+            feature = "codegen",
+            schemars(regex(
+                pattern = r"^(BUN:CURRENT|NODE:[1-9][0-9]{0,8}|PYTHON:[1-9][0-9]{0,8}\.(0|[1-9][0-9]{0,8}))$"
+            ))
+        )]
+        pub runtime_policy_lineage: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_non_null"
+        )]
+        pub application_runtime: Option<ApplicationRuntime>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional_non_null"
+        )]
+        #[cfg_attr(
+            feature = "codegen",
+            schemars(regex(
+                pattern = r"^(bun-1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)|node-(22|24|26)|python-3\.(12|13|14)|native-linux-x86_64-glibc)$"
+            ))
+        )]
+        pub build_runtime_version: Option<String>,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,9 +260,14 @@ pub struct ApplicationRuntime {
 pub struct Network {
     pub schema_version: NetworkSchemaVersion,
     pub exposure: NetworkExposure,
-    #[cfg_attr(feature = "codegen", schemars(length(min = 1, max = 16)))]
+    #[cfg_attr(feature = "codegen", schemars(length(max = 16)))]
     pub ports: Vec<NetworkPort>,
-    pub readiness: NetworkReadiness,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_non_null"
+    )]
+    pub readiness: Option<NetworkReadiness>,
     #[cfg_attr(feature = "codegen", schemars(length(max = 128)))]
     pub allow_from: Vec<NetworkAllowFrom>,
 }

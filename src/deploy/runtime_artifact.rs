@@ -69,15 +69,24 @@ pub(super) fn conform_manifest_to_wire_contract(
                  This nrz may be behind the platform — try upgrading with `nrz upgrade`."
             )
         })?;
-    // typify currently leaves this bounded JSON Schema integer as i64, so
-    // re-apply the generated contract's inclusive range at the CLI boundary.
     for layer in &wire.layers {
-        if let nrz_contract::manifest::OnrezaBuildOutputManifestLayersItem::Compute {
+        let nrz_contract::manifest::OnrezaBuildOutputManifestLayersItem::Compute {
             name,
             runtime: Some(runtime),
             ..
         } = layer
-            && let Some(memory_mb) = runtime.memory_mb
+        else {
+            continue;
+        };
+        // Source V2 cannot carry the old graph's per-layer concurrency field.
+        if runtime.max_concurrency.is_some() {
+            bail!(
+                "layer '{}' runtime.maxConcurrency is unsupported in Source V2. Remove it before deploying.",
+                name.as_str()
+            );
+        }
+        // Typify leaves this bounded JSON Schema integer as i64.
+        if let Some(memory_mb) = runtime.memory_mb
             && !(MANIFEST_RUNTIME_MEMORY_MB_MIN..=MANIFEST_RUNTIME_MEMORY_MB_MAX)
                 .contains(&memory_mb)
         {

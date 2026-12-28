@@ -30,6 +30,20 @@ impl ApiClient {
         );
         Ok((status?, server_wait_supported))
     }
+    pub async fn deployment_rollout(&self, id: uuid::Uuid) -> anyhow::Result<Rollout200Response> {
+        let response = self
+            .platform()?
+            .get_v1deployments_by_id_rollout(GetV1deploymentsByIdRolloutRequest {
+                path: GetV1deploymentsByIdRolloutRequestPath { id },
+            })
+            .await?;
+        api_success!(
+            response,
+            GetV1deploymentsByIdRolloutRequest,
+            GetV1deploymentsByIdRolloutResponse::Ok
+        )
+    }
+
     pub async fn deployment(&self, id: &str) -> anyhow::Result<Deployment200Response> {
         let response = self
             .platform()?

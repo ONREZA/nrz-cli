@@ -283,7 +283,11 @@ fn validate(
             compiled.profile == launch.profile,
             "launch profile conflicts with build target",
         )?;
-        nrz_source_bundle::layer_compute_network(Some(&config)).map_err(GraphV3Error::Invariant)?;
+        nrz_source_bundle::layer_compute_network(Some(&config))
+            .map_err(GraphV3Error::Invariant)?
+            .ok_or_else(|| GraphV3Error::Invariant("missing network declaration".into()))?
+            .validate_sleep(limits.idle_timeout_seconds)
+            .map_err(GraphV3Error::Invariant)?;
         require(
             dependency_mounts.len() <= crate::MAX_LAYER_DEPENDENCIES,
             "too many dependency mounts",

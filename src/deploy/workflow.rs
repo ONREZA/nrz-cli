@@ -814,6 +814,7 @@ async fn run_mode(
         if json {
             output::json_output(&DeployOutput {
                 deployment_id: deployment.id,
+                activation_confirmed: true,
                 url: url.map(str::to_string),
                 status: "live".into(),
                 target,
@@ -838,6 +839,10 @@ async fn run_mode(
                     console::style("✓").green().bold()
                 );
             }
+            eprintln!(
+                "  Check the current release and S3 confirmation with nrz deployments --id {}",
+                output::terminal_line(&deployment.id)
+            );
             if let Some(verification) = &verification {
                 let verified_url = output::terminal_line(&verification.url);
                 eprintln!(

@@ -142,26 +142,7 @@ pub struct Launch {
     pub args: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "codegen", derive(schemars08::JsonSchema))]
-#[cfg_attr(feature = "codegen", schemars(crate = "schemars08"))]
-pub struct RuntimeLimits {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(
-        feature = "codegen",
-        schemars(range(min = 1, max = 9007199254740991u64))
-    )]
-    pub timeout_ms: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_non_null"
-    )]
-    #[cfg_attr(feature = "codegen", schemars(range(min = 32, max = 8192)))]
-    pub memory_mb: Option<u64>,
+crate::source_bundle_v2::runtime_with_limits! {
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct RuntimeLimits {}
 }

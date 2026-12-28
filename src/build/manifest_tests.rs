@@ -5,7 +5,7 @@ use std::path::Path;
 use super::build_tests::assert_static_server_routes;
 
 use super::manifest::{
-    LayerTarget, NextjsAdapterPrerenderPage, generate_astro_ssr_manifest,
+    LayerTarget, NextjsAdapterPrerenderPage, RuntimeConfig, generate_astro_ssr_manifest,
     generate_compute_manifest, generate_nextjs_adapter_manifest_for_server,
     generate_nextjs_standalone_manifest_for_server, generate_nuxt_manifest,
     generate_remix_manifest, generate_static_manifest, generate_sveltekit_manifest,
@@ -2630,5 +2630,51 @@ fn modern_layer_names_accept_codepoints_and_reject_controls() {
     for name in ["api\n".into(), "api\u{85}".into(), "😀".repeat(65)] {
         manifest.layers[0].name = name;
         assert!(validate(&manifest).is_err());
+    }
+}
+
+#[test]
+fn authored_worker_omits_listener_and_requires_no_sleep() {
+    let mut m = generate_compute_manifest("job.js");
+    let config: crate::config::ProjectConfig = toml::from_str(
+        r#"
+[[services]]
+name = "server"
+exposure = "none"
+idle_timeout_seconds = 0
+allow_concurrent_instances = false
+"#,
+    )
+    .unwrap();
+    let endpoint = &config.services.unwrap()[0];
+    let runtime = m.layers[0].runtime.as_mut().unwrap();
+    runtime.network = Some(endpoint.resolve("unused").unwrap());
+    runtime.allow_concurrent_instances = endpoint.allow_concurrent_instances;
+    assert!(validate(&m).is_err());
+    m.routes.clear();
+    assert!(validate(&m).is_err());
+    m.layers[0].runtime.as_mut().unwrap().idle_timeout_seconds = endpoint.idle_timeout_seconds;
+    validate(&m).unwrap();
+}
+
+#[test]
+fn explicit_process_policy_is_rejected_even_when_disabled_on_static_layers() {
+    for runtime in [
+        RuntimeConfig {
+            idle_timeout_seconds: Some(0),
+            ..Default::default()
+        },
+        RuntimeConfig {
+            allow_concurrent_instances: Some(false),
+            ..Default::default()
+        },
+    ] {
+        let mut manifest = generate_static_manifest();
+        manifest.layers[0].runtime = Some(runtime);
+        let error = validate(&manifest).unwrap_err().to_string();
+        assert!(
+            error.contains("PROCESS policy requires a COMPUTE layer"),
+            "{error}"
+        );
     }
 }

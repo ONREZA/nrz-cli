@@ -763,6 +763,8 @@ impl PlatformClient {
     }
     /// Activate a retained environment release
     ///
+    /// Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.
+    ///
     /// * Path: `POST /v1/environments/{id}/actions/activate-release`
     pub async fn post_v1environments_by_id_actions_activate_release(
         &self,
@@ -845,6 +847,24 @@ impl PlatformClient {
             .push(&request.path.project_id.to_string());
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1deploymentsProjectByProjectIdRequest::parse_response(response).await?)
+    }
+    /// Read deployment rollout
+    ///
+    /// * Path: `GET /v1/deployments/{id}/rollout`
+    pub async fn get_v1deployments_by_id_rollout(
+        &self,
+        request: GetV1deploymentsByIdRolloutRequest,
+    ) -> anyhow::Result<GetV1deploymentsByIdRolloutResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("rollout");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1deploymentsByIdRolloutRequest::parse_response(response).await?)
     }
     /// Get build log upload policy
     ///
@@ -3313,6 +3333,8 @@ impl PlatformClientRaw {
     }
     /// Activate a retained environment release
     ///
+    /// Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.
+    ///
     /// * Path: `POST /v1/environments/{id}/actions/activate-release`
     pub async fn post_v1environments_by_id_actions_activate_release(
         &self,
@@ -3394,6 +3416,24 @@ impl PlatformClientRaw {
             .push("project")
             .push(&request.path.project_id.to_string());
         let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// Read deployment rollout
+    ///
+    /// * Path: `GET /v1/deployments/{id}/rollout`
+    pub async fn get_v1deployments_by_id_rollout(
+        &self,
+        request: GetV1deploymentsByIdRolloutRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("deployments")
+            .push(&request.path.id.to_string())
+            .push("rollout");
+        let response = self.client.get(url).send().await?;
         Ok(response)
     }
     /// Get build log upload policy
