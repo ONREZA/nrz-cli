@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.66.0] - 2026-12-28
+
+### ✨ Features
+
+- **cli:** pack EROFS and track edge activation ([cfaeffd](https://github.com/ONREZA/nrz-cli/commit/cfaeffdd139aee8ec9bf1e50a5ce5d7fe236010c))
+
 ## [0.65.0] - 2026-12-28
 
 ### ✨ Features
