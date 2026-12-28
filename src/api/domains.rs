@@ -21,10 +21,21 @@ impl ApiClient {
         )
     }
 
-    pub async fn domain_zones(&self) -> anyhow::Result<DomainResponse2> {
+    pub async fn domain_zones(
+        &self,
+        search: Option<String>,
+        cursor: Option<String>,
+        limit: u16,
+    ) -> anyhow::Result<Domain200Response> {
         let response = self
             .platform()?
-            .get_v1workspace_domains_domains(GetV1workspaceDomainsDomainsRequest {})
+            .get_v1workspace_domains_domains(GetV1workspaceDomainsDomainsRequest {
+                query: GetV1workspaceDomainsDomainsRequestQuery {
+                    search,
+                    cursor,
+                    limit: Some(serde_json::json!(limit)),
+                },
+            })
             .await?;
         api_success!(
             response,

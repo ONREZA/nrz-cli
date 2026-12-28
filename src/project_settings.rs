@@ -18,7 +18,7 @@ pub(crate) async fn fetch(
     service_id: Option<uuid::Uuid>,
 ) -> anyhow::Result<ProjectBuildSettings> {
     let project = client
-        .project_for_service(project_id, service_id)
+        .approved_step(async |api| api.project_for_service(project_id, service_id).await)
         .await
         .context("failed to fetch project settings")?;
     if project.application.is_none() {

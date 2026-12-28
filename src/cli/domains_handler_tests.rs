@@ -2,14 +2,14 @@ use axum::{
     Json, Router,
     routing::{get, post},
 };
-use nrz_api::{DomainResponse2Item, HostnameRequestBody};
+use nrz_api::{Domain200ResponseDomain, HostnameRequestBody};
 use serde_json::json;
 use uuid::Uuid;
 
 use super::domains_handler::hostname_zone;
 
-fn zone(id: u128, name: &str) -> DomainResponse2Item {
-    DomainResponse2Item {
+fn zone(id: u128, name: &str) -> Domain200ResponseDomain {
+    Domain200ResponseDomain {
         id: Uuid::from_u128(id),
         zone_name: name.to_string(),
         ..Default::default()

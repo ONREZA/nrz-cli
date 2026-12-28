@@ -128,3 +128,84 @@ async fn generated_user_operation_checks_the_response_contract() {
     assert!(user.username.is_none());
     server.abort();
 }
+
+#[test]
+fn approval_requires_the_complete_conflict_contract_even_through_context() {
+    use crate::errors::{approval_required, pending_approval};
+    use serde_json::json;
+
+    let id = uuid::Uuid::now_v7();
+    let digest = "ab12".repeat(16);
+    let response = json!({
+        "message": "internal message",
+        "code": "CONFLICT",
+        "details": {
+            "reason": "APPROVAL_REQUIRED",
+            "requestId": id,
+            "digest": digest,
+            "unrelated": "not for display"
+        }
+    });
+    let wrap = |status, body: &serde_json::Value| {
+        extract_api_error(status, &body.to_string(), None).context("running an operation")
+    };
+    let conflict = wrap(StatusCode::CONFLICT, &response);
+    assert_eq!(pending_approval(&conflict), Some((id, digest.as_str())));
+    let display = approval_required(&conflict).unwrap();
+    assert_eq!(display.code, "APPROVAL_REQUIRED");
+    assert_eq!(
+        display.details,
+        Some(json!({"requestId": id, "digest": digest}))
+    );
+    assert!(
+        display
+            .message
+            .contains(&format!("--access-request-id {id}"))
+    );
+    assert!(!display.message.contains("internal message"));
+
+    for (status, field, value) in [
+        (StatusCode::FORBIDDEN, "reason", json!("APPROVAL_REQUIRED")),
+        (
+            StatusCode::CONFLICT,
+            "reason",
+            json!("IDEMPOTENCY_CONFLICT"),
+        ),
+        (StatusCode::CONFLICT, "requestId", json!("invalid")),
+        (StatusCode::CONFLICT, "requestId", json!(null)),
+        (StatusCode::CONFLICT, "digest", json!("a".repeat(63))),
+        (StatusCode::CONFLICT, "digest", json!("f".repeat(65))),
+        (StatusCode::CONFLICT, "digest", json!("g".repeat(64))),
+        (StatusCode::CONFLICT, "digest", json!(null)),
+    ] {
+        let mut body = response.clone();
+        body["details"][field] = value;
+        let err = wrap(status, &body);
+        assert!(pending_approval(&err).is_none(), "{body}");
+        assert!(approval_required(&err).is_none(), "{body}");
+    }
+}
+
+#[test]
+fn creation_ids_preserve_request_time_and_separate_operation_purposes() {
+    let client = super::ApiClient::anonymous().unwrap();
+    let (_, seed) = client.creation_attempt(true).unwrap();
+    let operation = seed.id("create database");
+    let branch = seed.id("create branch");
+    assert_eq!(operation, seed.id("create database"));
+    assert_ne!(operation, branch);
+    assert_eq!(&operation.as_bytes()[..6], &branch.as_bytes()[..6]);
+    for id in [operation, branch] {
+        assert_eq!(id.as_bytes()[6] >> 4, 7);
+        assert_eq!(id.get_variant(), uuid::Variant::RFC4122);
+    }
+    let (_, other) = client.creation_attempt(true).unwrap();
+    assert_ne!(operation, other.id("create database"));
+    assert_eq!(
+        client
+            .creation_key(Some(operation), "create database")
+            .unwrap()
+            .1,
+        operation
+    );
+}

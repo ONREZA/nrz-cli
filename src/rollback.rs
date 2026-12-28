@@ -35,7 +35,7 @@ pub async fn run(
         args.list || args.release_id.is_some() || args.composition_id.is_some(),
         "select --release-id, --composition-id, or --list"
     );
-    let client = auth::connect_workspace(token, workspace, json).await?;
+    let client = auth::connect_workflow(token, workspace, json, output::Phase::Rollback).await?;
     let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
     let context = execution_context::resolve_for_service_mutation(
         &client,
@@ -50,28 +50,33 @@ pub async fn run(
     let environment_id = context.product_environment_id;
 
     if args.list {
-        let serving = client.environment_serving(&environment_id).await?;
+        let serving = client
+            .approved_step(async |api| api.environment_serving(&environment_id).await)
+            .await?;
         let page = client
-            .environment_releases_page(
-                &environment_id,
-                nrz_api::GetV1environmentsByIdReleasesRequestQuery {
-                    limit: Some("100".into()),
-                    before_created_at: args
-                        .before_created_at
-                        .as_deref()
-                        .map(str::parse)
-                        .transpose()
-                        .context("invalid release cursor timestamp")?,
-                    before_release_id: args.before_release_id,
-                    before_composition_created_at: args
-                        .before_composition_created_at
-                        .as_deref()
-                        .map(str::parse)
-                        .transpose()
-                        .context("invalid composition cursor timestamp")?,
-                    before_composition_id: args.before_composition_id,
-                },
-            )
+            .approved_step(async |api| {
+                api.environment_releases_page(
+                    &environment_id,
+                    nrz_api::GetV1environmentsByIdReleasesRequestQuery {
+                        limit: Some("100".into()),
+                        before_created_at: args
+                            .before_created_at
+                            .as_deref()
+                            .map(str::parse)
+                            .transpose()
+                            .context("invalid release cursor timestamp")?,
+                        before_release_id: args.before_release_id,
+                        before_composition_created_at: args
+                            .before_composition_created_at
+                            .as_deref()
+                            .map(str::parse)
+                            .transpose()
+                            .context("invalid composition cursor timestamp")?,
+                        before_composition_id: args.before_composition_id,
+                    },
+                )
+                .await
+            })
             .await?;
         if json {
             output::json_output(&serde_json::json!({
@@ -133,6 +138,16 @@ pub async fn run(
         return Ok(());
     }
 
+    if let Some(command) = client.approval_command() {
+        let project = project_id.parse::<uuid::Uuid>()?;
+        anyhow::ensure!(
+            command == format!("POST /v1/projects/{project}/execution-context/resolve")
+                || command == format!("GET /v1/environments/{environment_id}/serving")
+                || command
+                    == format!("POST /v1/environments/{environment_id}/actions/activate-release"),
+            "This approval cannot activate a release for this environment."
+        );
+    }
     let activation = activate_release(&client, &environment_id, &args).await?;
     let output_row = ActivationOutput {
         environment_id,
@@ -174,20 +189,27 @@ pub(crate) async fn activate_release(
     let expected_environment: uuid::Uuid =
         environment_id.parse().context("invalid environment ID")?;
     let requested_release: uuid::Uuid = release_id.parse().context("invalid release ID")?;
-    let serving = client.environment_serving(environment_id).await?;
+    let serving = client
+        .approved_step(async |api| api.environment_serving(environment_id).await)
+        .await?;
     ensure!(
         serving.environment_id == expected_environment,
         "serving response refers to another environment"
     );
-    let result = client
-        .activate_environment_release(
-            environment_id,
-            release_id,
-            target_kind,
-            serving.desired.generation,
-            uuid::Uuid::now_v7().to_string(),
-            args.finish_observation_early,
-        )
+    let command = format!("POST /v1/environments/{expected_environment}/actions/activate-release");
+    let (activation, key) = client.for_command(&command)?.creation_key(None, &command)?;
+    let result = activation
+        .approved_step(async |api| {
+            api.activate_environment_release(
+                environment_id,
+                release_id,
+                target_kind.clone(),
+                serving.desired.generation.clone(),
+                key.to_string(),
+                args.finish_observation_early,
+            )
+            .await
+        })
         .await
         .context("failed to request environment release activation")?;
     ensure!(

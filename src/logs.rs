@@ -11,14 +11,9 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
-    let (client, project_id) = crate::cli::remote::project_client(
-        token,
-        workspace,
-        args.project_id.as_deref(),
-        config,
-        json,
-    )
-    .await?;
+    let context = crate::auth::workspace::resolve_workspace_context(token, workspace)?;
+    let client = context.connect(json).await?;
+    let project_id = nrz::config::resolve_project_id(args.project_id.as_deref(), config)?;
 
     let query = nrz_api::GetV1projectsByIdRuntimeLogsRequestQuery {
         limit: Some(serde_json::json!(args.limit)),
@@ -31,7 +26,16 @@ pub async fn run(
         ..Default::default()
     };
     if args.follow {
-        return follow(&client, &project_id, query, args.limit as usize, json).await;
+        let polling = client.after_approval()?;
+        return follow(
+            &client,
+            &polling,
+            &project_id,
+            query,
+            args.limit as usize,
+            json,
+        )
+        .await;
     }
     let resp = client
         .runtime_logs(&project_id, query)
@@ -184,7 +188,8 @@ impl Follow {
 }
 
 async fn follow(
-    client: &crate::api::ApiClient,
+    first: &crate::api::ApiClient,
+    polling: &crate::api::ApiClient,
     id: &str,
     mut query: Query,
     limit: usize,
@@ -198,6 +203,13 @@ async fn follow(
     let shutdown = tokio::signal::ctrl_c();
     tokio::pin!(shutdown);
     loop {
+        // An approval is for the initial query only. A changed cursor or
+        // time range needs its own decision or an active timed window.
+        let client = if query.order.is_none() {
+            first
+        } else {
+            polling
+        };
         let fetched = tokio::select! {
             done=&mut shutdown => {done?;break;},
             response=async {

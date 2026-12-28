@@ -10,14 +10,15 @@ pub mod functions;
 )]
 pub mod generated;
 pub use generated::*;
+pub use oas3_gen_support::DiagnosticsError;
 
 /// Keep incompatible response values out of terminal errors, including token/env responses.
 /// Transport errors retain their original type so consumers can classify retries.
 pub fn response_error(error: anyhow::Error) -> anyhow::Error {
     if error.chain().any(|cause| {
         matches!(
-            cause.downcast_ref::<oas3_gen_support::DiagnosticsError>(),
-            Some(oas3_gen_support::DiagnosticsError::DeserializationError { .. })
+            cause.downcast_ref::<DiagnosticsError>(),
+            Some(DiagnosticsError::DeserializationError { .. })
         )
     }) {
         anyhow::anyhow!(

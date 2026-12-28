@@ -31,6 +31,23 @@ nrz env exec --environment <environment> --project-id <project_id> -- <command>
 ```
 
 ## Database
+
+Use `kaiki.sql.execute` for queries and schema introspection. Prefer a known
+database UUID with `--database` for a key without list permission. Pass the
+branch name with `--branch` or an exact provider ID with `--branch-id`.
+Treat `db connection` output as a secret. Never obtain a connection URI just
+to execute `db query`. The server returns at most 1,000 rows and 1 MiB.
+After an ambiguous network failure, verify the result before resubmitting SQL.
+
+Check `familyCredential` on a branch or binding target, or
+`mainBranchFamilyCredential` in database details. A shared primary password
+requires `kaiki.credentials.read` at database scope and approval for every
+affected branch before disclosure or a new service connection.
+Use `db connection --user-id <uuid>` with `kaiki.users.read` and
+`kaiki.users.reveal` for an additional role. In the database owner's project
+`db config --user-id <uuid>` selects this role for a service. Omit the
+role flag to keep an existing assignment or use `--primary-role` to reset it.
+
 ```bash
 nrz db info
 nrz db query "SELECT 1;" --project-id <project_id>

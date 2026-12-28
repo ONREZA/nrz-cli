@@ -171,3 +171,19 @@ fn runtime_source_bundle_with_checked_entrypoints(
     crate::test_support::assert_compute_layer_entrypoints(&logical);
     source
 }
+
+#[test]
+fn a_checkout_without_git_only_accepts_the_cli_synthetic_revision_format() {
+    let dir = tempdir().unwrap();
+    let id = uuid::Uuid::now_v7();
+    let validate = |sha: &str| super::require_local_revision(dir.path(), "local", sha);
+    validate(&id.simple().to_string()).unwrap();
+    for invalid in [
+        id.to_string(),
+        "a".repeat(32),
+        "b".repeat(40),
+        "c".repeat(64),
+    ] {
+        assert!(validate(&invalid).is_err());
+    }
+}

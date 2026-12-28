@@ -1291,7 +1291,17 @@ async fn real_mkdocs_static_builds_publish_without_process_runtime() {
     const CASE: &str = "ONREZA_MKDOCS_QUALIFICATION_MINOR";
     let Ok(selected) = std::env::var(CASE) else {
         for minor in nrz_source_bundle::PythonMinor::ALL {
-            let output = tokio::process::Command::new(std::env::current_exe().unwrap())
+            let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
+            if qualification_mode() == PythonInstallMode::ManagedLocal {
+                // Exercise each pinned local interpreter through the normal PATH lookup.
+                let uv = super::python_toolchain::resolve().await.unwrap();
+                let python = qualification_interpreter(&uv, minor);
+                let path = std::env::var_os("PATH").unwrap_or_default();
+                let paths = std::iter::once(python.parent().unwrap().to_path_buf())
+                    .chain(std::env::split_paths(&path));
+                child.env("PATH", std::env::join_paths(paths).unwrap());
+            }
+            let output = child
                 .args(["--exact", "deploy::python_toolchain_tests::real_mkdocs_static_builds_publish_without_process_runtime", "--ignored", "--nocapture"])
                 .env(CASE, minor.version())
                 .env("ONREZA_BUILD_RUNTIME_FAMILY", "python")

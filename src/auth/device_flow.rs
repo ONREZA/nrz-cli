@@ -10,10 +10,13 @@ use crate::api::{ApiClient, client::ensure_success};
 
 const AUTHORIZATION_EXPIRED: &str = "device authorization expired. If you have no workspace, create one or accept an invitation in the dashboard before running `nrz login` again.";
 
-pub async fn request_device_code(client: &ApiClient) -> anyhow::Result<Device200Response> {
+pub async fn request_device_code(
+    client: &ApiClient,
+    body: nrz_api::DeviceRequestBody,
+) -> anyhow::Result<Device200Response> {
     let response = client
         .platform()?
-        .post_v1device(PostV1deviceRequest {})
+        .post_v1device(PostV1deviceRequest { body })
         .await
         .context("failed to request device code")?;
     let device = match PostV1deviceRequest::parse_response(ensure_success(response).await?)
@@ -85,7 +88,9 @@ pub async fn poll_for_token(
                 if token.access_token.is_empty() || token.workspace_slug.is_empty() {
                     bail!("device authorization returned an incomplete token response");
                 }
-                positive_seconds(token.expires_in, "access token lifetime")?;
+                if let Some(seconds) = token.expires_in {
+                    positive_seconds(seconds, "access token lifetime")?;
+                }
                 return Ok(token);
             }
             PostV1deviceTokenResponse::BadRequest(error) => match error.error {

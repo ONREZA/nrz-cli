@@ -116,9 +116,10 @@ pub(super) async fn verify_deployment(
             false,
         )
     };
+    let preview_client = request.api_client.after_approval()?;
     let (response, access_secret_id, used_preview_bypass) =
         if needs_preview_bypass(&initial_response)
-            && super::access::read(request.api_client, &activation.id, base_url)
+            && super::access::read(&preview_client, &activation.id, base_url)
                 .await
                 .map_err(|error| {
                     preview_error(
@@ -128,7 +129,7 @@ pub(super) async fn verify_deployment(
                 })?
         {
             let access = crate::preview::create_preview_access(
-                request.api_client,
+                &preview_client,
                 request.project_id,
                 "nrz deploy --verify".to_string(),
                 Some(url.clone()),
@@ -151,12 +152,9 @@ pub(super) async fn verify_deployment(
         };
 
     let revoke_result = if let Some(secret_id) = access_secret_id.as_deref() {
-        let result = crate::preview::revoke_preview_access(
-            request.api_client,
-            request.project_id,
-            secret_id,
-        )
-        .await;
+        let result =
+            crate::preview::revoke_preview_access(&preview_client, request.project_id, secret_id)
+                .await;
         if let Err(error) = &result {
             output::warn(
                 request.json,

@@ -38,7 +38,7 @@ pub enum ServicesCommand {
     Update {
         service_id: uuid::Uuid,
         #[command(flatten)]
-        configuration: ServiceConfiguration,
+        configuration: ServicePatch,
     },
     /// Remove a Service while preserving Product databases and KV data
     Delete {
@@ -79,4 +79,19 @@ pub struct ServiceCreateConfiguration {
     pub framework: Option<String>,
     #[command(flatten)]
     pub build: super::projects::ProjectBuildOptions,
+}
+
+#[derive(Args)]
+#[command(group(clap::ArgGroup::new("fields").required(true).multiple(true).args(["name","source_id","source_ref","root_directory"])))]
+pub struct ServicePatch {
+    #[arg(long)]
+    pub project_id: uuid::Uuid,
+    #[arg(long)]
+    pub name: Option<String>,
+    #[arg(long)]
+    pub source_id: Option<uuid::Uuid>,
+    #[arg(long)]
+    pub source_ref: Option<String>,
+    #[arg(long)]
+    pub root_directory: Option<String>,
 }

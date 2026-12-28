@@ -94,7 +94,18 @@ fn rules_api_with_publish(
             }
         ));
     let app = if suffix == "functions/publish" {
-        app.route(&format!("/v1/projects/{PROJECT}/function-activations/environments/{ENVIRONMENT}/edge-rules"), get(
+        app.route("/v1/access/approvals/{id}", get(|axum::extract::Path(id):axum::extract::Path<String>| async move {
+            let path=format!("/v1/projects/{PROJECT}/function-activations/environments/{ENVIRONMENT}");
+            let command=match id.as_str(){
+                DEPLOYMENT=>format!("GET /v1/deployments/{DEPLOYMENT}/status"),
+                PROJECT=>format!("GET /v1/projects/{PROJECT}/services"),
+                ENVIRONMENT=>format!("POST /v1/projects/{PROJECT}/execution-context/resolve"),
+                SERVICE=>format!("GET {path}/edge-rules"),
+                _=>format!("POST {path}/functions/publish"),
+            };
+            Json(json!({"id":id,"command":command,"status":"approved"}))
+        }))
+        .route(&format!("/v1/projects/{PROJECT}/function-activations/environments/{ENVIRONMENT}/edge-rules"), get(
             |Query(query): Query<HashMap<String,String>>| async move {
                 assert_eq!(query.get("serviceId").map(String::as_str), Some(SERVICE));
                 Json(active_rules())
@@ -650,6 +661,79 @@ fn status_sends_valid_missing_and_invalid_local_rules_and_preserves_both_outputs
                 }
             }
         }
+    }
+}
+
+#[test]
+fn publication_resumes_the_original_step_but_never_republishes_to_observe_status() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join(FILE), RULES).unwrap();
+    for step in [DEPLOYMENT, PROJECT, ENVIRONMENT, SERVICE, USER] {
+        let response = json!({"projectId":PROJECT,"environmentId":ENVIRONMENT,
+            "deploymentId":DEPLOYMENT,"activationStatus":"QUEUED","functionCount":0,
+            "edgeRuleSetPublished":true,"warnings":[]});
+        let (api, requests) = rules_api("functions/publish", response);
+        let output = command_in_scope(
+            project.path(),
+            &api,
+            "--json",
+            "publish",
+            "preview",
+            (step != PROJECT).then_some(SERVICE),
+            &["--wait", "--access-request-id", step],
+        )
+        .output()
+        .unwrap();
+        if step == DEPLOYMENT {
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(
+                stdout_json(&output)["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("cannot publish Edge Rules")
+            );
+            assert!(requests.try_recv().is_err());
+        } else {
+            assert!(output.status.success(), "{step}: {output:?}");
+            assert_eq!(received(&requests, "POST")["edgeRules"], authoring());
+        }
+    }
+}
+
+#[test]
+fn an_explicit_or_saved_service_cannot_consume_a_selection_approval() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join(FILE), RULES).unwrap();
+    for explicit in [true, false] {
+        if !explicit {
+            std::fs::create_dir_all(root.path().join(".onreza")).unwrap();
+            std::fs::write(
+                root.path().join(".onreza/environment.json"),
+                json!({"version":1,"environmentId":ENVIRONMENT,"serviceId":SERVICE}).to_string(),
+            )
+            .unwrap();
+        }
+        let (api, calls) = rules_api("functions/publish", json!({}));
+        let result = command_in_scope(
+            root.path(),
+            &api,
+            "--json",
+            "publish",
+            "preview",
+            explicit.then_some(SERVICE),
+            &["--access-request-id", PROJECT],
+        )
+        .output()
+        .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(
+            stdout_json(&result)["error"]
+                .as_str()
+                .unwrap()
+                .contains("skips the approved"),
+            "{result:?}"
+        );
+        assert!(calls.try_recv().is_err());
     }
 }
 

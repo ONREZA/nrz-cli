@@ -25,9 +25,12 @@ pub(super) async fn cmd_list(
     client: &ApiClient,
     project_id: Option<&str>,
     json: bool,
+    cursor: Option<String>,
+    search: Option<String>,
+    limit: u16,
 ) -> anyhow::Result<()> {
     let mut list: ListResponse = client
-        .databases()
+        .databases(project_id, cursor, search, limit)
         .await
         .context("failed to list databases")?
         .into();
@@ -40,6 +43,9 @@ pub(super) async fn cmd_list(
         return Ok(());
     }
 
+    if let Some(cursor) = &list.next {
+        eprintln!("Next page: --cursor {}", output::terminal_line(cursor));
+    }
     print_capabilities(&list.capabilities);
     if list.data.is_empty() {
         eprintln!("  No databases found. Create one with: nrz db create");
@@ -52,7 +58,7 @@ pub(super) async fn cmd_list(
         let id = output::terminal_line(&db.id);
         let name = output::terminal_line(db.db_name.as_deref().unwrap_or("(unnamed)"));
         let status = output::terminal_line(db.status.as_deref().unwrap_or("unknown"));
-        let cu = db.cu_size.map(|v| format!("{v}")).unwrap_or_default();
+        let cu = db.cu_size.map(|v| format!("{v}CU, ")).unwrap_or_default();
         let inject =
             if project_id.and_then(|id| db.auto_inject_db_url_for_project(id)) == Some(true) {
                 " [auto-inject]"
@@ -60,7 +66,7 @@ pub(super) async fn cmd_list(
                 ""
             };
         eprintln!(
-            "  {} {} ({}CU, {}){inject}",
+            "  {} {} ({}{}){inject}",
             console::style(id).dim(),
             console::style(name).bold(),
             cu,
@@ -82,18 +88,25 @@ pub(super) async fn cmd_create(
     output::status(json, "~", "Creating database...", output::Phase::Db);
 
     let body = wire::create_body(name, cu_size, pg_version)?;
-    let key = idempotency_key.unwrap_or_else(uuid::Uuid::now_v7);
+    const CREATE: &str = "POST /v1/kaiki/databases/";
+    anyhow::ensure!(
+        client
+            .approval_command()
+            .is_none_or(|command| command == CREATE),
+        "This approval cannot create a database. To follow an accepted creation, use nrz db operation with the operation ID."
+    );
+    let (creation, key) = client.creation_key(idempotency_key, CREATE)?;
     output::status(
         json,
         "~",
         format!("Creation attempt: --idempotency-key {key}"),
         output::Phase::Db,
     );
-    let response = client
-        .create_database(body, key)
+    let response = creation
+        .approved_step(async |api| api.create_database(body.clone(), key).await)
         .await
         .context("failed to create database")?;
-    let mut operation = DatabaseOperation::created(response, key);
+    let mut operation = DatabaseOperation::from(response).with_key(key);
     operation.verify_type(OperationType::DatabaseCreate)?;
     operation.check_outcome()?;
     if wait {
@@ -129,6 +142,10 @@ pub(super) async fn cmd_info(
         format_status(&status),
     );
     eprintln!("  ID:         {}", output::terminal_line(&db.id));
+    if let Some(available) = db.operations_available {
+        let status = if available { "available" } else { "restricted" };
+        eprintln!("  Operation status: {status}");
+    }
     if let Some(cu) = db.cu_size {
         eprintln!("  CU size:    {cu}");
     }
@@ -140,6 +157,17 @@ pub(super) async fn cmd_info(
             .and_then(|id| db.env_var_name_for_project(id))
             .unwrap_or("DATABASE_URL");
         eprintln!("  Auto-inject: {}", output::terminal_line(var));
+    }
+    eprintln!(
+        "  Database permissions: {}",
+        output::terminal_line(&info.permissions.join(", "))
+    );
+    eprintln!(
+        "  Main branch permissions: {}",
+        output::terminal_line(&info.main_branch_permissions.join(", "))
+    );
+    if info.main_branch_family_credential == Some(true) {
+        eprintln!("  {FAMILY_CREDENTIAL_NOTICE}");
     }
     print_capabilities(&info.capabilities);
     Ok(())
@@ -170,7 +198,7 @@ pub(super) async fn cmd_delete(
     }
 
     let response = client
-        .delete_database(db_id)
+        .approved_step(async |api| api.delete_database(db_id).await)
         .await
         .context("failed to delete database")?;
     let operation =
@@ -187,11 +215,15 @@ pub(super) async fn cmd_start_stop(
 ) -> anyhow::Result<()> {
     let (response, kind) = match action {
         "start" => (
-            client.start_database(db_id).await,
+            client
+                .approved_step(async |api| api.start_database(db_id).await)
+                .await,
             OperationType::EndpointStart,
         ),
         "stop" => (
-            client.stop_database(db_id).await,
+            client
+                .approved_step(async |api| api.stop_database(db_id).await)
+                .await,
             OperationType::EndpointStop,
         ),
         _ => bail!("unsupported database action"),

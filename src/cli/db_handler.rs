@@ -4,7 +4,10 @@ use std::io::{IsTerminal, Write};
 
 use anyhow::{Context, bail};
 
-use super::db::{BranchesCommand, ConfigArgs, ConnectionMode, DbArgs, DbCommand};
+use super::db::{
+    BranchArg, BranchesCommand, ConfigArgs, ConnectionMode, DbArgs, DbCommand,
+    FAMILY_CREDENTIAL_NOTICE,
+};
 use crate::api::ApiClient;
 use crate::auth;
 use crate::output;
@@ -26,7 +29,6 @@ use databases::*;
 use models::*;
 use operations::*;
 use query::*;
-use sql::execute_sql_locally;
 
 // ── Main entry point ────────────────────────────────────────
 
@@ -38,7 +40,11 @@ pub async fn run(
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
     let context = auth::workspace::resolve_workspace_context(token, workspace)?;
-    let client = context.connect(json).await?;
+    let client =
+        context
+            .connect(json)
+            .await?
+            .wait_for_approvals(&context.token, json, output::Phase::Db);
     execute(args, json, &client, config, &context.workspace_slug).await
 }
 
@@ -54,10 +60,17 @@ async fn execute(
         .as_deref()
         .or(config.project.id.as_deref())
         .map(|id| nrz::config::resolve_project_id(Some(id), config))
-        .transpose()?;
+        .transpose()?
+        .map(|id| id.parse::<uuid::Uuid>().map(|id| id.to_string()))
+        .transpose()
+        .context("invalid project ID")?;
 
     match args.command {
-        DbCommand::List => cmd_list(client, project_id.as_deref(), json).await,
+        DbCommand::List {
+            cursor,
+            search,
+            limit,
+        } => cmd_list(client, project_id.as_deref(), json, cursor, search, limit).await,
         DbCommand::Create {
             name,
             cu_size,
@@ -105,13 +118,19 @@ async fn execute(
             cmd_start_stop(client, &db_id, json, "stop").await
         }
         DbCommand::Connection {
+            user_id,
             database,
             branch,
+            branch_id,
             mode,
         } => {
             let db_id =
                 resolve_db(client, project_id.as_deref(), database.as_deref(), config).await?;
-            cmd_connection(client, &db_id, json, branch.as_deref(), mode).await
+            let branch = match branch {
+                Some(name) => Some(resolve_branch(client, &db_id, &name).await?),
+                None => branch_id,
+            };
+            cmd_connection(client, &db_id, json, branch.as_deref(), mode, user_id).await
         }
         DbCommand::Query {
             database,
@@ -122,7 +141,7 @@ async fn execute(
             let db_id =
                 resolve_db(client, project_id.as_deref(), database.as_deref(), config).await?;
             let sql = resolve_sql(sql.as_deref(), file.as_deref())?;
-            cmd_query(client, &db_id, json, &sql, branch.as_deref()).await
+            cmd_query(client, &db_id, json, sql, branch).await
         }
         DbCommand::Branches(bargs) => {
             let db_id = resolve_db(
@@ -138,13 +157,26 @@ async fn execute(
                     name,
                     idempotency_key,
                 }) => cmd_branches_create(client, &db_id, json, &name, idempotency_key).await,
-                Some(BranchesCommand::Delete { branch }) => {
-                    cmd_branches_delete(client, &db_id, json, &branch).await
+                Some(BranchesCommand::Delete(branch)) => {
+                    let id = branch.resolve(client, &db_id).await?;
+                    cmd_branches_delete(client, &db_id, json, &id).await
                 }
-                Some(BranchesCommand::Connection { branch, mode }) => {
-                    cmd_connection(client, &db_id, json, Some(&branch), mode).await
+                Some(BranchesCommand::Connection {
+                    branch,
+                    mode,
+                    user_id,
+                }) => {
+                    let id = branch.resolve(client, &db_id).await?;
+                    cmd_connection(client, &db_id, json, Some(&id), mode, user_id).await
                 }
             }
+        }
+        DbCommand::Users {
+            database,
+            branch_id,
+        } => {
+            let db_id = resolve_db_by_id_or_name(client, None, &database).await?;
+            cmd_users(client, db_id.parse()?, &branch_id, json).await
         }
         DbCommand::Targets { database } => {
             let project_id = nrz::config::resolve_project_id(project_id.as_deref(), config)?
@@ -163,7 +195,7 @@ async fn execute(
         DbCommand::Schema { database, branch } => {
             let db_id =
                 resolve_db(client, project_id.as_deref(), database.as_deref(), config).await?;
-            cmd_schema(client, &db_id, json, branch.as_deref()).await
+            cmd_schema(client, &db_id, json, branch).await
         }
     }
 }
@@ -196,13 +228,7 @@ async fn resolve_db(
     }
 
     // Resolve only an unambiguous resource in the selected scope.
-    let list: ListResponse = client
-        .databases()
-        .await
-        .context("failed to list databases")?
-        .into();
-
-    Ok(select_database(&list.data, project_id, None)?.id.clone())
+    lookup_database(client, project_id, None).await
 }
 
 async fn resolve_db_by_id_or_name(
@@ -215,15 +241,56 @@ async fn resolve_db_by_id_or_name(
     if let Ok(id) = val.parse::<uuid::Uuid>() {
         return Ok(id.to_string());
     }
-    let list: ListResponse = client
-        .databases()
-        .await
-        .context("failed to list databases")?
-        .into();
+    lookup_database(client, project_id, Some(val)).await
+}
 
-    Ok(select_database(&list.data, project_id, Some(val))?
-        .id
-        .clone())
+// A later page may contain a second name match or a preferred injected
+// binding. Two of each suffice to preserve the ambiguity check.
+async fn lookup_database(
+    client: &ApiClient,
+    project_id: Option<&str>,
+    name: Option<&str>,
+) -> anyhow::Result<String> {
+    let mut regular = Vec::new();
+    let mut injected = Vec::new();
+    let mut cursor = None;
+    let mut poll = client.polling()?;
+    loop {
+        let page: ListResponse = poll()
+            .approved_step(async |api| {
+                api.databases(project_id, cursor.clone(), name.map(str::to_owned), 200)
+                    .await
+            })
+            .await
+            .context("failed to list databases")?
+            .into();
+        for db in page.data {
+            if name.is_some_and(|expected| db.db_name.as_deref() != Some(expected))
+                || project_id.is_some_and(|id| !db.belongs_to_project(id))
+            {
+                continue;
+            }
+            let bucket =
+                if name.is_none() && project_id.is_some_and(|id| db.is_injected_for_project(id)) {
+                    &mut injected
+                } else {
+                    &mut regular
+                };
+            if bucket.len() < 2 {
+                bucket.push(db);
+            }
+        }
+        let Some(next) = page.next else { break };
+        if injected.len() == 2 || (regular.len() == 2 && (project_id.is_none() || name.is_some())) {
+            break;
+        }
+        if cursor.as_ref() == Some(&next) {
+            bail!("database cursor did not advance");
+        }
+        cursor = Some(next);
+    }
+    regular.extend(injected);
+    Ok(select_database(&regular, project_id, name)?.id.clone())
 }
 
 fn select_database<'a>(
@@ -285,36 +352,50 @@ fn resolve_sql(sql: Option<&str>, file: Option<&str>) -> anyhow::Result<String> 
 
 // ── Helpers ─────────────────────────────────────────────────
 
-async fn fetch_connection_uri(
-    client: &ApiClient,
-    db_id: &str,
-    json: bool,
-    branch: Option<&str>,
-) -> anyhow::Result<String> {
-    fetch_selected_uri(client, db_id, json, branch, Some(ConnectionMode::Direct)).await
-}
-
 async fn fetch_selected_uri(
     client: &ApiClient,
     db_id: &str,
     json: bool,
-    branch: Option<&str>,
+    branch_id: Option<&str>,
     mode: Option<ConnectionMode>,
-) -> anyhow::Result<String> {
+    user_id: Option<uuid::Uuid>,
+) -> anyhow::Result<ConnectionUri> {
     let direct = mode == Some(ConnectionMode::Direct);
-    let branch_id = match branch {
-        Some(name) => Some(resolve_branch(client, db_id, name).await?),
-        None => None,
-    };
-    // Only the credential GET may be repeated. Keep branch and mode fixed.
+    // Only the credential GET may be repeated. Keep branch, role and mode fixed.
     let mut waiting = false;
+    let mut poll = client.polling()?;
     loop {
-        let result = match &branch_id {
-            Some(id) => client.database_branch_connection(db_id, id, direct).await,
-            None => client.database_connection(db_id, direct).await,
+        // A pending route can be reported after the read was authorized.
+        let client = poll();
+        let result = match branch_id {
+            Some(id) => {
+                client
+                    .approved_step(async |api| {
+                        api.database_branch_connection(db_id, id, direct, user_id)
+                            .await
+                    })
+                    .await
+            }
+            None => {
+                client
+                    .approved_step(async |api| {
+                        api.database_connection(db_id, direct, user_id).await
+                    })
+                    .await
+            }
         };
         let error = match result {
-            Ok(response) => return selected_uri(response, mode),
+            Ok(response) => {
+                let family_credential = response.family_credential;
+                anyhow::ensure!(
+                    user_id.is_none() || family_credential != Some(true),
+                    "received a shared primary password for an additional role"
+                );
+                return Ok(ConnectionUri {
+                    family_credential,
+                    connection_uri: selected_uri(response, mode)?,
+                });
+            }
             Err(error) => error,
         };
         let Some(api) = error
@@ -365,12 +446,26 @@ fn selected_uri(
     Ok(target.connection_uri)
 }
 
+impl BranchArg {
+    async fn resolve(self, client: &ApiClient, db_id: &str) -> anyhow::Result<String> {
+        if let Some(id) = self.branch_id {
+            return Ok(id);
+        }
+        resolve_branch(
+            client,
+            db_id,
+            self.branch.as_deref().context("select a branch")?,
+        )
+        .await
+    }
+}
+
 async fn resolve_branch(client: &ApiClient, db_id: &str, branch: &str) -> anyhow::Result<String> {
     if let Ok(id) = branch.parse::<uuid::Uuid>() {
         return Ok(id.to_string());
     }
     let list = client
-        .database_branches(db_id)
+        .approved_step(async |api| api.database_branches(db_id).await)
         .await
         .context("failed to list branches")?;
 
@@ -383,7 +478,7 @@ async fn resolve_branch(client: &ApiClient, db_id: &str, branch: &str) -> anyhow
         .ok_or_else(|| anyhow::anyhow!("branch \"{branch}\" not found"))?;
     anyhow::ensure!(
         matching.next().is_none(),
-        "multiple branches have this name; specify an exact branch ID"
+        "multiple branches have this name; specify --branch-id"
     );
     Ok(found.id.clone())
 }
@@ -406,10 +501,6 @@ fn format_cell(v: &serde_json::Value) -> String {
         serde_json::Value::Bool(b) => b.to_string(),
         other => other.to_string(),
     }
-}
-
-fn value_as_str(row: &[serde_json::Value], idx: usize) -> Option<&str> {
-    row.get(idx).and_then(|v| v.as_str())
 }
 
 #[cfg(test)]

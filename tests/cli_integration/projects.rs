@@ -630,7 +630,7 @@ fn endpoints_keep_machine_stdout_separate_from_human_output() {
     let response = json!({
         "context": {"productId": PROJECT, "serviceId": service, "environmentId": environment,
             "workspaceEnvironmentId": "00000000-0000-0000-0000-000000000006"},
-        "canManage": false, "endpoints": [], "available": []
+        "permissions": ["projects.network.read","projects.network.revoke_import"], "endpoints": [], "available": []
     });
     for mode in ["--json", "--human"] {
         let (api_url, requests) = project_api(response.clone());
@@ -688,7 +688,7 @@ fn services_discover_sources_and_configure_an_explicit_neighbor_service() {
         json!({"sourceId":source,"sourceType":"CLI","gitUrl":null,"sourceUrl":null});
     let git_source_response =
         json!({"sourceId":source,"sourceType":"GIT","gitUrl":git_url,"sourceUrl":git_url});
-    let listed = json!({"canManage":true,"sources":[source_response.clone()],"services":[{
+    let listed = json!({"permissions":[],"sources":[source_response.clone()],"services":[{
         "serviceId":service,"sourceId":source,"name":"private-api","sourceRef":"release","rootDirectory":"services/api",
         "sourceType":"CLI","gitUrl":null,"sourceUrl":null,"deletionRequestedAt":null,"isDefault":false
     }]});

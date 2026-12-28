@@ -75,7 +75,7 @@ impl ApiClient {
         project_id: uuid::Uuid,
         environment_id: uuid::Uuid,
         service_id: uuid::Uuid,
-        body: ExplainRequestBody,
+        body: ExplainRequestBody2,
     ) -> anyhow::Result<EdgeRulesExplainResponse> {
         let response = self.platform()?.post_v1projects_by_id_function_activations_environments_by_environment_id_edge_rules_explain(PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequest {
             path: PostV1projectsByIdFunctionActivationsEnvironmentsByEnvironmentIdEdgeRulesExplainRequestPath { id: project_id, environment_id },

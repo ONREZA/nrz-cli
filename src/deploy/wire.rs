@@ -6,6 +6,9 @@ impl TryFrom<nrz_api::RunnerContext200Response> for RunnerContextResponse {
         Ok(Self {
             context: value.context.into(),
             deployment: RunnerDeploymentContext {
+                branch: value.deployment.branch,
+                commit_sha: value.deployment.commit_sha,
+                build_deadline: value.deployment.build_deadline,
                 id: value.deployment.id.to_string(),
                 attempt: value
                     .deployment
@@ -25,6 +28,7 @@ impl TryFrom<nrz_api::Admit200Response2> for AdmissionResponse {
         Ok(Self {
             context: value.context.into(),
             deployment: AdmissionDeployment {
+                build_deadline: Some(value.deployment.build_deadline),
                 id: value.deployment.id.to_string(),
                 attempt: value
                     .deployment

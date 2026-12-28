@@ -94,7 +94,7 @@ use scan::*;
 use std::collections::{HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use indicatif::{ProgressBar, ProgressStyle};
@@ -146,6 +146,7 @@ type ProjectInfo = nrz::config::ProjectBuildSettings;
 
 #[derive(Debug)]
 struct AdmissionDeployment {
+    build_deadline: Option<chrono::DateTime<chrono::Utc>>,
     id: String,
     attempt: u32,
     status: String,
@@ -176,6 +177,9 @@ struct SkippedDeployOutput<'a> {
 
 #[derive(Debug)]
 struct RunnerDeploymentContext {
+    branch: String,
+    commit_sha: String,
+    build_deadline: Option<chrono::DateTime<chrono::Utc>>,
     id: String,
     attempt: u32,
     status: String,
@@ -695,15 +699,35 @@ pub(crate) fn parse_compute_type(s: &str) -> anyhow::Result<ComputeType> {
     }
 }
 
-fn git_cmd(args: &[&str]) -> Option<String> {
-    std::process::Command::new("git")
-        .args(args)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+fn git_revision(root: &Path, arguments: &[&str]) -> Option<String> {
+    let mut command = std::process::Command::new("git");
+    remove_git_repository_environment(&mut command);
+    let result = command.args(arguments).current_dir(root).output().ok()?;
+    result
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&result.stdout).trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+// Admission covers the Git identity. Publication checks its own manifest.
+fn require_local_revision(root: &Path, branch: &str, commit_sha: &str) -> anyhow::Result<()> {
+    let matches = match git_revision(root, &["rev-parse", "HEAD"]) {
+        Some(head) => {
+            head == commit_sha
+                && git_revision(root, &["rev-parse", "--abbrev-ref", "HEAD"]).as_deref()
+                    == Some(branch)
+        }
+        None => {
+            commit_sha.len() == 32
+                && Uuid::parse_str(commit_sha).is_ok_and(|id| id.get_version_num() == 7)
+        }
+    };
+    anyhow::ensure!(
+        matches,
+        "The local Git revision or branch changed. Review the current checkout and start a new deployment."
+    );
+    Ok(())
 }
 
 fn make_spinner(json: bool, msg: &str) -> Option<ProgressBar> {

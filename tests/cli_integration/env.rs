@@ -290,19 +290,32 @@ fn env_scope_change_respects_terminal_confirmation() {
 }
 
 fn selected_environment_api(variables: Value) -> Router {
+    selected_environment(variables, "Production", None)
+}
+
+fn selected_environment(
+    variables: Value,
+    name: &'static str,
+    branch: Option<&'static str>,
+) -> Router {
+    let kind = if branch.is_some() {
+        "PREVIEW"
+    } else {
+        "PRODUCTION"
+    };
     let context = json!({"workspaceId":"00000000-0000-0000-0000-000000000004", "workspaceSlug":"workspace",
         "productId":PROJECT_ID, "productEnvironmentId":ENVIRONMENT_ID,
         "workspaceEnvironmentId":"00000000-0000-0000-0000-000000000005", "workspaceBindingGeneration":"1",
         "serviceId":"00000000-0000-0000-0000-000000000006", "sourceId":"00000000-0000-0000-0000-000000000007",
         "projectId":PROJECT_ID, "projectName":"project", "environmentId":ENVIRONMENT_ID,
-        "environmentName":"Production", "environmentType":"PRODUCTION", "sourceRef":null, "selectionSource":"EXPLICIT"});
+        "environmentName":name, "environmentType":kind, "sourceRef":branch, "selectionSource":"EXPLICIT"});
     let resolved = context.clone();
     Router::new()
         .route("/v1/projects/{id}/execution-context/resolve", post(move |Path(id):Path<String>,Json(body):Json<Value>| {
             let context = resolved.clone();
             async move {
                 assert_eq!(id,PROJECT_ID);
-                assert_eq!(body,json!({"environment":"Production", "serviceId":SERVICE_ID, "sourceRef":null, "selectionSource":"EXPLICIT"}));
+                assert_eq!(body,json!({"environment":name, "serviceId":SERVICE_ID, "sourceRef":null, "selectionSource":"EXPLICIT"}));
                 Json(json!({"protocolVersion":"execution-context-v3", "context":context}))
             }
         }))
@@ -428,6 +441,73 @@ fn env_validation_reports_required_and_optional_declarations_separately() {
                     assert!(!text.contains("OPTIONAL"), "{text}");
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn env_mutations_wait_for_the_exact_reviewed_body() {
+    use axum::http::{HeaderMap, StatusCode};
+    use std::sync::{Arc, Mutex};
+
+    let root = tempfile::tempdir().unwrap();
+    for (name, branch) in [("Production", None), ("Review", Some("feature/import"))] {
+        let digest = "7".repeat(64);
+        let submitted = Arc::new(Mutex::new(Vec::new()));
+        let writes = submitted.clone();
+        let review = digest.clone();
+        let handle = move |headers: HeaderMap, Json(body): Json<Value>| {
+            let writes = writes.clone();
+            let review = review.clone();
+            async move {
+                writes.lock().unwrap().push(body);
+                if let Some(id) = headers.get("x-access-request-id") {
+                    assert_eq!(id, SERVICE_ID);
+                    return (
+                        StatusCode::OK,
+                        Json(
+                            json!({"context":config_context(Some(ENVIRONMENT_ID)),"message":"Saved"}),
+                        ),
+                    );
+                }
+                (
+                    StatusCode::CONFLICT,
+                    Json(
+                        json!({"code":"CONFLICT","message":"Approval required","details":{"reason":"APPROVAL_REQUIRED","requestId":SERVICE_ID,"digest":review}}),
+                    ),
+                )
+            }
+        };
+        let api=support::api_mock::spawn(selected_environment(json!({}), name, branch)
+        .route(CONFIG_PATH,put(handle.clone()))
+        .route("/v1/projects/{id}/services/{service}/config/{key}",delete(handle))
+        .route("/v1/access/approvals/{id}",get(move ||async move{
+            Json(json!({"id":SERVICE_ID,"digest":digest,"status":"approved","expiresAt":"2099-01-01T00:00:00Z"}))
+        })));
+        for args in [
+            &[
+                "set",
+                "SECRET",
+                "--environment",
+                name,
+                "--secret",
+                "--stdin",
+            ][..],
+            &["delete", "SECRET", "--environment", name, "--yes"][..],
+        ] {
+            let output = env_command(&api, root.path(), "--json", args)
+                .write_stdin("sensitive-example")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let mut writes = submitted.lock().unwrap();
+            assert_eq!(writes.len(), 2);
+            assert_eq!(writes[0], writes[1]);
+            assert_eq!(writes[0]["environmentId"], ENVIRONMENT_ID);
+            assert_eq!(writes[0]["branch"].as_str(), branch);
+            assert_eq!(writes[0]["confirmed"], args[0] == "delete");
+            assert!(!String::from_utf8_lossy(&output.stderr).contains("sensitive-example"));
+            writes.clear();
         }
     }
 }

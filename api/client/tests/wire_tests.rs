@@ -1,4 +1,4 @@
-use nrz_api::{ProjectRequestBody2, Token200Response, User200Response};
+use nrz_api::{ProjectRequestBody2, Token200Response, User200Response2};
 use serde_json::json;
 
 #[test]
@@ -240,11 +240,32 @@ fn user_response_nullability_matches_the_server_schema() {
         "id": "00000000-0000-0000-0000-000000000001", "email": "test@example.com",
         "name": "Test", "username": null
     });
-    let user: User200Response = serde_json::from_value(valid.clone()).unwrap();
+    let user: User200Response2 = serde_json::from_value(valid.clone()).unwrap();
+    let _: nrz_api::GetV1userResponse = nrz_api::GetV1userResponse::Ok(user.clone());
     assert_eq!(serde_json::to_value(user).unwrap(), valid);
+    assert!(serde_json::from_value::<nrz_api::User200Response>(valid.clone()).is_err());
     let mut missing = valid;
     missing.as_object_mut().unwrap().remove("username");
-    assert!(serde_json::from_value::<User200Response>(missing).is_err());
+    assert!(serde_json::from_value::<User200Response2>(missing).is_err());
+}
+
+#[test]
+fn database_user_list_preserves_nullable_limits_and_availability() {
+    let list = json!({"pending":true, "users":[{
+        "id":"00000000-0000-0000-0000-000000000001","login":"reader","profile":"READ_ONLY",
+        "connection_limit":null,"settings":{},"generation":"1","disabled":false,
+        "can_rotate":false,"password_available":false
+    }]});
+    let roles: nrz_api::User200Response = serde_json::from_value(list.clone()).unwrap();
+    let _ = nrz_api::GetV1kaikiDatabasesByIdBranchesByBranchIdUsersResponse::Ok(roles.clone());
+    assert_eq!(serde_json::to_value(roles).unwrap(), list);
+    assert!(serde_json::from_value::<User200Response2>(list.clone()).is_err());
+    let mut missing = list;
+    missing["users"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("connection_limit");
+    assert!(serde_json::from_value::<nrz_api::User200Response>(missing).is_err());
 }
 
 #[test]
@@ -303,4 +324,72 @@ fn invocation_headers_are_fixed_pairs_of_strings() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn access_changes_accept_deployment_wildcards_but_access_probes_require_uuids() {
+    const ID: &str = "01947940-392d-7f6a-9c70-8b5fc2a1c24c";
+    for deployment_id in ["*", ID] {
+        let row = json!({
+            "actorId":"anna","actorSet":0,"kind":"project","targetId":"site","targetSet":1,
+            "deploymentId":deployment_id,"sourceIds":[0],"conditionIds":[],
+            "canDelegate":false,"canRemoveApproval":false,
+            "added":["deployments.read"],"removed":[],"effective":["deployments.read"]
+        });
+        let result: nrz_api::Validate200ResponseChange =
+            serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(serde_json::to_value(result).unwrap(), row);
+        let probe = json!({
+            "actorId":"anna","kind":"project","targetId":"site",
+            "deploymentId":deployment_id,"action":"deployments.read"
+        });
+        let request = serde_json::from_value::<nrz_api::ExplainRequestBody>(probe.clone());
+        if deployment_id == "*" {
+            assert!(request.is_err());
+        } else {
+            assert_eq!(serde_json::to_value(request.unwrap()).unwrap(), probe);
+        }
+    }
+}
+
+#[test]
+fn attachment_catalog_preserves_project_filters_and_omits_owner_when_empty() {
+    let db = "00000000-0000-4000-8000-000000000001";
+    let project = "00000000-0000-4000-8000-000000000002";
+    let mut query = nrz_api::GetV1kaikiDatabasesByIdAttachmentTargetsRequestQuery {
+        project_ids: Some(project.to_owned()),
+        search: None,
+        after: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&query).unwrap(),
+        json!({"projectIds": project})
+    );
+    let mut page = json!({
+        "database": {"id": db},
+        "services": [], "consumerEnvironments": [], "ownerEnvironments": [],
+        "nativeBranchChoices": []
+    });
+    let parsed: nrz_api::AttachmentTarget200Response =
+        serde_json::from_value(page.clone()).unwrap();
+    assert!(parsed.database.owner_product_id.is_none());
+    assert!(parsed.next_project_id.is_none());
+    assert_eq!(serde_json::to_value(parsed).unwrap(), page);
+    page["database"]["ownerProductId"] = json!(project);
+    page["nextProjectId"] = json!(project);
+    page["services"] = json!([{
+        "productId": project, "productName": "app",
+        "serviceId": "00000000-0000-4000-8000-000000000003", "serviceName":"api"
+    }]);
+    let parsed: nrz_api::AttachmentTarget200Response =
+        serde_json::from_value(page.clone()).unwrap();
+    assert_eq!(parsed.database.owner_product_id, parsed.next_project_id);
+    query.project_ids = None;
+    query.search = Some("api".to_owned());
+    query.after = parsed.next_project_id;
+    assert_eq!(
+        serde_json::to_value(query).unwrap(),
+        json!({"after": project, "search": "api"})
+    );
+    assert_eq!(serde_json::to_value(parsed).unwrap(), page);
 }

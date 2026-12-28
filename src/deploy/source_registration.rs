@@ -1,5 +1,6 @@
 use super::*;
 use anyhow::ensure;
+use tokio::time::Instant;
 
 pub(super) async fn register_deployment_source_v2_metadata(
     client: &ApiClient,
@@ -15,7 +16,9 @@ pub(super) async fn register_deployment_source_v2_metadata(
         format!("onreza:deployment-source:{attempt}").as_bytes(),
     );
     let body = source_request_body(attempt, operation_id, manifest, functions)?;
-    let started = Instant::now();
+    let mut started = Instant::now();
+    let mut attempts = client.polling()?;
+    let mut client = attempts();
     let mut delay = SOURCE_REGISTRATION_INITIAL_RETRY_DELAY;
 
     loop {
@@ -43,6 +46,12 @@ pub(super) async fn register_deployment_source_v2_metadata(
         match response {
             Ok(Ok(())) => return Ok(()),
             Ok(Err(error)) => {
+                let waiting = Instant::now();
+                if let Some(approved) = client.approved_retry(&error).await? {
+                    client = approved;
+                    started += waiting.elapsed();
+                    continue;
+                }
                 let Some(retry) = classify_api_retry(&error) else {
                     return Err(map_source_registration_error(
                         error,
@@ -75,6 +84,7 @@ pub(super) async fn register_deployment_source_v2_metadata(
             }
         }
         delay = (delay * 2).min(SOURCE_REGISTRATION_MAX_RETRY_DELAY);
+        client = attempts();
     }
 }
 

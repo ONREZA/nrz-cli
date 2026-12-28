@@ -206,7 +206,12 @@ async fn invoke(
     let project_dir = Path::new(&args.dir)
         .canonicalize()
         .with_context(|| format!("project directory not found: {}", args.dir))?;
-    let client = auth::connect_workspace(token, workspace, json).await?;
+    let identity = auth::workspace::resolve_workspace_context(token, workspace)?;
+    let client =
+        identity
+            .connect(json)
+            .await?
+            .wait_for_approvals(&identity.token, json, Phase::Functions);
     let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
     let context = execution_context::resolve_for_service_mutation(
         &client,
@@ -224,13 +229,16 @@ async fn invoke(
     let revision_id = function.activation.active_revision_id.to_string();
     let request = build_test_invoke_request(&args)?;
     let result = client
-        .test_invoke_function(
-            &project_id,
-            &environment_id,
-            &function.id.to_string(),
-            &revision_id,
-            request,
-        )
+        .approved_step(async |api| {
+            api.test_invoke_function(
+                &project_id,
+                &environment_id,
+                &function.id.to_string(),
+                &revision_id,
+                request.clone(),
+            )
+            .await
+        })
         .await
         .map_err(invocation_error)?;
     anyhow::ensure!(
@@ -261,7 +269,10 @@ async fn list_remote_functions(
     service_id: &str,
 ) -> anyhow::Result<nrz_api::FunctionListResponse> {
     client
-        .functions(project_id, environment_id, Some(service_id))
+        .approved_step(async |api| {
+            api.functions(project_id, environment_id, Some(service_id))
+                .await
+        })
         .await
         .context("failed to list ONREZA Functions")
 }

@@ -4,6 +4,8 @@ pub(super) fn binding_body(
     args: &ConfigArgs,
 ) -> anyhow::Result<Option<nrz_api::AttachmentRequestBody2>> {
     let has_updates = args.mode.is_some()
+        || args.user_id.is_some()
+        || args.primary_role
         || args.auto_inject.is_some()
         || args.env_var.is_some()
         || args.functions_default.is_some()
@@ -46,7 +48,12 @@ pub(super) fn binding_body(
         env_var_name: args.env_var.clone(),
         auto_inject_db_url: args.auto_inject,
         is_functions_default: args.functions_default,
-        managed_user_id: None,
+        // Omission preserves an existing role. Only an explicit null resets it.
+        managed_user_id: if args.primary_role {
+            Some(None)
+        } else {
+            args.user_id.map(Some)
+        },
         use_pooler: args.mode.map(|mode| mode == ConnectionMode::Pooled),
     }))
 }
@@ -80,7 +87,7 @@ pub(super) async fn cmd_config(
             output::json_output(&serde_json::json!({"bindings": bindings}));
         } else if bindings.is_empty() {
             eprintln!(
-                "  No Service bindings in this Product. Run `nrz db targets <database>` to list available targets."
+                "  No visible Service bindings in this Product. Run `nrz db targets <database>` to list available targets."
             );
         } else {
             for binding in bindings {
@@ -99,6 +106,11 @@ pub(super) async fn cmd_config(
                     binding.owner_product_environment_id,
                     output::terminal_line(&binding.provider_branch_id)
                 );
+                match binding.managed_user_id {
+                    Some(Some(id)) => eprintln!("    Additional role: {id}"),
+                    Some(None) => eprintln!("    Primary role"),
+                    None => {}
+                }
                 eprintln!(
                     "    {}: {}  Functions default: {}",
                     output::terminal_line(&binding.env_var_name),

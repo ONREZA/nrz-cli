@@ -31,8 +31,8 @@ struct OperationResult {
     resolved_lsn: Option<String>,
 }
 
-impl From<nrz_api::Database200Response4> for DatabaseOperation {
-    fn from(value: nrz_api::Database200Response4) -> Self {
+impl From<nrz_api::Database200Response2> for DatabaseOperation {
+    fn from(value: nrz_api::Database200Response2) -> Self {
         Self {
             operation_id: value.operation_id,
             operation_type: value.operation_type,
@@ -51,22 +51,8 @@ impl From<nrz_api::Database200Response4> for DatabaseOperation {
 }
 
 impl DatabaseOperation {
-    pub(super) fn created(value: nrz_api::Database200Response2, key: uuid::Uuid) -> Self {
-        // The POST-only password is deliberately never part of the CLI projection.
-        Self::from(nrz_api::Database200Response4 {
-            operation_id: value.operation_id,
-            operation_type: value.operation_type,
-            status: value.status,
-            result: value.result,
-            error_code: value.error_code,
-            pending_reason: value.pending_reason,
-            ..Default::default()
-        })
-        .with_key(key)
-    }
-
     pub(super) fn for_database(
-        value: nrz_api::Database200Response4,
+        value: nrz_api::Database200Response2,
         database: &str,
         kind: OperationType,
     ) -> anyhow::Result<Self> {
@@ -182,7 +168,7 @@ pub(super) async fn read_operation(
 ) -> anyhow::Result<DatabaseOperation> {
     let operation = DatabaseOperation::from(
         client
-            .database_operation(database, operation_id)
+            .approved_step(async |api| api.database_operation(database, operation_id).await)
             .await
             .with_context(|| format!("failed to read database operation {operation_id}"))?,
     );
@@ -200,9 +186,10 @@ pub(super) async fn wait_operation(
 ) -> anyhow::Result<DatabaseOperation> {
     let id = operation.operation_id;
     let database = operation.database_id();
+    let polling = client.after_approval()?;
     let result = tokio::time::timeout(std::time::Duration::from_secs(240), async {
         while operation.pending() {
-            let mut next = read_operation(client, &database, id).await?;
+            let mut next = read_operation(&polling, &database, id).await?;
             anyhow::ensure!(
                 next.operation_type == operation.operation_type,
                 "operation type changed during observation"

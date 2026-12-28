@@ -185,6 +185,8 @@ pub(super) async fn publish(
             ),
         );
         let frozen = body.clone();
+        let pending_vote = std::sync::Arc::new(tokio::sync::Mutex::new(None));
+        let during_transfer = pending_vote.clone();
         let transfer = provider
             .publish_resume_with_reconciliation(
                 TransferTarget {
@@ -199,7 +201,11 @@ pub(super) async fn publish(
                 deadline,
                 move || {
                     let (client, body, receiver) = (client.clone(), body.clone(), receiver.clone());
-                    async move { reconcile_before(&client, &body, &receiver, deadline).await }
+                    let vote = during_transfer.clone();
+                    async move {
+                        let mut pending = vote.lock().await;
+                        reconcile_before(&client, &body, &receiver, deadline, &mut pending).await
+                    }
                 },
             );
         tokio::pin!(transfer);
@@ -229,7 +235,8 @@ pub(super) async fn publish(
             )
             .await;
         }
-        let result = observe_final(result, reporter, &frozen, &admitted).await;
+        let mut pending = pending_vote.lock().await;
+        let result = observe_final(result, reporter, &frozen, &admitted, &mut pending).await;
         complete_transfer(result, operation_id, source_admitted_or_unknown)
     })
     .await
@@ -326,6 +333,11 @@ fn prepare_admitted_transfer<'a>(
     })
 }
 
+// Both the provider and the inner read can time out first. Retain only
+// the pending vote for the final observation, never an in-flight write.
+// No task runs after the provider or the final observation retires.
+type SourceVote = Option<futures::future::BoxFuture<'static, anyhow::Result<ApiClient>>>;
+
 // A deadline can expire while the receiver's final reply is in flight.
 // Read back the original operation once the provider is retired. The
 // transfer deadline and the receiver's authority are never extended.
@@ -334,6 +346,7 @@ async fn observe_final(
     client: &ApiClient,
     body: &nrz_api::AdmitRequestBody,
     original: &nrz_api::Admit200Response,
+    pending: &mut SourceVote,
 ) -> anyhow::Result<PublicationOutcome> {
     // The provider timeout polls its inner reconciliation first. At the
     // shared deadline either timer can win, with the same unknown outcome.
@@ -347,6 +360,7 @@ async fn observe_final(
             body,
             original,
             tokio::time::Instant::now() + Duration::from_secs(10),
+            pending,
         )
         .await;
     }
@@ -443,14 +457,18 @@ async fn reconcile_before(
     body: &nrz_api::AdmitRequestBody,
     original: &nrz_api::Admit200Response,
     deadline: tokio::time::Instant,
+    pending: &mut SourceVote,
 ) -> anyhow::Result<PublicationOutcome> {
     let mut source_admitted_or_unknown = true;
     let result = admit_before(
-        client,
+        // The transfer and the read-only final observation each have a
+        // monotonic deadline. Neither can renew the source grant.
+        &client.after_approval()?.with_build_deadline(None),
         &body.deployment_id.to_string(),
         body,
         &mut source_admitted_or_unknown,
-        deadline,
+        Some(deadline),
+        pending,
     )
     .await?;
     ensure!(
@@ -478,7 +496,8 @@ async fn admit(
         deployment,
         body,
         source_admitted_or_unknown,
-        tokio::time::Instant::now() + SOURCE_REGISTRATION_RETRY_BUDGET,
+        None,
+        &mut None,
     )
     .await
 }
@@ -499,12 +518,31 @@ async fn admit_before(
     deployment: &str,
     body: &nrz_api::AdmitRequestBody,
     source_admitted_or_unknown: &mut bool,
-    deadline: tokio::time::Instant,
+    transfer_deadline: Option<tokio::time::Instant>,
+    pending: &mut SourceVote,
 ) -> anyhow::Result<nrz_api::Admit200Response> {
+    let mut attempts = client.polling()?;
+    let mut client = attempts();
+    let mut deadline = transfer_deadline
+        .unwrap_or_else(|| tokio::time::Instant::now() + SOURCE_REGISTRATION_RETRY_BUDGET);
     let mut delay = SOURCE_REGISTRATION_INITIAL_RETRY_DELAY;
     loop {
-        let now = tokio::time::Instant::now();
+        let mut now = tokio::time::Instant::now();
         ensure!(now < deadline, AdmissionDeadline);
+        if let Some(wait) = pending.as_mut() {
+            let approved = tokio::time::timeout_at(deadline, wait)
+                .await
+                .map_err(|_| AdmissionDeadline)??;
+            // A ready vote and its timer can win the same poll. Keep an
+            // unused decision for the final read if we cannot send it now.
+            now = tokio::time::Instant::now();
+            if now >= deadline {
+                *pending = Some(Box::pin(std::future::ready(Ok(approved))));
+                return Err(AdmissionDeadline.into());
+            }
+            client = approved;
+            *pending = None;
+        }
         // Only a first owner quota refusal proves no admission. An earlier
         // unavailable reply may hide committed custody, even if a retry refuses.
         let previous_outcome_unknown = *source_admitted_or_unknown;
@@ -516,6 +554,22 @@ async fn admit_before(
         )
         .await;
         let pause = match result {
+            Ok(Err(error)) if crate::errors::pending_approval(&error).is_some() => {
+                // The gate refused this attempt before mutation. Keep
+                // custody unknown if an earlier reply was lost.
+                *source_admitted_or_unknown = previous_outcome_unknown;
+                if transfer_deadline.is_some() {
+                    let voter = client.clone();
+                    *pending = Some(Box::pin(async move {
+                        voter.approved_retry(&error).await?.ok_or(error)
+                    }));
+                } else {
+                    let waiting = tokio::time::Instant::now();
+                    client = client.approved_retry(&error).await?.ok_or(error)?;
+                    deadline += waiting.elapsed();
+                }
+                continue;
+            }
             Ok(_) if tokio::time::Instant::now() >= request_deadline => delay,
             Ok(Ok(response)) => return Ok(response),
             Ok(Err(error)) => {
@@ -540,6 +594,7 @@ async fn admit_before(
         if now < deadline {
             tokio::time::sleep_until(now + pause.min(deadline - now)).await;
         }
+        client = attempts();
         delay = delay
             .saturating_mul(2)
             .min(SOURCE_REGISTRATION_MAX_RETRY_DELAY);

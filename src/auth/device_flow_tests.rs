@@ -30,7 +30,9 @@ async fn device_timing_must_be_positive() {
         }),
     );
     let (client, task) = server(app).await;
-    let error = request_device_code(&client).await.unwrap_err();
+    let error = request_device_code(&client, Default::default())
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("poll interval"), "{error:#}");
     task.abort();
 }

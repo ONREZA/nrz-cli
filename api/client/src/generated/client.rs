@@ -412,6 +412,24 @@ impl PlatformClient {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1projectsByIdDetectionRequest::parse_response(response).await?)
     }
+    /// Get effective project permissions
+    ///
+    /// * Path: `GET /v1/project-access/{projectId}/permissions`
+    pub async fn get_v1project_access_by_project_id_permissions(
+        &self,
+        request: GetV1projectAccessByProjectIdPermissionsRequest,
+    ) -> anyhow::Result<GetV1projectAccessByProjectIdPermissionsResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("project-access")
+            .push(&request.path.project_id.to_string())
+            .push("permissions");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1projectAccessByProjectIdPermissionsRequest::parse_response(response).await?)
+    }
     /// List project domains
     ///
     /// Returns custom-domain bindings projected onto one project.
@@ -774,7 +792,7 @@ impl PlatformClient {
     }
     /// Deploy selected Services
     ///
-    /// Creates one fenced Environment activation for selected Git Services or all Git Services.
+    /// Creates one fenced Environment activation for selected Git Services or all Git Services. Pass X-Nrz-Replay-Only: 1 with the original request and idempotency key to recover its receipt without creating jobs. A missing receipt returns 409 DEPLOYMENT_RECEIPT_NOT_FOUND. If current status is unavailable, 409 DEPLOYMENT_ALREADY_ADMITTED includes operationId and deployment and service IDs without status.
     ///
     /// * Path: `POST /v1/deployments/set`
     pub async fn post_v1deployments_set(
@@ -940,7 +958,7 @@ impl PlatformClient {
             .push("v1")
             .push("workspace-domains")
             .push("domains");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1workspaceDomainsDomainsRequest::parse_response(response).await?)
     }
     /// Get workspace DNS zone
@@ -1119,6 +1137,176 @@ impl PlatformClient {
             .push("resume");
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1workspacesBySlugHobbyResumeRequest::parse_response(response).await?)
+    }
+    /// * Path: `GET /v1/access/catalog`
+    pub async fn get_v1access_catalog(
+        &self,
+        request: GetV1accessCatalogRequest,
+    ) -> anyhow::Result<GetV1accessCatalogResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("catalog");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1accessCatalogRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/validate`
+    pub async fn post_v1access_validate(
+        &self,
+        request: PostV1accessValidateRequest,
+    ) -> anyhow::Result<PostV1accessPlanResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("validate");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessValidateRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/plan`
+    pub async fn post_v1access_plan(
+        &self,
+        request: PostV1accessPlanRequest,
+    ) -> anyhow::Result<PostV1accessPlanResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("plan");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessPlanRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/explain`
+    pub async fn post_v1access_explain(
+        &self,
+        request: PostV1accessExplainRequest,
+    ) -> anyhow::Result<PostV1accessCheckResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("explain");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessExplainRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/check`
+    pub async fn post_v1access_check(
+        &self,
+        request: PostV1accessCheckRequest,
+    ) -> anyhow::Result<PostV1accessCheckResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("check");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessCheckRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/request`
+    pub async fn post_v1access_request(
+        &self,
+        request: PostV1accessRequestRequest,
+    ) -> anyhow::Result<PostV1accessApplyResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("request");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessRequestRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/apply`
+    pub async fn post_v1access_apply(
+        &self,
+        request: PostV1accessApplyRequest,
+    ) -> anyhow::Result<PostV1accessApplyResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("apply");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessApplyRequest::parse_response(response).await?)
+    }
+    /// * Path: `GET /v1/access/approvals`
+    pub async fn get_v1access_approvals(
+        &self,
+        request: GetV1accessApprovalsRequest,
+    ) -> anyhow::Result<GetV1accessApprovalsResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(GetV1accessApprovalsRequest::parse_response(response).await?)
+    }
+    /// * Path: `GET /v1/access/approvals/{id}`
+    pub async fn get_v1access_approvals_by_id(
+        &self,
+        request: GetV1accessApprovalsByIdRequest,
+    ) -> anyhow::Result<GetV1accessApprovalsByIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string());
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1accessApprovalsByIdRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/approvals/{id}/approve`
+    pub async fn post_v1access_approvals_by_id_approve(
+        &self,
+        request: PostV1accessApprovalsByIdApproveRequest,
+    ) -> anyhow::Result<GetV1accessApprovalsByIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string())
+            .push("approve");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessApprovalsByIdApproveRequest::parse_response(response).await?)
+    }
+    /// * Path: `POST /v1/access/approvals/{id}/cancel`
+    pub async fn post_v1access_approvals_by_id_cancel(
+        &self,
+        request: PostV1accessApprovalsByIdCancelRequest,
+    ) -> anyhow::Result<GetV1accessApprovalsByIdResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string())
+            .push("cancel");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1accessApprovalsByIdCancelRequest::parse_response(response).await?)
     }
     /// * Path: `GET /v1/projects/{id}/function-activations/environments/{environmentId}/functions`
     pub async fn get_v1projects_by_id_function_activations_environments_by_environment_id_functions(
@@ -1596,7 +1784,7 @@ impl PlatformClient {
     pub async fn put_v1kv_browser_by_project_id_attachment(
         &self,
         request: PutV1kvBrowserByProjectIdAttachmentRequest,
-    ) -> anyhow::Result<GetV1kvBrowserByProjectIdAttachmentResponse> {
+    ) -> anyhow::Result<PutV1kvBrowserByProjectIdAttachmentResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1648,7 +1836,7 @@ impl PlatformClient {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
+    /// Creates a managed PostgreSQL database and returns the operation receipt. Fetch credentials separately with permission on the created database. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -1702,7 +1890,7 @@ impl PlatformClient {
     pub async fn delete_v1kaiki_databases_by_id(
         &self,
         request: DeleteV1kaikiDatabasesByIdRequest,
-    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
+    ) -> anyhow::Result<PostV1kaikiDatabasesResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1716,7 +1904,7 @@ impl PlatformClient {
     }
     /// Update managed database
     ///
-    /// Updates mutable database settings such as CU size, password, or suspend timeout.
+    /// Changes CU size or suspend timeout with kaiki.databases.configure. Password rotation requires kaiki.credentials.rotate and returns the generation. Request the credential separately with kaiki.credentials.read.
     ///
     /// * Path: `PATCH /v1/kaiki/databases/{id}`
     pub async fn patch_v1kaiki_databases_by_id(
@@ -1742,7 +1930,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_start(
         &self,
         request: PostV1kaikiDatabasesByIdStartRequest,
-    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
+    ) -> anyhow::Result<PostV1kaikiDatabasesResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1763,7 +1951,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_stop(
         &self,
         request: PostV1kaikiDatabasesByIdStopRequest,
-    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
+    ) -> anyhow::Result<PostV1kaikiDatabasesResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1778,7 +1966,7 @@ impl PlatformClient {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings. Omit user_id for the primary role with kaiki.credentials.read. A shared login requires permission on the whole database and approvals covering every branch that uses the password. An explicit user_id selects an additional managed user only and requires kaiki.users.read and kaiki.users.reveal. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -1826,7 +2014,7 @@ impl PlatformClient {
     pub async fn post_v1kaiki_databases_by_id_branches(
         &self,
         request: PostV1kaikiDatabasesByIdBranchesRequest,
-    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
+    ) -> anyhow::Result<PostV1kaikiDatabasesResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1877,7 +2065,7 @@ impl PlatformClient {
     pub async fn delete_v1kaiki_databases_by_id_branches_by_branch_id(
         &self,
         request: DeleteV1kaikiDatabasesByIdBranchesByBranchIdRequest,
-    ) -> anyhow::Result<DeleteV1kaikiDatabasesByIdResponse> {
+    ) -> anyhow::Result<PostV1kaikiDatabasesResponse> {
         request.validate().context("parameter validation")?;
         let mut url = self.base_url.clone();
         url.path_segments_mut()
@@ -1893,7 +2081,7 @@ impl PlatformClient {
     }
     /// Get branch connection details
     ///
-    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings. Omit user_id for the primary role with kaiki.credentials.read. A shared login requires permission on the whole database and approvals covering every branch that uses the password. An explicit user_id selects an additional managed user only and requires kaiki.users.read and kaiki.users.reveal. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
@@ -1917,7 +2105,30 @@ impl PlatformClient {
                 .await?,
         )
     }
+    /// List managed PostgreSQL users
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/users`
+    pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_users(
+        &self,
+        request: GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequest,
+    ) -> anyhow::Result<GetV1kaikiDatabasesByIdBranchesByBranchIdUsersResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("branches")
+            .push(&request.path.branch_id.to_string())
+            .push("users");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequest::parse_response(response).await?)
+    }
     /// List explicit database binding targets
+    ///
+    /// Returns up to 32 visible projects per page. Use nextProjectId as after. Filter by projectIds (up to 32 comma-separated UUIDs) or search by project or service name. Empty results omit the owner identifier.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/attachment-targets`
     pub async fn get_v1kaiki_databases_by_id_attachment_targets(
@@ -1933,7 +2144,7 @@ impl PlatformClient {
             .push("databases")
             .push(&request.path.id.to_string())
             .push("attachment-targets");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(GetV1kaikiDatabasesByIdAttachmentTargetsRequest::parse_response(response).await?)
     }
     /// Attach database to project
@@ -1960,6 +2171,27 @@ impl PlatformClient {
             PatchV1kaikiDatabasesByIdAttachmentsByProjectIdRequest::parse_response(response)
                 .await?,
         )
+    }
+    /// Execute SQL query
+    ///
+    /// Executes a SQL query against a managed PostgreSQL database or branch and returns tabular results.
+    ///
+    /// * Path: `POST /v1/kaiki/databases/{id}/query`
+    pub async fn post_v1kaiki_databases_by_id_query(
+        &self,
+        request: PostV1kaikiDatabasesByIdQueryRequest,
+    ) -> anyhow::Result<PostV1kaikiDatabasesByIdQueryResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("query");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(PostV1kaikiDatabasesByIdQueryRequest::parse_response(response).await?)
     }
     /// Read a durable native lifecycle operation
     ///
@@ -2030,7 +2262,7 @@ impl PlatformClient {
             .push("v1")
             .push("device")
             .push("");
-        let response = self.client.post(url).send().await?;
+        let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1deviceRequest::parse_response(response).await?)
     }
     /// Poll device authorization token
@@ -2224,6 +2456,8 @@ impl PlatformClient {
         Ok(PostV1projectsByIdDeploymentsAdmitRequest::parse_response(response).await?)
     }
     /// Admit selected local Service builds
+    ///
+    /// Pass X-Nrz-Replay-Only: 1 with the original request and idempotency key to recover its receipt without creating jobs. A missing receipt returns 409 DEPLOYMENT_RECEIPT_NOT_FOUND. If current status is unavailable, 409 DEPLOYMENT_ALREADY_ADMITTED includes operationId and deployment and service IDs without status.
     ///
     /// * Path: `POST /v1/projects/{id}/deployments/admit-set`
     pub async fn post_v1projects_by_id_deployments_admit_set(
@@ -2757,6 +2991,24 @@ impl PlatformClientRaw {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
+    /// Get effective project permissions
+    ///
+    /// * Path: `GET /v1/project-access/{projectId}/permissions`
+    pub async fn get_v1project_access_by_project_id_permissions(
+        &self,
+        request: GetV1projectAccessByProjectIdPermissionsRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("project-access")
+            .push(&request.path.project_id.to_string())
+            .push("permissions");
+        let response = self.client.get(url).send().await?;
+        Ok(response)
+    }
     /// List project domains
     ///
     /// Returns custom-domain bindings projected onto one project.
@@ -3110,7 +3362,7 @@ impl PlatformClientRaw {
     }
     /// Deploy selected Services
     ///
-    /// Creates one fenced Environment activation for selected Git Services or all Git Services.
+    /// Creates one fenced Environment activation for selected Git Services or all Git Services. Pass X-Nrz-Replay-Only: 1 with the original request and idempotency key to recover its receipt without creating jobs. A missing receipt returns 409 DEPLOYMENT_RECEIPT_NOT_FOUND. If current status is unavailable, 409 DEPLOYMENT_ALREADY_ADMITTED includes operationId and deployment and service IDs without status.
     ///
     /// * Path: `POST /v1/deployments/set`
     pub async fn post_v1deployments_set(
@@ -3276,7 +3528,7 @@ impl PlatformClientRaw {
             .push("v1")
             .push("workspace-domains")
             .push("domains");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// Get workspace DNS zone
@@ -3448,6 +3700,176 @@ impl PlatformClientRaw {
             .push(&request.path.slug.to_string())
             .push("hobby")
             .push("resume");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `GET /v1/access/catalog`
+    pub async fn get_v1access_catalog(
+        &self,
+        request: GetV1accessCatalogRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("catalog");
+        let response = self.client.get(url).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/validate`
+    pub async fn post_v1access_validate(
+        &self,
+        request: PostV1accessValidateRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("validate");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/plan`
+    pub async fn post_v1access_plan(
+        &self,
+        request: PostV1accessPlanRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("plan");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/explain`
+    pub async fn post_v1access_explain(
+        &self,
+        request: PostV1accessExplainRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("explain");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/check`
+    pub async fn post_v1access_check(
+        &self,
+        request: PostV1accessCheckRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("check");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/request`
+    pub async fn post_v1access_request(
+        &self,
+        request: PostV1accessRequestRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("request");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/apply`
+    pub async fn post_v1access_apply(
+        &self,
+        request: PostV1accessApplyRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("apply");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `GET /v1/access/approvals`
+    pub async fn get_v1access_approvals(
+        &self,
+        request: GetV1accessApprovalsRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals");
+        let response = self.client.get(url).query(&request.query).send().await?;
+        Ok(response)
+    }
+    /// * Path: `GET /v1/access/approvals/{id}`
+    pub async fn get_v1access_approvals_by_id(
+        &self,
+        request: GetV1accessApprovalsByIdRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string());
+        let response = self.client.get(url).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/approvals/{id}/approve`
+    pub async fn post_v1access_approvals_by_id_approve(
+        &self,
+        request: PostV1accessApprovalsByIdApproveRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string())
+            .push("approve");
+        let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// * Path: `POST /v1/access/approvals/{id}/cancel`
+    pub async fn post_v1access_approvals_by_id_cancel(
+        &self,
+        request: PostV1accessApprovalsByIdCancelRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("access")
+            .push("approvals")
+            .push(&request.path.id.to_string())
+            .push("cancel");
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
@@ -3926,7 +4348,7 @@ impl PlatformClientRaw {
     }
     /// Create managed database
     ///
-    /// Creates a managed PostgreSQL database and returns its generated password. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
+    /// Creates a managed PostgreSQL database and returns the operation receipt. Fetch credentials separately with permission on the created database. Use the same Idempotency-Key UUIDv7 to retry the original request. A changed request with that key returns a conflict. The key is required.
     ///
     /// * Path: `POST /v1/kaiki/databases/`
     pub async fn post_v1kaiki_databases(
@@ -3994,7 +4416,7 @@ impl PlatformClientRaw {
     }
     /// Update managed database
     ///
-    /// Updates mutable database settings such as CU size, password, or suspend timeout.
+    /// Changes CU size or suspend timeout with kaiki.databases.configure. Password rotation requires kaiki.credentials.rotate and returns the generation. Request the credential separately with kaiki.credentials.read.
     ///
     /// * Path: `PATCH /v1/kaiki/databases/{id}`
     pub async fn patch_v1kaiki_databases_by_id(
@@ -4056,7 +4478,7 @@ impl PlatformClientRaw {
     }
     /// Get database connection details
     ///
-    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings. Omit user_id for the primary role with kaiki.credentials.read. A shared login requires permission on the whole database and approvals covering every branch that uses the password. An explicit user_id selects an additional managed user only and requires kaiki.users.read and kaiki.users.reveal. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/connection`
     pub async fn get_v1kaiki_databases_by_id_connection(
@@ -4171,7 +4593,7 @@ impl PlatformClientRaw {
     }
     /// Get branch connection details
     ///
-    /// Returns connection strings for the selected role. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
+    /// Returns connection strings. Omit user_id for the primary role with kaiki.credentials.read. A shared login requires permission on the whole database and approvals covering every branch that uses the password. An explicit user_id selects an additional managed user only and requires kaiki.users.read and kaiki.users.reveal. If no password is stored, the password field and URI passwords are omitted. Use mode=direct to select a direct connection URI.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/connection`
     pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
@@ -4192,7 +4614,30 @@ impl PlatformClientRaw {
         let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
+    /// List managed PostgreSQL users
+    ///
+    /// * Path: `GET /v1/kaiki/databases/{id}/branches/{branchId}/users`
+    pub async fn get_v1kaiki_databases_by_id_branches_by_branch_id_users(
+        &self,
+        request: GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("branches")
+            .push(&request.path.branch_id.to_string())
+            .push("users");
+        let response = self.client.get(url).send().await?;
+        Ok(response)
+    }
     /// List explicit database binding targets
+    ///
+    /// Returns up to 32 visible projects per page. Use nextProjectId as after. Filter by projectIds (up to 32 comma-separated UUIDs) or search by project or service name. Empty results omit the owner identifier.
     ///
     /// * Path: `GET /v1/kaiki/databases/{id}/attachment-targets`
     pub async fn get_v1kaiki_databases_by_id_attachment_targets(
@@ -4208,7 +4653,7 @@ impl PlatformClientRaw {
             .push("databases")
             .push(&request.path.id.to_string())
             .push("attachment-targets");
-        let response = self.client.get(url).send().await?;
+        let response = self.client.get(url).query(&request.query).send().await?;
         Ok(response)
     }
     /// Attach database to project
@@ -4231,6 +4676,27 @@ impl PlatformClientRaw {
             .push("attachments")
             .push(&request.path.project_id.to_string());
         let response = self.client.patch(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// Execute SQL query
+    ///
+    /// Executes a SQL query against a managed PostgreSQL database or branch and returns tabular results.
+    ///
+    /// * Path: `POST /v1/kaiki/databases/{id}/query`
+    pub async fn post_v1kaiki_databases_by_id_query(
+        &self,
+        request: PostV1kaikiDatabasesByIdQueryRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("kaiki")
+            .push("databases")
+            .push(&request.path.id.to_string())
+            .push("query");
+        let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
     /// Read a durable native lifecycle operation
@@ -4302,7 +4768,7 @@ impl PlatformClientRaw {
             .push("v1")
             .push("device")
             .push("");
-        let response = self.client.post(url).send().await?;
+        let response = self.client.post(url).json(&request.body).send().await?;
         Ok(response)
     }
     /// Poll device authorization token
@@ -4496,6 +4962,8 @@ impl PlatformClientRaw {
         Ok(response)
     }
     /// Admit selected local Service builds
+    ///
+    /// Pass X-Nrz-Replay-Only: 1 with the original request and idempotency key to recover its receipt without creating jobs. A missing receipt returns 409 DEPLOYMENT_RECEIPT_NOT_FOUND. If current status is unavailable, 409 DEPLOYMENT_ALREADY_ADMITTED includes operationId and deployment and service IDs without status.
     ///
     /// * Path: `POST /v1/projects/{id}/deployments/admit-set`
     pub async fn post_v1projects_by_id_deployments_admit_set(
