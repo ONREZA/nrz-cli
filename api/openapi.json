@@ -16961,6 +16961,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "cancellableRollbackId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
                     "publication": {
                       "type": "object",
                       "properties": {

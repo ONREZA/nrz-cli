@@ -123,6 +123,7 @@ pub async fn run(
         if json {
             output::json_output(&serde_json::json!({
                 "deploymentId": id, "publication": report.publication,
+                "cancellableRollbackId": report.cancellable_rollback_id,
                 "rollout": report.rollout, "preparation": report.preparation,
             }));
         } else {
@@ -237,11 +238,16 @@ fn describe_rollout(id: uuid::Uuid, report: &nrz_api::Rollout200Response) -> Vec
             lines.push(format!("Recovery deployment  {id}"));
         }
     }
+    if let Some(command) = report.cancellable_rollback_id {
+        lines.push(format!("Cancellable activation  {command}"));
+    }
     if let Some(preparation) = &report.preparation {
         lines.push(format!("Preparation pending  {}", preparation.operation_id));
     }
     let Some(rollout) = &report.rollout else {
-        lines.push("Activation  no recorded request".into());
+        if report.preparation.is_none() && report.cancellable_rollback_id.is_none() {
+            lines.push("Activation  no recorded request".into());
+        }
         return lines;
     };
     let previous = report

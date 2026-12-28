@@ -279,8 +279,9 @@ activation outcome, current release and S3 confirmation separately. If the last
 copy was lost, `publication.loss` reports whether a CLI upload is required or
 how the automatic rebuild progressed. Inspect `rebuildId` separately using the
 same command. A rebuild may produce a different release.
-A successful
-deployment reports `activationConfirmed: true` as soon as activation succeeds.
+While a rollback can still be cancelled in Console, `cancellableRollbackId`
+identifies the command, including across retries during a move.
+A successful deployment reports `activationConfirmed: true` as soon as activation succeeds.
 During the next 300 seconds a changed process can trigger recovery after a
 repeated crash or sustained failure of a configured readiness check. The report
 shows the triggering layer, the resulting release when known, and any failure

@@ -28586,6 +28586,8 @@ pub struct Rollout200ResponseRollout {
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
 )]
 pub struct Rollout200Response {
+    #[serde(rename = "cancellableRollbackId")]
+    pub cancellable_rollback_id: Option<uuid::Uuid>,
     pub publication: Option<Rollout200ResponsePublication>,
     #[serde(deserialize_with = "Option::deserialize")]
     #[serialize_always]

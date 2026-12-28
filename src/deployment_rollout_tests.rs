@@ -116,6 +116,16 @@ fn lost_publication_reports_the_action_even_before_activation() {
 }
 
 #[test]
+fn pending_rollback_shows_the_command_even_before_rollout() {
+    let command = Uuid::from_u128(12);
+    let response: nrz_api::Rollout200Response =
+        serde_json::from_value(json!({"cancellableRollbackId":command,"rollout":null})).unwrap();
+    let text = describe_rollout(Uuid::parse_str(DEPLOYMENT).unwrap(), &response).join("\n");
+    assert!(text.contains(&format!("Cancellable activation  {command}")));
+    assert!(!text.contains("no recorded request"));
+}
+
+#[test]
 fn expired_details_and_pending_requests_do_not_infer_current_version() {
     let id = Uuid::parse_str(DEPLOYMENT).unwrap();
     let pending = serde_json::from_value(
