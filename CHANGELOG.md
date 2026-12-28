@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.65.0] - 2026-12-28
+
+### ✨ Features
+
+- **cli:** manage workspace access and approvals ([927c7fd](https://github.com/ONREZA/nrz-cli/commit/927c7fd611ceaf52f9e4cb857c6407401459c838))
+
 ## [0.64.0] - 2026-12-27
 
 ### ✨ Features
