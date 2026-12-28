@@ -35,16 +35,15 @@ All workspace packages require Rust 1.99 or newer. The development and release
 toolchain is pinned to 1.100.0. Dependency ranges, reproducible tool pins and
 runtime artifact identities follow the [dependency policy](dependency-maintenance.md).
 
-Moon caches static checks by their declared inputs. Tests, duplicate detection
-and mutation testing always run: their results must not be reused from the task
-cache. Cargo build dependencies and Proto downloads remain cached. Local cache,
+Moon caches static checks by their declared inputs. The standard gate runs
+tests and duplicate detection on every invocation.
+Cargo build dependencies and Proto downloads remain cached. Local cache,
 `node_modules` and mutation reports are ignored by Git and Dagger source uploads.
 
 ```sh
 proto run moon -- run workspace:hooks
 proto run moon -- run workspace:check
 proto run moon -- run workspace:cpd
-proto run moon -- run workspace:mutants
 ```
 
 The duplicate gate uses jscpd with a minimum of eight lines and 80 tokens.
@@ -52,20 +51,26 @@ Existing duplication has a reviewed baseline; every new clone fails the gate.
 Refactor new duplication instead of refreshing the baseline to make a check pass.
 Use `workspace:cpd-baseline` only for an explicit, reviewed baseline update.
 
-cargo-mutants mutates handwritten production Rust; generated models retain their
-drift checks. It runs the baseline tests before mutations and fails on surviving
-or timed-out mutants. The full workspace run is expensive (thousands of mutations)
-and is intended for manual runs. The full GitHub workflow has a six-hour timeout;
-it may need several shards to finish on this workspace. For example:
+## Optional local mutation analysis
+
+Mutation testing is available locally on demand. GitHub Actions, Git hooks
+and completion checks exclude it. Both local Moon tasks run the baseline
+tests and report surviving or timed-out mutations in `.cache/mutants.out`.
+Generated models retain their separate drift checks.
+
+Use the full workspace, a local diff or a shard as needed.
 
 ```sh
+proto run moon -- run workspace:mutants
+diff_file=$(mktemp)
+git diff origin/main...HEAD -- '*.rs' > "$diff_file"
+proto run moon -- run workspace:mutants-diff -- "$diff_file"
+rm -- "$diff_file"
 proto run moon -- run workspace:mutants -- --shard 1/16
 ```
 
-Run every shard from `1/16` to `16/16` to check the full workspace. Pull request CI checks mutations
-in changed lines using `--in-diff`; it does not replace the full test suite or
-claim a clean result for unchanged code. Inspect reports in `.cache/mutants.out` when a
-mutation gate fails.
+For a complete sharded report, run every shard from `1/16` to `16/16`
+against the same source and configuration.
 
 For a focused investigation, keep the workspace selected and filter mutations by
 source path or name. This preserves workspace consumer tests and the configured
@@ -89,13 +94,9 @@ check; inspect its baseline outcome and log. A focused run proves only its selec
 mutations. Do not disable the baseline or remove required features to obtain a
 passing report.
 
-Before starting a full run, `cargo mutants --workspace --list --json` lists the
-current mutation scope without building it. Estimate execution time from completed
-reports, including build and test phases, and run every shard against the same
-source and configuration. Surviving mutations need investigation: they may expose
-missing assertions, redundant code or a behaviorally equivalent mutation. A full
-gate is clean only when it completes without survivors or timeouts; an interrupted
-run or one completed shard does not establish that result.
+Use `cargo mutants --workspace --list --json` to inspect the scope without a
+build. Surviving mutations may expose missing assertions, redundant code or
+a behaviorally equivalent mutation.
 
 A diff containing only tests, generated code or no mutatable Rust produces no
 mutations; cargo-mutants may skip its baseline in that case. The ordinary

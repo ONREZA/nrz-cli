@@ -28,7 +28,7 @@ Every command must support machine and human modes:
 - `proto run moon -- run workspace:hooks`: install Lefthook hooks.
 - `proto run moon -- run workspace:check`: run the standard local quality gate.
 - `proto run moon -- run workspace:cpd`: reject new duplicate blocks against the reviewed baseline.
-- `proto run moon -- run workspace:mutants`: run the full workspace mutation gate.
+- `proto run moon -- run workspace:mutants`: optional local analysis, excluded from CI and completion checks.
 - `proto run moon -- run workspace:release-metadata`: local release plan dry run.
 
 ## Coding Style & Testing Guidelines

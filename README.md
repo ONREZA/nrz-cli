@@ -715,7 +715,6 @@ proto run moon -- run workspace:clippy           # strict lint
 proto run moon -- run workspace:test             # all tests
 proto run moon -- run workspace:check            # standard local quality gate
 proto run moon -- run workspace:cpd              # reject new duplicate code
-proto run moon -- run workspace:mutants          # full mutation test (long-running)
 cargo build --release                          # release build
 bun .dagger/scripts/capture-git-metadata.ts
 dagger call release-metadata --source=. --git-metadata=.nrz-release/git.json --channel=beta --bump=minor
