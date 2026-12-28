@@ -92,6 +92,40 @@ async fn main() {
         }
     };
 
+    if let Some(id) = cli.access_request_id {
+        if matches!(
+            &cli.command,
+            Command::Deploy(_)
+                | Command::DeploySet(_)
+                | Command::Build(_)
+                | Command::Dev(_)
+                | Command::Env(_)
+                | Command::Db(_)
+                | Command::Context(_)
+                | Command::Rollback(_)
+                | Command::Domains(_)
+                | Command::Publish(_)
+                | Command::Functions(_)
+                | Command::Rules(_)
+        ) {
+            let bound = async {
+                let key = auth::resolve_token(token.as_deref(), workspace.as_deref())?;
+                let receipt = match &cli.command {
+                    Command::DeploySet(args) if args.idempotency_key.is_some() => {
+                        Some(args.admission_command())
+                    }
+                    _ => None,
+                };
+                api::client::bind_access_command(id, &key, receipt.as_deref()).await
+            }
+            .await;
+            if let Err(error) = bound {
+                emit_terminal_error(json, &error);
+                std::process::exit(1);
+            }
+        }
+        api::client::set_access_request_id(id);
+    }
     let result = run_command(
         cli.command,
         json,
@@ -110,7 +144,7 @@ async fn main() {
 fn load_initial_config(command: &Command) -> anyhow::Result<ProjectConfig> {
     if matches!(
         command,
-        Command::DeploySet(_) | Command::Fork(_) | Command::Publish(_)
+        Command::Access(_) | Command::DeploySet(_) | Command::Fork(_) | Command::Publish(_)
     ) {
         return Ok(ProjectConfig::default());
     }
@@ -160,7 +194,9 @@ fn emit_terminal_error(json: bool, err: &anyhow::Error) {
     if err.chain().any(|c| c.is::<output::AlreadyReportedError>()) {
         return;
     }
-    let upgrade = errors::required_upgrade(err).map(errors::CliError::into_anyhow);
+    let upgrade = errors::required_upgrade(err)
+        .or_else(|| errors::approval_required(err))
+        .map(errors::CliError::into_anyhow);
     let err = upgrade.as_ref().unwrap_or(err);
     if !json {
         let rendered = output::terminal_text(&format!("{err:#}"))
@@ -214,7 +250,8 @@ async fn run_command(
         Command::Db(args) => cli::db_handler::run(args, json, token, workspace, config).await,
         Command::Kv(args) => cli::kv_handler::run(args, json).await,
         Command::KvV2(args) => cli::kv_v2_handler::run(args, json, token, workspace).await,
-        Command::Login => auth::login(json, token).await,
+        Command::Access(args) => cli::access::run(args, json, token, workspace).await,
+        Command::Login(args) => auth::login(json, token, args.into_request()).await,
         Command::Whoami => auth::whoami(json, token, workspace).await,
         Command::Logout(args) => auth::logout(json, workspace, args.all).await,
         Command::Link(args) => link::run(args, json, token, workspace, config).await,

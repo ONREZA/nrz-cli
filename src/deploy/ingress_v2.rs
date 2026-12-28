@@ -127,7 +127,10 @@ pub(super) async fn publish(
     }))?;
     // Retries are confined to this exact frozen input and live endpoint identity.
     let admitted = timed_stage("admission", json, build_logs, async {
-        let admitted = admit(client, deployment_id, &body, source_admitted_or_unknown)
+        let admitted = client
+            .approved_step(async |api| {
+                admit(api, deployment_id, &body, source_admitted_or_unknown).await
+            })
             .await
             .map_err(|error| map_publication_error(error, json, &plan.artifact.file_breakdown))?;
         validate_admission(

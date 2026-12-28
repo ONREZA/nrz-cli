@@ -158,6 +158,20 @@ async fn publish(
     let rule_count = functions::edge_rule_count(&edge_rules);
     let image_source_count = functions::edge_image_source_count(&edge_rules);
     let ctx = remote_context(token, workspace, config, &project_dir, &args.scope, json).await?;
+    if let Some(command) = ctx.client.approval_command() {
+        let project = format!("/v1/projects/{}", ctx.project_id);
+        let activation = format!(
+            "{project}/function-activations/environments/{}",
+            ctx.environment_id
+        );
+        anyhow::ensure!(
+            command == format!("GET {project}/services")
+                || command == format!("POST {project}/execution-context/resolve")
+                || command == format!("GET {activation}/edge-rules")
+                || command == format!("POST {activation}/functions/publish"),
+            "This approval cannot publish Edge Rules for this environment. Inspect the existing deployment instead."
+        );
+    }
     let edge_rules = serde_json::from_value(edge_rules)
         .context("Edge Rules do not match the server contract")?;
     let snapshot = get_snapshot(&ctx).await?;
@@ -176,7 +190,10 @@ async fn publish(
     };
     let response = match ctx
         .client
-        .publish_edge_rules(ctx.project_id, ctx.environment_id, body)
+        .approved_step(async |api| {
+            api.publish_edge_rules(ctx.project_id, ctx.environment_id, body.clone())
+                .await
+        })
         .await
     {
         Ok(response) => response,
@@ -371,9 +388,9 @@ async fn remote_context(
     {
         return Err(invalid_argument("--service-id", "expected a Service UUID"));
     }
-    let (client, project_id) =
-        super::remote::project_client(token, workspace, scope.project_id.as_deref(), config, json)
-            .await?;
+    let client =
+        crate::auth::connect_workflow(token, workspace, json, output::Phase::Rules).await?;
+    let project_id = nrz::config::resolve_project_id(scope.project_id.as_deref(), config)?;
     let project_id = project_id
         .parse::<uuid::Uuid>()
         .context("invalid Project ID")?;
@@ -443,7 +460,10 @@ fn format_edge_rules_diverged_failure(error: &crate::api::StructuredApiError) ->
 async fn get_snapshot(ctx: &RemoteContext) -> anyhow::Result<nrz_api::ActiveEdgeRulesResponse> {
     let response = ctx
         .client
-        .active_edge_rules(ctx.project_id, ctx.environment_id, ctx.service_id)
+        .approved_step(async |api| {
+            api.active_edge_rules(ctx.project_id, ctx.environment_id, ctx.service_id)
+                .await
+        })
         .await
         .context("failed to fetch active Edge Rules")?;
     verify_response_service(response.service_id, ctx.service_id)?;
@@ -516,7 +536,15 @@ async fn get_edge_rules_status(
 ) -> anyhow::Result<nrz_api::EdgeRulesStatusResponse> {
     let response = ctx
         .client
-        .edge_rules_status(ctx.project_id, ctx.environment_id, ctx.service_id, request)
+        .approved_step(async |api| {
+            api.edge_rules_status(
+                ctx.project_id,
+                ctx.environment_id,
+                ctx.service_id,
+                request.clone(),
+            )
+            .await
+        })
         .await
         .context("failed to fetch Edge Rules status")?;
     verify_response_service(response.service_id, ctx.service_id)?;

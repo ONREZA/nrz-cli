@@ -79,14 +79,8 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
-    let (client, project_id) = crate::cli::remote::project_client(
-        token,
-        workspace,
-        args.project_id.as_deref(),
-        config,
-        json,
-    )
-    .await?;
+    let client = crate::auth::connect_workflow(token, workspace, json, output::Phase::Env).await?;
+    let project_id = nrz::config::resolve_project_id(args.project_id.as_deref(), config)?;
     run_for_client(&client, &project_id, args, json, config, Path::new(".")).await
 }
 
@@ -298,12 +292,15 @@ async fn list(
         .transpose()
         .context("invalid environment ID")?;
     let resp: EnvListResponse = client
-        .service_config(
-            project_id,
-            service_id,
-            environment_id,
-            context.and_then(|context| context.source_ref.as_deref()),
-        )
+        .approved_step(async |api| {
+            api.service_config(
+                project_id,
+                service_id,
+                environment_id,
+                context.and_then(|context| context.source_ref.as_deref()),
+            )
+            .await
+        })
         .await
         .context("failed to fetch Service environment variables")?
         .into();
@@ -399,7 +396,10 @@ async fn set(client: &ApiClient, request: SetEnvRequest<'_>) -> anyhow::Result<(
         ..Default::default()
     };
     let resp = client
-        .save_service_config(request.project_id, request.service_id, body)
+        .approved_step(async |api| {
+            api.save_service_config(request.project_id, request.service_id, body.clone())
+                .await
+        })
         .await
         .context("failed to set Service environment variable")?;
     if request.json {
@@ -429,17 +429,20 @@ async fn delete(
         .transpose()
         .context("invalid environment ID")?;
     let resp = client
-        .delete_service_config(
-            project_id,
-            service_id,
-            key,
-            ServiceConfigDeleteBody {
-                environment_id,
-                branch: context.and_then(|context| context.source_ref.clone()),
-                confirmed: true,
-                ..Default::default()
-            },
-        )
+        .approved_step(async |api| {
+            api.delete_service_config(
+                project_id,
+                service_id,
+                key,
+                ServiceConfigDeleteBody {
+                    environment_id,
+                    branch: context.and_then(|context| context.source_ref.clone()),
+                    confirmed: true,
+                    additional_properties: Default::default(),
+                },
+            )
+            .await
+        })
         .await
         .context("failed to delete Service environment variable")?;
     if json {

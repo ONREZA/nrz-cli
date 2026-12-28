@@ -1,3 +1,4 @@
+pub mod access;
 pub mod config;
 pub mod config_handler;
 pub mod connect;
@@ -26,6 +27,7 @@ pub mod kv;
 pub mod kv_handler;
 pub mod kv_v2;
 pub mod kv_v2_handler;
+pub mod login;
 pub mod preview;
 pub mod product_copy;
 pub mod projects;
@@ -94,6 +96,10 @@ pub struct Cli {
     #[arg(long, global = true, env = "NRZ_TOKEN", hide_env_values = true)]
     pub token: Option<String>,
 
+    /// Resume the same operation after it receives approval
+    #[arg(long, global = true, env = "NRZ_ACCESS_REQUEST_ID")]
+    pub access_request_id: Option<uuid::Uuid>,
+
     /// Workspace slug to use
     #[arg(long, global = true, env = "NRZ_WORKSPACE")]
     pub workspace: Option<String>,
@@ -101,6 +107,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Inspect, plan and manage workspace access
+    Access(access::AccessArgs),
+
     /// Start local dev server with platform emulation (KV, Context)
     Dev(DevArgs),
 
@@ -129,7 +138,7 @@ pub enum Command {
     KvV2(kv_v2::KvV2Args),
 
     /// Log in to ONREZA platform
-    Login,
+    Login(login::LoginArgs),
 
     /// Show current user info
     Whoami,

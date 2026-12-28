@@ -3,17 +3,48 @@ use anyhow::Context;
 use nrz_api::*;
 
 impl ApiClient {
-    pub async fn databases(&self) -> anyhow::Result<Database200Response> {
+    pub async fn databases(
+        &self,
+        project_id: Option<&str>,
+        cursor: Option<String>,
+        search: Option<String>,
+        limit: u16,
+    ) -> anyhow::Result<Database200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases(GetV1kaikiDatabasesRequest {
-                query: Default::default(),
+                query: GetV1kaikiDatabasesRequestQuery {
+                    project_id: project_id.map(str::parse).transpose()?,
+                    cursor,
+                    search,
+                    limit: Some(serde_json::json!(limit)),
+                },
             })
             .await?;
         api_success!(
             response,
             GetV1kaikiDatabasesRequest,
             GetV1kaikiDatabasesResponse::Ok
+        )
+    }
+    pub async fn query_database(
+        &self,
+        id: &str,
+        body: QueryRequestBody,
+    ) -> anyhow::Result<Query200Response> {
+        let response = self
+            .platform()?
+            .post_v1kaiki_databases_by_id_query(PostV1kaikiDatabasesByIdQueryRequest {
+                path: PostV1kaikiDatabasesByIdQueryRequestPath {
+                    id: id.parse().context("invalid database ID")?,
+                },
+                body,
+            })
+            .await?;
+        api_success!(
+            response,
+            PostV1kaikiDatabasesByIdQueryRequest,
+            PostV1kaikiDatabasesByIdQueryResponse::Ok
         )
     }
     pub async fn create_database(
@@ -51,7 +82,7 @@ impl ApiClient {
             GetV1kaikiDatabasesByIdResponse::Ok
         )
     }
-    pub async fn delete_database(&self, id: &str) -> anyhow::Result<Database200Response4> {
+    pub async fn delete_database(&self, id: &str) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .delete_v1kaiki_databases_by_id(DeleteV1kaikiDatabasesByIdRequest {
@@ -63,10 +94,10 @@ impl ApiClient {
         api_success!(
             response,
             DeleteV1kaikiDatabasesByIdRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
-    pub async fn start_database(&self, id: &str) -> anyhow::Result<Database200Response4> {
+    pub async fn start_database(&self, id: &str) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_start(PostV1kaikiDatabasesByIdStartRequest {
@@ -78,10 +109,10 @@ impl ApiClient {
         api_success!(
             response,
             PostV1kaikiDatabasesByIdStartRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
-    pub async fn stop_database(&self, id: &str) -> anyhow::Result<Database200Response4> {
+    pub async fn stop_database(&self, id: &str) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_stop(PostV1kaikiDatabasesByIdStopRequest {
@@ -93,14 +124,14 @@ impl ApiClient {
         api_success!(
             response,
             PostV1kaikiDatabasesByIdStopRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
     pub async fn database_operation(
         &self,
         id: &str,
         operation_id: uuid::Uuid,
-    ) -> anyhow::Result<Database200Response4> {
+    ) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_operations_by_operation_id(
@@ -122,12 +153,13 @@ impl ApiClient {
         &self,
         id: &str,
         direct: bool,
+        user_id: Option<uuid::Uuid>,
     ) -> anyhow::Result<Connection200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_connection(GetV1kaikiDatabasesByIdConnectionRequest {
                 query: GetV1kaikiDatabasesByIdConnectionRequestQuery {
-                    user_id: None,
+                    user_id,
                     mode: direct.then(|| "direct".to_owned()),
                 },
                 path: GetV1kaikiDatabasesByIdConnectionRequestPath {
@@ -161,7 +193,7 @@ impl ApiClient {
         id: &str,
         body: BranchRequestBody2,
         idempotency_key: uuid::Uuid,
-    ) -> anyhow::Result<Database200Response4> {
+    ) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .post_v1kaiki_databases_by_id_branches(PostV1kaikiDatabasesByIdBranchesRequest {
@@ -177,14 +209,14 @@ impl ApiClient {
         api_success!(
             response,
             PostV1kaikiDatabasesByIdBranchesRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
     pub async fn delete_database_branch(
         &self,
         id: &str,
         branch_id: &str,
-    ) -> anyhow::Result<Database200Response4> {
+    ) -> anyhow::Result<Database200Response2> {
         let response = self
             .platform()?
             .delete_v1kaiki_databases_by_id_branches_by_branch_id(
@@ -199,7 +231,7 @@ impl ApiClient {
         api_success!(
             response,
             DeleteV1kaikiDatabasesByIdBranchesByBranchIdRequest,
-            DeleteV1kaikiDatabasesByIdResponse::Ok | DeleteV1kaikiDatabasesByIdResponse::Accepted
+            PostV1kaikiDatabasesResponse::Ok | PostV1kaikiDatabasesResponse::Accepted
         )
     }
     pub async fn database_branch_connection(
@@ -207,13 +239,14 @@ impl ApiClient {
         id: &str,
         branch_id: &str,
         direct: bool,
+        user_id: Option<uuid::Uuid>,
     ) -> anyhow::Result<Connection200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_branches_by_branch_id_connection(
                 GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequest {
                     query: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestQuery {
-                        user_id: None,
+                        user_id,
                         mode: direct.then(|| "direct".to_owned()),
                     },
                     path: GetV1kaikiDatabasesByIdBranchesByBranchIdConnectionRequestPath {
@@ -229,15 +262,44 @@ impl ApiClient {
             GetV1kaikiDatabasesByIdConnectionResponse::Ok
         )
     }
+    pub async fn database_users(
+        &self,
+        id: uuid::Uuid,
+        branch_id: &str,
+    ) -> anyhow::Result<User200Response> {
+        let response = self
+            .platform()?
+            .get_v1kaiki_databases_by_id_branches_by_branch_id_users(
+                GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequest {
+                    path: GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequestPath {
+                        id,
+                        branch_id: branch_id.to_string(),
+                    },
+                },
+            )
+            .await?;
+        api_success!(
+            response,
+            GetV1kaikiDatabasesByIdBranchesByBranchIdUsersRequest,
+            GetV1kaikiDatabasesByIdBranchesByBranchIdUsersResponse::Ok
+        )
+    }
+
     pub async fn database_attachment_targets(
         &self,
         id: uuid::Uuid,
+        project_id: uuid::Uuid,
     ) -> anyhow::Result<AttachmentTarget200Response> {
         let response = self
             .platform()?
             .get_v1kaiki_databases_by_id_attachment_targets(
                 GetV1kaikiDatabasesByIdAttachmentTargetsRequest {
                     path: GetV1kaikiDatabasesByIdAttachmentTargetsRequestPath { id },
+                    query: GetV1kaikiDatabasesByIdAttachmentTargetsRequestQuery {
+                        project_ids: Some(project_id.to_string()),
+                        search: None,
+                        after: None,
+                    },
                 },
             )
             .await?;

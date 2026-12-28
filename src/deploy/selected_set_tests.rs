@@ -12,6 +12,9 @@ async fn saved_set_retry_does_not_resolve_changed_service_membership() {
     let project_id = Uuid::now_v7();
     let key = Uuid::now_v7();
     let pending = PendingCommand {
+        operation_id: None,
+        jobs: Vec::new(),
+        approval_pending: false,
         project_id,
         environment_id: Uuid::now_v7(),
         environment_selector: "production".into(),

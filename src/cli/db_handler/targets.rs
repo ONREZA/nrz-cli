@@ -12,6 +12,10 @@ pub(super) struct Target<'a> {
     provider_branch_id: Uuid,
     branch_name: &'a str,
     main: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    family_credential: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_list_users: Option<bool>,
     pooler_available: Option<bool>,
 }
 
@@ -53,6 +57,8 @@ pub(super) fn binding_targets(
                 provider_branch_id: branch.id,
                 branch_name: &branch.name,
                 main: main == Some(branch.id),
+                family_credential: branch.family_credential,
+                can_list_users: branch.can_list_users,
                 pooler_available: branch.pooler_available,
             });
         }
@@ -67,7 +73,9 @@ pub(super) async fn cmd_targets(
     json: bool,
     workspace: &str,
 ) -> anyhow::Result<()> {
-    let data = client.database_attachment_targets(database).await?;
+    let data = client
+        .approved_step(async |api| api.database_attachment_targets(database, project).await)
+        .await?;
     anyhow::ensure!(
         data.database.id == database,
         "binding targets belong to another database"
@@ -98,14 +106,32 @@ pub(super) async fn cmd_targets(
         };
         eprintln!("View current bindings");
         eprintln!("  {config}");
+        if targets.iter().any(|t| t.family_credential == Some(true)) {
+            eprintln!("{FAMILY_CREDENTIAL_NOTICE}");
+        }
+        if targets.iter().any(|t| t.can_list_users == Some(true)) {
+            eprintln!(
+                "For branches marked 'list roles', use nrz db users {database} --branch-id <provider-branch-id> with the same workspace or token. Approval may be required. Add --user-id <role-id> to the binding command for a separate role."
+            );
+        }
         eprintln!("Create or update a binding");
         for t in targets {
             eprintln!(
-                "{} / {} / {}{}",
+                "{} / {} / {}{}{}{}",
                 output::terminal_line(t.service_name),
                 output::terminal_line(t.environment_name),
                 output::terminal_line(t.branch_name),
-                if t.main { " (main)" } else { "" }
+                if t.main { " (main)" } else { "" },
+                if t.family_credential == Some(true) {
+                    " (shared primary password)"
+                } else {
+                    ""
+                },
+                if t.can_list_users == Some(true) {
+                    " (list roles)"
+                } else {
+                    ""
+                }
             );
             eprintln!(
                 "  {config} --service-id {} --product-environment-id {} --owner-product-environment-id {} --provider-branch-id {}",

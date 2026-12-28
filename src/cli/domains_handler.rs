@@ -15,16 +15,34 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
-    let (client, project_id) = crate::cli::remote::project_client(
-        token,
-        workspace,
-        args.project_id.as_deref(),
-        config,
-        json,
-    )
-    .await?;
+    if let DomainsCommand::Zones {
+        search,
+        cursor,
+        limit,
+    } = &args.command
+    {
+        let client = ApiClient::authenticated(&crate::auth::resolve_token(token, workspace)?)?;
+        let response = client
+            .domain_zones(search.clone(), cursor.clone(), *limit)
+            .await?;
+        if json {
+            output::json_output(&response);
+        } else {
+            for zone in &response.domains {
+                eprintln!("{}  {}", zone.id, output::terminal_line(&zone.zone_name));
+            }
+            if let Some(cursor) = response.next {
+                eprintln!("Next page: --cursor {}", output::terminal_line(&cursor));
+            }
+        }
+        return Ok(());
+    }
+    let client =
+        crate::auth::connect_workflow(token, workspace, json, output::Phase::Domains).await?;
+    let project_id = nrz::config::resolve_project_id(args.project_id.as_deref(), config)?;
 
     match args.command {
+        DomainsCommand::Zones { .. } => unreachable!(),
         DomainsCommand::List => list(&client, &project_id, json).await,
         DomainsCommand::Add {
             domain,
@@ -54,7 +72,7 @@ pub async fn run(
 
 async fn list(client: &ApiClient, project_id: &str, json: bool) -> anyhow::Result<()> {
     let resp = client
-        .project_domains(project_id)
+        .approved_step(async |api| api.project_domains(project_id).await)
         .await
         .context("failed to fetch domains")?;
 
@@ -128,11 +146,7 @@ async fn add(
     };
     let env_id = context.product_environment_id;
 
-    let zones = client
-        .domain_zones()
-        .await
-        .context("failed to list connected domain zones")?;
-    let (zone_id, label) = hostname_zone(domain, &zones.domains)?;
+    let (zone_id, label) = connected_zone(client, domain).await?;
     validate_www_redirect(&label, redirect_from_www)?;
     let body = nrz_api::HostnameRequestBody {
         additional_properties: Default::default(),
@@ -144,7 +158,7 @@ async fn add(
         replace_record_ids: None,
     };
     let resp = client
-        .attach_hostname(zone_id, body)
+        .approved_step(async |api| api.attach_hostname(zone_id, body.clone()).await)
         .await
         .context("failed to add domain")?;
 
@@ -184,12 +198,12 @@ async fn remove(
     let domain = find_project_domain(client, project_id, domain_id).await?;
     if let Some(zone) = domain.managed_dns_zone.as_ref() {
         client
-            .detach_hostname(zone.id, domain.id)
+            .approved_step(async |api| api.detach_hostname(zone.id, domain.id).await)
             .await
             .context("failed to remove domain")?;
     } else if domain.dns_mode == nrz_api::DomainResponseItemDnsMode::PlatformSubdomain {
         client
-            .delete_platform_subdomain(project_id, domain.id)
+            .approved_step(async |api| api.delete_platform_subdomain(project_id, domain.id).await)
             .await
             .context("failed to remove platform subdomain")?;
     } else {
@@ -222,7 +236,7 @@ async fn verify(
         .ok_or_else(|| anyhow::anyhow!("domain is not attached to a workspace domain"))?;
 
     let resp = client
-        .verify_domain_zone(zone_id)
+        .approved_step(async |api| api.verify_domain_zone(zone_id).await)
         .await
         .context("failed to verify domain")?;
 
@@ -258,7 +272,7 @@ async fn find_project_domain(
 ) -> anyhow::Result<Domain> {
     let binding_id: uuid::Uuid = domain_id.parse().context("invalid domain binding ID")?;
     client
-        .project_domains(project_id)
+        .approved_step(async |api| api.project_domains(project_id).await)
         .await
         .context("failed to fetch domains")?
         .domains
@@ -267,17 +281,50 @@ async fn find_project_domain(
         .ok_or_else(|| anyhow::anyhow!("domain not found in project: {domain_id}"))
 }
 
-/// Resolve an FQDN to the most specific connected zone and a relative DNS label.
-pub(crate) fn hostname_zone(
-    domain: &str,
-    zones: &[nrz_api::DomainResponse2Item],
-) -> anyhow::Result<(uuid::Uuid, String)> {
+fn ascii_hostname(domain: &str) -> anyhow::Result<String> {
     let domain = domain.strip_suffix('.').unwrap_or(domain);
     let url::Host::Domain(domain) = url::Host::parse(domain).context("invalid domain name")? else {
         bail!("a domain name is required, not an IP address");
     };
-    let zone = zones
-        .iter()
+    Ok(domain)
+}
+
+// Every registrable candidate ends in the same two labels. Retain only
+// the most specific match across pages, regardless of the listing order.
+async fn connected_zone(client: &ApiClient, domain: &str) -> anyhow::Result<(uuid::Uuid, String)> {
+    let domain = ascii_hostname(domain)?;
+    let start = domain
+        .rmatch_indices('.')
+        .nth(1)
+        .map_or(0, |(index, _)| index + 1);
+    let mut cursor = None;
+    let mut best = None;
+    let mut poll = client.polling()?;
+    loop {
+        let page = poll()
+            .approved_step(async |api| {
+                api.domain_zones(Some(domain[start..].to_string()), cursor.clone(), 200)
+                    .await
+            })
+            .await
+            .context("failed to list connected domain zones")?;
+        best = matching_zone(&domain, page.domains.iter().chain(&best)).cloned();
+        let Some(next) = page.next else {
+            break;
+        };
+        if cursor.as_ref().is_some_and(|last| last >= &next) {
+            bail!("DNS zone cursor did not advance");
+        }
+        cursor = Some(next);
+    }
+    hostname_zone(&domain, best.as_slice())
+}
+
+fn matching_zone<'a>(
+    domain: &str,
+    zones: impl Iterator<Item = &'a nrz_api::Domain200ResponseDomain>,
+) -> Option<&'a nrz_api::Domain200ResponseDomain> {
+    zones
         .filter(|zone| {
             domain == zone.zone_name
                 || domain
@@ -285,6 +332,15 @@ pub(crate) fn hostname_zone(
                     .is_some_and(|prefix| prefix.ends_with('.'))
         })
         .max_by_key(|zone| zone.zone_name.len())
+}
+
+/// Resolve an FQDN to the most specific connected zone and a relative DNS label.
+pub(crate) fn hostname_zone(
+    domain: &str,
+    zones: &[nrz_api::Domain200ResponseDomain],
+) -> anyhow::Result<(uuid::Uuid, String)> {
+    let domain = ascii_hostname(domain)?;
+    let zone = matching_zone(&domain, zones.iter())
         .context("no connected workspace zone matches this hostname; connect the domain first")?;
     let label = if domain == zone.zone_name {
         "@".to_string()

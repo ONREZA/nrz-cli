@@ -1,9 +1,10 @@
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 use anyhow::Context;
 use clap::{Args, Subcommand};
 use nrz_api::{
-    ExpectedGenerationRequestBody, PlanRequestBody, PreviewPublicationRequestBody,
+    ExpectedGenerationRequestBody, Plan200Response, Plan200ResponseResourceMode, PlanRequestBody,
+    PreviewPublicationRequestBody, ProductFork200Response, ProductFork200ResponseOperationState,
     PublishServiceRequestBody, UpdateRequestBody,
 };
 use serde::de::DeserializeOwned;
@@ -43,6 +44,10 @@ pub enum ForkAction {
         spec: PathBuf,
     },
     /// Show the copy, its source versions, resources and current cleanup receipts
+    ///
+    /// For SERVICE_ACCESS, check the latest operation.pendingServiceAccess for
+    /// missing grants on the target. Source bindings may have changed.
+    /// Verify hidden roles before granting kaiki.roles.use.
     Show { fork_id: Uuid },
     /// Update selected Services while keeping the copy's database and test data
     Update {
@@ -68,6 +73,9 @@ pub enum ForkAction {
 #[derive(Subcommand)]
 pub enum ForkPolicyAction {
     /// Read the policy and its current runs
+    ///
+    /// With hidden: true, runs may omit pullRequest and headSha.
+    /// Review the complete policy before saving any changes.
     Show,
     /// Replace the policy at the expected generation using a JSON document
     Set {
@@ -116,9 +124,74 @@ fn display(value: &impl serde::Serialize, json: bool) -> anyhow::Result<()> {
     if json {
         output::json_output(&value);
     } else {
-        eprintln!("{}", serde_json::to_string_pretty(&value)?);
+        if value["hidden"] == true {
+            eprintln!(
+                "Some details are outside your visibility. Lists may be incomplete. Do not use partial output as a replacement policy."
+            );
+        }
+        eprintln!(
+            "{}",
+            output::terminal_text(&serde_json::to_string_pretty(&value)?)
+        );
     }
     Ok(())
+}
+
+fn plan_service_access(plan: &Plan200Response) {
+    let selected: HashSet<_> = plan
+        .resources
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.mode,
+                Plan200ResponseResourceMode::Fork | Plan200ResponseResourceMode::Undecided
+            )
+        })
+        .map(|r| r.source_database_environment_id)
+        .collect();
+    if plan
+        .bindings
+        .iter()
+        .any(|b| selected.contains(&b.source_database_environment_id))
+    {
+        eprintln!(
+            "A database fork copies SQL binding settings without access grants. If creation waits at SERVICE_ACCESS, check pendingServiceAccess with nrz fork --product-id {} show <FORK_ID>. Grant kaiki.roles.use only for the listed services and target roles after review.",
+            plan.parent.product_id
+        );
+    }
+}
+
+fn service_access(result: &ProductFork200Response) {
+    let op = &result.operation;
+    if op.state != ProductFork200ResponseOperationState::Preparing
+        || op.failure_stage.as_deref() != Some("SERVICE_ACCESS")
+    {
+        return;
+    }
+    eprintln!(
+        "Waiting for kaiki.roles.use in targetEnvironmentId {}.",
+        op.target_environment_id
+    );
+    let pending = op.pending_service_access.as_deref().unwrap_or_default();
+    if pending.is_empty() {
+        eprintln!(
+            "No missing grants are visible. Ask a workspace administrator to check the target bindings."
+        );
+        return;
+    }
+    for entry in pending {
+        let selection = match entry.role_id.as_deref() {
+            Some(role) => format!("roleId {}", output::terminal_line(role)),
+            None => "role hidden · verify the target role before granting access".to_owned(),
+        };
+        eprintln!(
+            "  serviceId {} · targetDatabaseEnvironmentId {} · {selection}",
+            entry.service_id, entry.target_database_environment_id
+        );
+    }
+    eprintln!(
+        "Use nrz access catalog to confirm the target roles. Review missing grants with nrz access plan <FILE> before applying them."
+    );
 }
 
 pub async fn fork(
@@ -131,10 +204,11 @@ pub async fn fork(
     let id = args.product_id;
     let result = match args.action {
         ForkAction::Plan { spec } => {
-            return display(
-                &client.plan_product_fork(id, read_spec(&spec)?).await?,
-                json,
-            );
+            let plan = client.plan_product_fork(id, read_spec(&spec)?).await?;
+            if !json {
+                plan_service_access(&plan);
+            }
+            return display(&plan, json);
         }
         ForkAction::Usage { fork_id } => {
             return display(&client.product_fork_usage(id, fork_id).await?, json);
@@ -161,6 +235,16 @@ pub async fn fork(
                         .await?
                 }
             };
+            if !json && response.approval_window_required == Some(true) {
+                eprintln!(
+                    "Open a temporary approval window for the Git fork actions. The account that saved the policy can request each required approval with nrz access request."
+                );
+            }
+            if !json && response.reapproval_required == Some(true) {
+                eprintln!(
+                    "Git fork policy needs approval again. Review new SQL bindings and current approval requirements, then save the complete policy with nrz fork --product-id {id} policy {source_id} set --spec <FILE>."
+                );
+            }
             return display(&response, json);
         }
         ForkAction::Create { spec } => {
@@ -183,6 +267,9 @@ pub async fn fork(
             client.delete_product_fork(id, fork_id).await?
         }
     };
+    if !json {
+        service_access(&result);
+    }
     display(&result, json)
 }
 

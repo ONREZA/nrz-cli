@@ -73,10 +73,11 @@ pub async fn run(
         std::collections::HashMap::new()
     } else {
         let project_id = config::resolve_project_id(None, config)?;
-        let client = auth::connect_workspace(
+        let client = auth::connect_workflow(
             token,
             workspace.or(config.project.workspace.as_deref()),
             json,
+            output::Phase::Dev,
         )
         .await?;
         let source_ref = args.db_branch.as_deref().or(config.db_branch());

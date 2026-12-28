@@ -23,7 +23,7 @@ impl ApiClient {
     pub async fn create_cli_source(
         &self,
         product_id: uuid::Uuid,
-    ) -> anyhow::Result<Service200ResponseSource> {
+    ) -> anyhow::Result<Source200Response> {
         let response = self
             .platform()?
             .post_v1projects_by_id_sources(PostV1projectsByIdSourcesRequest {
@@ -42,7 +42,7 @@ impl ApiClient {
         product_id: uuid::Uuid,
         git_url: String,
         git_connection_id: Option<uuid::Uuid>,
-    ) -> anyhow::Result<Service200ResponseSource> {
+    ) -> anyhow::Result<Source200Response> {
         let mut body = serde_json::json!({ "sourceType": "GIT", "gitUrl": git_url });
         if let Some(connection) = git_connection_id {
             body["gitConnectionId"] = serde_json::json!(connection);
@@ -60,49 +60,47 @@ impl ApiClient {
             PostV1projectsByIdSourcesResponse::Ok
         )
     }
-    pub async fn configure_service(
+    pub async fn update_service(
         &self,
         product_id: uuid::Uuid,
-        service_id: Option<uuid::Uuid>,
+        service_id: uuid::Uuid,
+        body: ServiceRequestBody2,
+    ) -> anyhow::Result<Service200Response2> {
+        let response = self
+            .platform()?
+            .patch_v1projects_by_id_services_by_service_id(
+                PatchV1projectsByIdServicesByServiceIdRequest {
+                    path: PatchV1projectsByIdServicesByServiceIdRequestPath {
+                        id: product_id,
+                        service_id,
+                    },
+                    body,
+                },
+            )
+            .await?;
+        api_success!(
+            response,
+            PatchV1projectsByIdServicesByServiceIdRequest,
+            PostV1projectsByIdServicesResponse::Ok
+        )
+    }
+    pub async fn create_service(
+        &self,
+        product_id: uuid::Uuid,
         body: ServiceRequestBody,
     ) -> anyhow::Result<Service200Response2> {
-        if let Some(service_id) = service_id {
-            let response = self
-                .platform()?
-                .patch_v1projects_by_id_services_by_service_id(
-                    PatchV1projectsByIdServicesByServiceIdRequest {
-                        path: PatchV1projectsByIdServicesByServiceIdRequestPath {
-                            id: product_id,
-                            service_id,
-                        },
-                        body: ServiceRequestBody2 {
-                            name: body.name,
-                            source_id: body.source_id,
-                            source_ref: body.source_ref,
-                            root_directory: body.root_directory,
-                        },
-                    },
-                )
-                .await?;
-            api_success!(
-                response,
-                PatchV1projectsByIdServicesByServiceIdRequest,
-                PostV1projectsByIdServicesResponse::Ok
-            )
-        } else {
-            let response = self
-                .platform()?
-                .post_v1projects_by_id_services(PostV1projectsByIdServicesRequest {
-                    path: PostV1projectsByIdServicesRequestPath { id: product_id },
-                    body,
-                })
-                .await?;
-            api_success!(
-                response,
-                PostV1projectsByIdServicesRequest,
-                PostV1projectsByIdServicesResponse::Ok
-            )
-        }
+        let response = self
+            .platform()?
+            .post_v1projects_by_id_services(PostV1projectsByIdServicesRequest {
+                path: PostV1projectsByIdServicesRequestPath { id: product_id },
+                body,
+            })
+            .await?;
+        api_success!(
+            response,
+            PostV1projectsByIdServicesRequest,
+            PostV1projectsByIdServicesResponse::Ok
+        )
     }
 
     pub async fn remove_service(

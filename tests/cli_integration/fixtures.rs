@@ -1,7 +1,6 @@
 use super::*;
 use axum::{
     Json, Router,
-    body::Bytes,
     http::StatusCode,
     response::IntoResponse,
     routing::{delete, get, post},
@@ -90,25 +89,30 @@ pub(super) fn spawn_preview_access_mock() -> String {
     support::api_mock::spawn(app)
 }
 
-pub(super) fn spawn_device_flow_mock() -> String {
+pub(super) fn spawn_device_flow_mock(expected: serde_json::Value) -> String {
+    let expires_in = expected
+        .get("expires_in")
+        .and_then(serde_json::Value::as_i64);
     let app = Router::new()
         .route(
             "/v1/device/",
-            post(|body: Bytes| async move {
-                assert!(body.is_empty(), "device code request body must be empty");
-                Json(json!({
-                    "device_code": "0123456789abcdef0123456789abcdef01234567",
-                    "user_code": "ABCD-EFGH",
-                    "verification_uri": "https://example.test/device",
-                    "verification_uri_complete": "https://example.test/device?code=ABCD-EFGH",
-                    "expires_in": 60,
-                    "interval": 1
-                }))
+            post(move |Json(body): Json<serde_json::Value>| {
+                assert_eq!(body, expected);
+                async move {
+                    Json(json!({
+                        "device_code": "0123456789abcdef0123456789abcdef01234567",
+                        "user_code": "ABCD-EFGH",
+                        "verification_uri": "https://example.test/device",
+                        "verification_uri_complete": "https://example.test/device?code=ABCD-EFGH",
+                        "expires_in": 60,
+                        "interval": 1
+                    }))
+                }
             }),
         )
         .route(
             "/v1/device/token",
-            post(|Json(body): Json<serde_json::Value>| async move {
+            post(move |Json(body): Json<serde_json::Value>| async move {
                 assert_eq!(
                     body["device_code"],
                     "0123456789abcdef0123456789abcdef01234567"
@@ -119,7 +123,7 @@ pub(super) fn spawn_device_flow_mock() -> String {
                 );
                 Json(json!({
                     "access_token": "access-token",
-                    "expires_in": 3600,
+                    "expires_in":expires_in,
                     "token_type": "Bearer",
                     "workspace_slug": "test-workspace",
                     "workspace_name": "Test Workspace"

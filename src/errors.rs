@@ -161,3 +161,26 @@ pub(crate) fn request_details(
     }
     details
 }
+
+pub(crate) fn pending_approval(error: &anyhow::Error) -> Option<(uuid::Uuid, &str)> {
+    let api = error
+        .chain()
+        .find_map(|e| e.downcast_ref::<crate::api::StructuredApiError>())?;
+    let details = api.details.as_ref()?;
+    if api.status != reqwest::StatusCode::CONFLICT || details["reason"] != "APPROVAL_REQUIRED" {
+        return None;
+    }
+    let id = uuid::Uuid::parse_str(details["requestId"].as_str()?).ok()?;
+    let digest = details["digest"].as_str()?;
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some((id, digest))
+}
+
+pub(crate) fn approval_required(error: &anyhow::Error) -> Option<CliError> {
+    let (id, digest) = pending_approval(error)?;
+    Some(CliError::new("APPROVAL_REQUIRED", format!(
+        "Approval required for {id} (digest {digest}). After approval, repeat the same command with --access-request-id {id}."
+    )).details(serde_json::json!({"requestId":id,"digest":digest})))
+}

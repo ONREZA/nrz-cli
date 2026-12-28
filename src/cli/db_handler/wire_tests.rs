@@ -80,7 +80,7 @@ async fn serve(
 fn branch_json() -> Value {
     json!({"id":"preview/../branch?scope=other","name":"preview","database_id":"provider-db",
         "created_at":"2026-09-12T00:00:00Z","updated_at":"2026-09-12T00:00:00Z",
-        "desired_state":"active","external_generation":1,"fork_kind":"branch","integration_annotations":{},"labels":{},
+        "permissions":["kaiki.sql.execute"],"desired_state":"active","external_generation":1,"fork_kind":"branch","integration_annotations":{},"labels":{},
         "lifecycle_phase":"active","protected":false,"resource_version":1,"status":"active"})
 }
 fn connection() -> Value {
@@ -161,10 +161,11 @@ async fn branch_requests_encode_identifiers_and_preserve_list_metadata() {
     .await;
     let branches = client.database_branches(DB).await.unwrap();
     let branch: Branch = branches.into_iter().next().unwrap().into();
+    assert_eq!(branch.permissions, ["kaiki.sql.execute"]);
     assert_eq!(branch.is_preview_branch, Some(true));
     assert_eq!(branch.status.as_deref(), Some("active"));
     let uri = client
-        .database_branch_connection(DB, &branch.id, false)
+        .database_branch_connection(DB, &branch.id, false, None)
         .await
         .unwrap()
         .connection_uri;
@@ -234,9 +235,10 @@ async fn database_controls_send_no_body_and_keep_operation_acknowledgements() {
         OPERATION.parse::<uuid::Uuid>().unwrap()
     );
     assert!(
-        fetch_connection_uri(&client, DB, true, None)
+        fetch_selected_uri(&client, DB, true, None, Some(ConnectionMode::Direct), None)
             .await
             .unwrap()
+            .connection_uri
             .ends_with("sslmode=require")
     );
     cmd_delete(&client, DB, true, true).await.unwrap();
@@ -315,17 +317,33 @@ async fn attachment_preserves_explicit_targets_and_rejects_another_binding() {
         use_pooler: Some(true),
         ..Default::default()
     };
-    for (changed, confirmed) in [
-        (false, Some(true)),
-        (false, None),
-        (false, Some(false)),
-        (true, Some(true)),
+    let named = Some(Some(uuid::Uuid::now_v7()));
+    let primary = Some(None);
+    for (changed, confirmed, requested_role, observed_role) in [
+        (false, Some(true), None, None),
+        (false, None, None, None),
+        (false, Some(false), None, None),
+        (true, Some(true), None, None),
+        (false, Some(true), None, named),
+        (false, Some(true), None, primary),
+        (false, Some(true), named, None),
+        (false, Some(true), named, named),
+        (false, Some(true), primary, primary),
+        (false, Some(true), primary, None),
+        (false, Some(true), primary, named),
+        (false, Some(true), named, primary),
+        (false, Some(true), named, Some(Some(uuid::Uuid::now_v7()))),
     ] {
+        let body = nrz_api::AttachmentRequestBody2 {
+            managed_user_id: requested_role,
+            ..body.clone()
+        };
         let response = nrz_api::Database200ResponseDatumProjectAttachment {
             managed_database_id: DB.parse().unwrap(),
             project_id: PROJECT.parse().unwrap(),
             service_id: body.service_id,
             use_pooler: confirmed,
+            managed_user_id: observed_role,
             product_environment_id: body.product_environment_id,
             owner_product_environment_id: body.owner_product_environment_id,
             provider_branch_id: if changed {
@@ -354,6 +372,8 @@ async fn attachment_preserves_explicit_targets_and_rejects_another_binding() {
             );
         } else if confirmed != body.use_pooler {
             assert!(result.unwrap_err().to_string().contains("connection mode"));
+        } else if requested_role != observed_role {
+            assert!(result.unwrap_err().to_string().contains("database role"));
         } else {
             assert_eq!(result.unwrap().provider_branch_id, body.provider_branch_id);
         }
@@ -398,7 +418,26 @@ async fn native_branch_deletion_resolves_names_before_admission_without_connecti
             status: 200,
             key: None,
             method: "GET",
-            path: "/v1/kaiki/databases/".into(),
+            path: "/v1/kaiki/databases/?search=primary&limit=200".into(),
+            body: None,
+            response: serde_json::to_value(nrz_api::Database200Response {
+                data: vec![nrz_api::Database200ResponseDatum {
+                    id: CHILD.parse().unwrap(),
+                    db_name: "primary-backup".into(),
+                    ..Default::default()
+                }],
+                next: Some(Some(format!("1780000000000000:{CHILD}"))),
+                ..Default::default()
+            })
+            .unwrap(),
+        },
+        Exchange {
+            status: 200,
+            key: None,
+            method: "GET",
+            path: format!(
+                "/v1/kaiki/databases/?cursor=1780000000000000%3A{CHILD}&search=primary&limit=200"
+            ),
             body: None,
             response: serde_json::to_value(databases).unwrap(),
         },
@@ -486,10 +525,10 @@ async fn create_and_wait_use_the_receipt_without_reading_connection_or_live_data
         assert!(pending.lock().unwrap().is_empty());
         server.abort();
     }
-    let projected = DatabaseOperation::created(
-        serde_json::from_value(accepted).unwrap(),
-        ATTEMPT.parse().unwrap(),
-    );
+    let projected = DatabaseOperation::from(
+        serde_json::from_value::<nrz_api::Database200Response2>(accepted).unwrap(),
+    )
+    .with_key(ATTEMPT.parse().unwrap());
     let serialized = serde_json::to_string(&projected).unwrap();
     assert!(!serialized.contains("password"));
     assert!(!serialized.contains("private-post-password"));
@@ -651,7 +690,7 @@ async fn operation_wait_rejects_foreign_receipts_and_reports_durable_failure() {
         }])
         .await;
         let initial = DatabaseOperation::from(
-            serde_json::from_value::<nrz_api::Database200Response4>(operation(
+            serde_json::from_value::<nrz_api::Database200Response2>(operation(
                 "database.create",
                 "pending",
             ))
@@ -741,21 +780,38 @@ async fn explicit_mode_preserves_passwordless_main_and_branch_addresses() {
             .collect();
         let (client, pending, server) = serve(exchanges).await;
         assert_eq!(
-            fetch_selected_uri(&client, DB, true, branch, Some(ConnectionMode::Direct))
-                .await
-                .unwrap(),
+            fetch_selected_uri(
+                &client,
+                DB,
+                true,
+                branch,
+                Some(ConnectionMode::Direct),
+                None
+            )
+            .await
+            .unwrap()
+            .connection_uri,
             direct
         );
         assert_eq!(
-            fetch_selected_uri(&client, DB, true, branch, None)
+            fetch_selected_uri(&client, DB, true, branch, None, None)
                 .await
-                .unwrap(),
+                .unwrap()
+                .connection_uri,
             pooled
         );
         assert_eq!(
-            fetch_selected_uri(&client, DB, true, branch, Some(ConnectionMode::Pooled))
-                .await
-                .unwrap(),
+            fetch_selected_uri(
+                &client,
+                DB,
+                true,
+                branch,
+                Some(ConnectionMode::Pooled),
+                None
+            )
+            .await
+            .unwrap()
+            .connection_uri,
             pooled
         );
         assert!(pending.lock().unwrap().is_empty());
@@ -804,6 +860,42 @@ fn credential_read(path: &str, status: u16, response: Value) -> Exchange {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn credential_retries_preserve_additional_role_without_releasing_a_family_password() {
+    let user = uuid::Uuid::now_v7();
+    for branch in [None, Some(PROJECT)] {
+        let endpoint = branch.map(|b| format!("/branches/{b}")).unwrap_or_default();
+        let path =
+            format!("/v1/kaiki/databases/{DB}{endpoint}/connection?user_id={user}&mode=direct");
+        let mut shared = connection();
+        shared["familyCredential"] = json!(true);
+        let (client, pending, server) = serve(vec![
+            credential_read(&path, 503, json!({"code":"POSTGRES_ROUTE_PENDING"})),
+            credential_read(&path, 200, connection()),
+            credential_read(&path, 200, shared),
+        ])
+        .await;
+        let fetch = || {
+            fetch_selected_uri(
+                &client,
+                DB,
+                true,
+                branch,
+                Some(ConnectionMode::Direct),
+                Some(user),
+            )
+        };
+        let result = fetch().await.unwrap();
+        assert_eq!(result.connection_uri, connection()["connection_uri"]);
+        assert!(result.family_credential.is_none());
+        let error = fetch().await.err().unwrap().to_string();
+        assert!(error.contains("shared primary password"));
+        assert!(!error.contains("postgres://"));
+        assert!(pending.lock().unwrap().is_empty());
+        server.abort();
+    }
+}
+
 #[tokio::test]
 async fn retries_only_pending_credentials_for_the_selected_branch() {
     let path = format!("/v1/kaiki/databases/{DB}/branches/{PROJECT}/connection?mode=direct");
@@ -812,10 +904,17 @@ async fn retries_only_pending_credentials_for_the_selected_branch() {
         credential_read(&path, 200, connection()),
     ])
     .await;
-    let uri = fetch_connection_uri(&client, DB, true, Some(PROJECT))
-        .await
-        .unwrap();
-    assert_eq!(uri, connection()["connection_uri"]);
+    let uri = fetch_selected_uri(
+        &client,
+        DB,
+        true,
+        Some(PROJECT),
+        Some(ConnectionMode::Direct),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(uri.connection_uri, connection()["connection_uri"]);
     assert!(pending.lock().unwrap().is_empty());
     server.abort();
 }
@@ -840,9 +939,10 @@ async fn credentials_wait_for_the_route_across_long_repeated_retry_delays() {
     ])
     .await;
     let start = tokio::time::Instant::now();
-    let uri = fetch_selected_uri(&client, DB, true, None, None)
+    let uri = fetch_selected_uri(&client, DB, true, None, None, None)
         .await
-        .unwrap();
+        .unwrap()
+        .connection_uri;
     assert_eq!(uri, connection()["connection_uri"]);
     assert!(start.elapsed() >= std::time::Duration::from_secs(180));
     assert!(pending.lock().unwrap().is_empty());
@@ -855,9 +955,10 @@ async fn conflicts_and_other_unavailability_are_not_retried() {
     for (status, code) in [(409, "OPERATION_IN_PROGRESS"), (503, "SERVICE_UNAVAILABLE")] {
         let (client, _, server) =
             serve(vec![credential_read(&path, status, json!({"code":code}))]).await;
-        let error = fetch_selected_uri(&client, DB, true, None, None)
+        let error = fetch_selected_uri(&client, DB, true, None, None, None)
             .await
-            .unwrap_err();
+            .err()
+            .unwrap();
         assert_eq!(
             error
                 .downcast_ref::<crate::api::StructuredApiError>()
@@ -876,6 +977,7 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
     let consumer = uuid::Uuid::now_v7();
     let workspace_env = uuid::Uuid::now_v7();
     let main = uuid::Uuid::now_v7();
+    let branch = uuid::Uuid::now_v7();
     let other = uuid::Uuid::now_v7();
     let catalog = json!({
         "database": {"id":DB, "ownerProductId":other, "mainBranchId":main},
@@ -892,7 +994,8 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
             {"productEnvironmentId":other,"workspaceEnvironmentId":other,"name":"dev","type":"DEVELOPMENT"}
         ],
         "nativeBranchChoices":[
-            {"id":main,"name":"main","canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner,"poolerAvailable":false},
+            {"id":main,"name":"main","familyCredential":true,"canListUsers":true,"canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner,"poolerAvailable":false},
+            {"id":branch,"name":"staging","canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner,"poolerAvailable":true},
             {"id":other,"name":"unauthorized","canAttach":true,"productEnvironmentId":other,"ownerProductEnvironmentId":owner},
             {"id":other,"name":"existing-only","canAttach":false,"productEnvironmentId":consumer,"ownerProductEnvironmentId":owner},
             {"id":other,"name":"incompatible","canAttach":true,"productEnvironmentId":consumer,"ownerProductEnvironmentId":other}
@@ -900,7 +1003,7 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
     });
     let target_read = |response| Exchange {
         method: "GET",
-        path: format!("/v1/kaiki/databases/{DB}/attachment-targets"),
+        path: format!("/v1/kaiki/databases/{DB}/attachment-targets?projectIds={PROJECT}"),
         status: 200,
         key: None,
         body: None,
@@ -916,14 +1019,21 @@ async fn targets_use_only_visible_branches_for_the_selected_product_and_workspac
     .await;
     let db = DB.parse().unwrap();
     let project = PROJECT.parse().unwrap();
-    let data = client.database_attachment_targets(db).await.unwrap();
+    let data = client
+        .database_attachment_targets(db, project)
+        .await
+        .unwrap();
     let rows = targets::binding_targets(&data, project);
     assert_eq!(
         serde_json::to_value(rows).unwrap(),
         json!([{
             "serviceId":service,"serviceName":"api","productEnvironmentId":consumer,
             "ownerProductEnvironmentId":owner,"environmentName":"prod","providerBranchId":main,
-            "branchName":"main","main":true,"poolerAvailable":false
+            "branchName":"main","main":true,"poolerAvailable":false,"familyCredential":true,"canListUsers":true
+        }, {
+            "serviceId":service,"serviceName":"api","productEnvironmentId":consumer,
+            "ownerProductEnvironmentId":owner,"environmentName":"prod","providerBranchId":branch,
+            "branchName":"staging","main":false,"poolerAvailable":true
         }])
     );
     assert!(targets::binding_targets(&data, uuid::Uuid::now_v7()).is_empty());

@@ -15,7 +15,8 @@ pub(super) async fn register_deployment_source_v2_metadata(
         format!("onreza:deployment-source:{attempt}").as_bytes(),
     );
     let body = source_request_body(attempt, operation_id, manifest, functions)?;
-    let started = Instant::now();
+    let mut started = Instant::now();
+    let mut client = client.clone();
     let mut delay = SOURCE_REGISTRATION_INITIAL_RETRY_DELAY;
 
     loop {
@@ -43,6 +44,11 @@ pub(super) async fn register_deployment_source_v2_metadata(
         match response {
             Ok(Ok(())) => return Ok(()),
             Ok(Err(error)) => {
+                if let Some(approved) = client.approved_retry(&error).await? {
+                    client = approved;
+                    started = Instant::now();
+                    continue;
+                }
                 let Some(retry) = classify_api_retry(&error) else {
                     return Err(map_source_registration_error(
                         error,

@@ -26,7 +26,7 @@ impl ApiClient {
         &self,
         project_id: uuid::Uuid,
         body: AttachmentRequestBody,
-    ) -> anyhow::Result<Attachment200Response> {
+    ) -> anyhow::Result<Attachment200Response2> {
         let response = self
             .platform()?
             .put_v1kv_browser_by_project_id_attachment(PutV1kvBrowserByProjectIdAttachmentRequest {
@@ -37,7 +37,7 @@ impl ApiClient {
         api_success!(
             response,
             PutV1kvBrowserByProjectIdAttachmentRequest,
-            GetV1kvBrowserByProjectIdAttachmentResponse::Ok
+            PutV1kvBrowserByProjectIdAttachmentResponse::Ok
         )
     }
 
@@ -255,7 +255,7 @@ impl ApiClient {
         store_id: uuid::Uuid,
         branch_id: uuid::Uuid,
         body: RequestRequestBody,
-    ) -> anyhow::Result<Request200Response> {
+    ) -> anyhow::Result<Request200Response2> {
         let response = self
             .platform()?
             .post_v1kv_v2stores_by_store_id_branches_by_branch_id_request(

@@ -9,6 +9,7 @@ fn database(id: &str, name: &str, projects: &[&str]) -> ManagedDatabase {
         cu_size: None,
         pg_version: None,
         kaiki_status: None,
+        operations_available: None,
         project_attachments: projects
             .iter()
             .map(|id| ProjectAttachment {
@@ -72,6 +73,34 @@ fn unavailable_limits_do_not_imply_a_plan_or_hide_database_information() {
         assert_eq!(value["capabilitiesUnavailable"], true);
         assert!(value["plan"].is_null());
         assert_eq!(value["allowedCuSizes"], serde_json::json!([]));
+    }
+}
+
+#[test]
+fn operation_availability_survives_both_catalog_and_detail_projection() {
+    for available in [None, Some(false), Some(true)] {
+        let list = ListResponse::from(nrz_api::Database200Response {
+            data: vec![nrz_api::Database200ResponseDatum {
+                operations_available: available,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let info = DbInfoResponse::from(nrz_api::Database200Response3 {
+            operations_available: available,
+            permissions: vec!["kaiki.databases.read".into()],
+            main_branch_permissions: vec!["kaiki.sql.execute".into()],
+            ..Default::default()
+        });
+        assert_eq!(info.permissions, ["kaiki.databases.read"]);
+        assert_eq!(info.main_branch_permissions, ["kaiki.sql.execute"]);
+        for db in [&list.data[0], &info.db] {
+            let value = serde_json::to_value(db).unwrap();
+            assert_eq!(
+                value.get("operationsAvailable"),
+                available.map(serde_json::Value::Bool).as_ref()
+            );
+        }
     }
 }
 
@@ -183,6 +212,43 @@ fn explicit_binding_args() -> ConfigArgs {
         "--functions-default",
         "false",
     ])
+}
+
+#[test]
+fn role_choice_is_explicit_and_never_resets_a_binding_by_omission() {
+    use clap::Parser;
+    let id = uuid::Uuid::now_v7();
+    let mut args = explicit_binding_args();
+    let document = |selection: &ConfigArgs| {
+        serde_json::to_value(binding_body(selection).unwrap().unwrap()).unwrap()
+    };
+    assert!(document(&args).get("managedUserId").is_none());
+    args.user_id = Some(id);
+    assert_eq!(document(&args)["managedUserId"], id.to_string());
+    args.user_id = None;
+    args.primary_role = true;
+    assert_eq!(
+        document(&args).get("managedUserId"),
+        Some(&serde_json::Value::Null)
+    );
+    assert!(
+        ConfigArgs::try_parse_from(["config", "--primary-role", "--user-id", &id.to_string()])
+            .is_err()
+    );
+    assert!(
+        ConfigArgs::try_parse_from(["config", "--user-id", &uuid::Uuid::nil().to_string()])
+            .is_err()
+    );
+    for only in [
+        vec!["config", "--primary-role"],
+        vec![
+            "config",
+            "--user-id",
+            "11111111-1111-4111-8111-111111111111",
+        ],
+    ] {
+        assert!(binding_body(&ConfigArgs::parse_from(only)).is_err());
+    }
 }
 
 #[test]

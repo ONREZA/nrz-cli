@@ -102,14 +102,12 @@ pub(crate) async fn create_preview_access(
     url: Option<String>,
     ttl_seconds: u64,
 ) -> anyhow::Result<PreviewAccessOutput> {
+    let body = nrz_api::PreviewAccessRequestBody {
+        note: Some(note),
+        ttl_seconds: Some(ttl_seconds.try_into().context("preview TTL is too large")?),
+    };
     let resp = client
-        .create_preview_access(
-            project_id,
-            nrz_api::PreviewAccessRequestBody {
-                note: Some(note),
-                ttl_seconds: Some(ttl_seconds.try_into().context("preview TTL is too large")?),
-            },
-        )
+        .approved_step(async |api| api.create_preview_access(project_id, body.clone()).await)
         .await
         .context("failed to create preview access")?;
     if resp.access.project_id != project_id.parse::<uuid::Uuid>()? {
@@ -146,7 +144,7 @@ pub(crate) async fn revoke_preview_access(
     secret_id: &str,
 ) -> anyhow::Result<()> {
     let response = client
-        .revoke_preview_access(project_id, secret_id)
+        .approved_step(async |api| api.revoke_preview_access(project_id, secret_id).await)
         .await
         .context("failed to revoke preview access")?;
     anyhow::ensure!(

@@ -1,5 +1,7 @@
 use anyhow::Context;
-use nrz_api::{Service200Response3Status, ServiceRequestBody};
+use nrz_api::{
+    Service200Response2, Service200Response3Status, ServiceRequestBody, ServiceRequestBody2,
+};
 
 use crate::{api::ApiClient, auth, output};
 
@@ -88,20 +90,32 @@ pub async fn run(
                         output_directory_source: settings.output_directory_source,
                         ..Default::default()
                     };
-                    configure(&client, base.project_id, None, body).await?
+                    let result = client.create_service(base.project_id, body.clone()).await?;
+                    verify(
+                        result,
+                        None,
+                        ServiceRequestBody2 {
+                            name: Some(body.name),
+                            source_id: Some(body.source_id),
+                            source_ref: body.source_ref,
+                            root_directory: body.root_directory,
+                        },
+                    )?
                 }
                 ServicesCommand::Update {
                     service_id,
                     configuration,
                 } => {
-                    let body = ServiceRequestBody {
+                    let body = ServiceRequestBody2 {
                         name: configuration.name,
                         source_id: configuration.source_id,
                         source_ref: configuration.source_ref,
                         root_directory: configuration.root_directory,
-                        ..Default::default()
                     };
-                    configure(&client, configuration.project_id, Some(service_id), body).await?
+                    let result = client
+                        .update_service(configuration.project_id, service_id, body.clone())
+                        .await?;
+                    verify(result, Some(service_id), body)?
                 }
                 ServicesCommand::Delete { .. } => unreachable!(),
             };
@@ -140,18 +154,15 @@ async fn concurrency(
     Ok(result.config)
 }
 
-async fn configure(
-    client: &ApiClient,
-    project_id: uuid::Uuid,
+fn verify(
+    result: Service200Response2,
     service_id: Option<uuid::Uuid>,
-    body: ServiceRequestBody,
+    body: ServiceRequestBody2,
 ) -> anyhow::Result<serde_json::Value> {
-    let result = client
-        .configure_service(project_id, service_id, body.clone())
-        .await?;
     anyhow::ensure!(
         service_id.is_none_or(|id| id == result.service_id)
-            && result.source_id == body.source_id
+            && body.name.is_none_or(|value| value == result.name)
+            && body.source_id.is_none_or(|id| id == result.source_id)
             && body
                 .source_ref
                 .is_none_or(|value| result.source_ref == value)

@@ -3,8 +3,119 @@
 This document is the canonical, machine-readable migration guide for breaking
 `nrz-cli` changes. `CHANGELOG.md` remains the release history; this file explains
 required user actions. Sections marked `UNRELEASED` describe implemented but
-unpublished behavior
-and must receive exact `from`/`to` versions before release.
+unpublished behavior. Specify exact `from` and `to` versions before release.
+
+## UNRELEASED — Device login and workspace access
+
+Device login now requests a key without an expiration unless you specify
+`--expires-in SECONDS` or choose a lifetime in the browser. Existing keys
+retain their expiration. A successful JSON response reports `expires_in: null`
+for a permanent key. Read the initial `awaiting_authorization` challenge from
+the structured auth progress frame on stderr under `details`. Stdout contains
+only the terminal JSON result.
+
+The workspace API replaces `role` with `owner`. Use that flag only for
+ownership. For action checks, run `nrz access permissions --project-id ID`
+or `nrz access explain` for one action and target. A key can narrow what
+the actor may do. `nrz login --full` follows the actor's current access
+for actions available to keys. A preset, named roles or explicit actions
+set a ceiling when consent is granted.
+
+If a command returns `APPROVAL_REQUIRED`, inspect the request with
+`nrz access approvals ID`. After approval, repeat the same command with
+`--access-request-id ID`. For `nrz access apply`, reuse the original
+`--request-id` and reviewed digest. See the [README](../README.md) for
+commands that wait for approval and for resuming multi-step work.
+
+When requesting a key or editing a policy, select deploy hook actions
+independently. `deployments.hooks.read` lists metadata and
+`deployments.hooks.create` returns the new hook's metadata.
+Only grant `deployments.hooks.reveal` to actors who should receive the secret
+URL and be able to trigger builds. Use `deployments.hooks.revoke` to retire a
+hook. For example, check URL access before granting it with
+`nrz access explain --kind project --target-id PROJECT_ID --actor-id ACTOR_ID --action deployments.hooks.reveal`.
+
+Project and service responses hide repository URLs without `git.sources.read`.
+In `nrz fork --product-id ID policy SOURCE_ID show --json`, hidden policy
+fields are `null`. These can include `gitUrl`, `repositoryKey`, `actorUserId`,
+`approvedSecretIds` and `databases`. Keep hidden lists distinct from empty
+arrays when reviewing a policy.
+
+The `previewProtected` field in `nrz deploy --json` is null when
+`projects.read` or its required approval is missing. Treat this as unknown.
+For `nrz deploy --verify`, a protected URL can require additional project
+access to determine its protection policy.
+
+## UNRELEASED — Database access and network permissions
+
+Creation and replay return the same kind of receipt. Fetch credentials
+separately with `nrz db connection DATABASE_UUID`. Grant `kaiki.operations.read`
+for polling and `--wait`. Check `operationsAvailable` in list and detail results.
+A new service connection no longer extends the consumer project's access to
+people and agents by default. Existing links retain that inheritance.
+Use the `sharing` entry from `nrz access catalog` to enable or revoke it for
+one branch without changing the service connection. When both projects move
+to another workspace, re-enable inheritance there if needed.
+
+Copying SQL binding settings in Product forks requires `services.configure`.
+The service grants do not transfer.
+If `fork show` reports `PREPARING` with `SERVICE_ACCESS`, use the current
+`operation.pendingServiceAccess` entries to grant `kaiki.roles.use` in the new
+Product environment. Verify any hidden roles before granting access.
+For a Git fork policy with `reapprovalRequired: true`, review SQL bindings
+and approval requirements before saving the complete policy again.
+Saving a Git fork policy now also requires `deployments.read`.
+For `approvalWindowRequired: true`, request the necessary temporary approvals
+with `nrz access request` as the account that saved the policy.
+
+`kaiki.credentials.read` now covers the primary role. For an additional
+role, use `--user-id` with `kaiki.users.read` and `kaiki.users.reveal`.
+Primary passwords shared across branches require database-wide access,
+including the relevant approvals, for disclosure or a new connection.
+Existing service bindings keep their role. Use `db config --user-id` for a
+separate role on that branch, including across projects in the same workspace
+environment. The operator needs `services.configure` on the consuming project
+and `kaiki.roles.grant` on the database. In `db targets`, `canListUsers: true`
+marks branches where `db users DATABASE --branch-id BRANCH` can request
+the role list. Approval may be required.
+
+`nrz db query` and `nrz db schema` now execute through the SQL API with
+`kaiki.sql.execute`. The CLI no longer downloads credentials for these
+commands. Pass exact non-UUID branch IDs with `--branch-id`. The `--branch`
+flag accepts names and UUIDs. The server limits execution to 30 seconds
+and returns up to 1,000 rows within 1 MiB. Check `rowCount` for truncation.
+Large schemas fail explicitly. Use narrower SQL queries to inspect them.
+
+`nrz endpoints list --json` returns `permissions` in place of `canManage`.
+Check the relevant `projects.network.*` action for each change. Publishing
+and unpublishing, establishing and revoking exports, and establishing and
+revoking imports have separate actions.
+
+## UNRELEASED — KV attachments
+
+`nrz kv-v2 attachments set` returns an attachment receipt. Read the
+current state with `nrz kv-v2 attachments get` to obtain `canRead`,
+`canWrite`, `canDelete` and `canDetach`. Availability describes the
+connection. Each data or detach action still needs its own permission
+and any required approvals.
+
+## UNRELEASED — Resource lists
+
+`nrz db list` returns the first 100 visible databases by default.
+Pass `--limit` to choose between 1 and 200 rows. To fetch the following
+page, repeat the command with the same filters and `--cursor` set to the
+`next` field of the JSON result. Stop when `next` is null. The same rules
+apply to `nrz domains zones`. Never reuse a cursor across workspaces.
+
+## UNRELEASED — Service settings
+
+In `nrz services list --json`, use the `permissions` array in place of
+`canManage`. Creation uses `services.create`, removal uses `services.delete`,
+and adding a source uses `sources.create`. For `nrz services update`, send
+only the settings you intend to change. Setting `--name` requires
+`services.update`. Any of `--source-id`, `--source-ref` or `--root-directory`
+requires `projects.source.write`. When changing both the name and the source,
+the platform checks both permissions in a single request.
 
 ## 0.62.0 — Managed PostgreSQL commands
 
