@@ -23,6 +23,7 @@ use crate::output;
 
 #[derive(Serialize)]
 struct LoginOutput {
+    expires_in: Option<i64>,
     workspace_slug: String,
     workspace_name: String,
 }
@@ -55,6 +56,19 @@ pub(crate) async fn connect_workspace(
     workspace::resolve_workspace_context(token, workspace)?
         .connect(json)
         .await
+}
+
+pub(crate) async fn connect_workflow(
+    token: Option<&str>,
+    workspace: Option<&str>,
+    json: bool,
+    phase: crate::output::Phase,
+) -> anyhow::Result<ApiClient> {
+    let identity = workspace::resolve_workspace_context(token, workspace)?;
+    Ok(identity
+        .connect(json)
+        .await?
+        .wait_for_approvals(&identity.token, json, phase))
 }
 
 const MAX_TOKEN_FILE_BYTES: u64 = 16 * 1024;
@@ -156,8 +170,15 @@ fn save_workspace_credential(
     Ok(())
 }
 
-pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
+pub async fn login(
+    json: bool,
+    token: Option<&str>,
+    policy: nrz_api::DeviceRequestBody,
+) -> anyhow::Result<()> {
     if let Some(tok) = token {
+        if policy != nrz_api::DeviceRequestBody::default() {
+            bail!("Login options require device authorization. Remove --token and NRZ_TOKEN.");
+        }
         let client = ApiClient::authenticated(tok)?;
         let user = client
             .user()
@@ -186,17 +207,20 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
     }
 
     let client = ApiClient::anonymous()?;
-    let device = device_flow::request_device_code(&client).await?;
+    let device = device_flow::request_device_code(&client, policy).await?;
 
     if json {
-        // JSON mode: print device code info, then poll silently
-        output::json_output(&serde_json::json!({
-            "user_code": device.user_code,
-            "verification_uri": device.verification_uri,
-            "verification_uri_complete": device.verification_uri_complete,
-            "expires_in": device.expires_in,
-            "status": "awaiting_authorization",
-        }));
+        output::log_info_structured(
+            "auth",
+            "Waiting for device authorization",
+            &serde_json::json!({
+                "user_code": device.user_code,
+                "verification_uri": device.verification_uri,
+                "verification_uri_complete": device.verification_uri_complete,
+                "expires_in": device.expires_in,
+                "status": "awaiting_authorization",
+            }),
+        );
     } else {
         eprintln!();
         eprintln!(
@@ -245,6 +269,7 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
 
     let nrz_api::Token200Response {
         access_token,
+        expires_in,
         workspace_slug,
         workspace_name,
         ..
@@ -255,6 +280,7 @@ pub async fn login(json: bool, token: Option<&str>) -> anyhow::Result<()> {
     }
     if json {
         output::json_output(&LoginOutput {
+            expires_in,
             workspace_slug,
             workspace_name,
         });

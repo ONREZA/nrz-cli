@@ -152,7 +152,10 @@ fn repeated_aliases_count_every_actual_expansion_across_suffixes() {
     #[cfg(target_os = "linux")]
     let native = {
         use std::{fs, os::unix::fs::symlink};
-        let native = tempfile::tempdir().unwrap();
+        // The kernel counts symlinks in TMPDIR against the same 40-link
+        // budget. The native oracle must count only the test manifest.
+        let root = std::env::temp_dir().canonicalize().unwrap();
+        let native = tempfile::tempdir_in(root).unwrap();
         fs::create_dir(native.path().join("d")).unwrap();
         fs::write(native.path().join("d/file"), b"fixture").unwrap();
         symlink(".", native.path().join("d/self")).unwrap();

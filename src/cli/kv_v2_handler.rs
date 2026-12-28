@@ -69,8 +69,8 @@ pub async fn run(
                         error
                     }
                 })?;
-            if let Request200Response::Object5(error) = &result {
-                let message = if error.code == Request200ResponseObject5Code::OutcomeUnknown {
+            if let Request200Response2::Object5(error) = &result {
+                let message = if error.code == Request200Response2Object5Code::OutcomeUnknown {
                     OUTCOME_UNKNOWN_MESSAGE
                 } else {
                     "KV operation failed; the request was not replayed."
@@ -141,6 +141,26 @@ async fn attachments(
     })
 }
 
+// Resume a protected create with exactly the identities that were reviewed.
+fn creation_error(error: anyhow::Error, id: Uuid, main: Option<Uuid>) -> anyhow::Error {
+    let Some(mut approval) = crate::errors::approval_required(&error) else {
+        return error;
+    };
+    let details = approval
+        .details
+        .get_or_insert_with(|| serde_json::json!({}));
+    details["id"] = id.to_string().into();
+    approval.message.push_str(&format!(" Keep --id {id}"));
+    if let Some(branch) = main {
+        details["mainBranchId"] = branch.to_string().into();
+        approval
+            .message
+            .push_str(&format!(" --main-branch-id {branch}"));
+    }
+    approval.message.push('.');
+    approval.into_anyhow()
+}
+
 async fn stores(client: &ApiClient, command: StoresCommand, json: bool) -> anyhow::Result<Value> {
     Ok(match command {
         StoresCommand::List(page) => {
@@ -154,15 +174,17 @@ async fn stores(client: &ApiClient, command: StoresCommand, json: bool) -> anyho
             configuration,
             main_branch_id,
         } => {
-            let id = configuration.id.unwrap_or_else(Uuid::now_v7);
-            let main_branch_id = main_branch_id.unwrap_or_else(Uuid::now_v7);
+            let (client, seed) =
+                client.creation_attempt(configuration.id.is_none() || main_branch_id.is_none())?;
+            let id = configuration.id.unwrap_or_else(|| seed.id("kv-store"));
+            let main_branch_id = main_branch_id.unwrap_or_else(|| seed.id("kv-main"));
             let mut result = client.kv2_create_store(StoreRequestBody {
                 id,
                 main_branch_id,
                 name: configuration.name,
                 region: configuration.region,
                 batch_window_ms: configuration.batch_window_ms,
-            }).await.with_context(|| format!("store creation request id={id} main-branch-id={main_branch_id}; no automatic retry; reuse both IDs with the identical request if retrying"))?;
+            }).await.map_err(|error|creation_error(error,id,Some(main_branch_id))).with_context(|| format!("store creation request id={id} main-branch-id={main_branch_id}; no automatic retry; reuse both IDs with the identical request if retrying"))?;
             anyhow::ensure!(
                 result.store.id == id
                     && result.store.main_branch_id == Some(main_branch_id)
@@ -202,13 +224,14 @@ async fn branches(
             serde_json::to_value(client.kv2_branches(store, page.after, page.limit).await?)?
         }
         BranchesCommand::Create(configuration) => {
-            let id = configuration.id.unwrap_or_else(Uuid::now_v7);
+            let (client, seed) = client.creation_attempt(configuration.id.is_none())?;
+            let id = configuration.id.unwrap_or_else(|| seed.id("kv-branch"));
             let result = client.kv2_create_branch(store, BranchRequestBody {
                 id,
                 name: configuration.name,
                 region: configuration.region,
                 batch_window_ms: configuration.batch_window_ms,
-            }).await.with_context(|| format!("branch creation request store={store} id={id}; no automatic retry; reuse the ID with the identical request if retrying"))?;
+            }).await.map_err(|error|creation_error(error,id,None)).with_context(|| format!("branch creation request store={store} id={id}; no automatic retry; reuse the ID with the identical request if retrying"))?;
             anyhow::ensure!(
                 result.id == id && result.store_id == store,
                 "platform returned different Store or branch IDs for branch request store={store} id={id}"
@@ -221,9 +244,10 @@ async fn branches(
             serde_json::to_value(client.kv2_delete_branch(store, id).await?)?
         }
         BranchesCommand::Fork { source, name, id } => {
-            let id = id.unwrap_or_else(Uuid::now_v7);
+            let (client, seed) = client.creation_attempt(id.is_none())?;
+            let id = id.unwrap_or_else(|| seed.id("kv-fork"));
             let result = client.kv2_fork(store, source, ForkRequestBody { id, name }).await
-                .with_context(|| format!("fork request store={store} source={source} id={id}; no automatic retry; reuse the ID with the identical request if retrying"))?;
+                .map_err(|error|creation_error(error,id,None)).with_context(|| format!("fork request store={store} source={source} id={id}; no automatic retry; reuse the ID with the identical request if retrying"))?;
             anyhow::ensure!(
                 result.id == id && result.store_id == store,
                 "platform returned different Store or branch IDs for branch request store={store} id={id}"

@@ -1,4 +1,5 @@
 use super::*;
+use crate::cli::db::SqlBranch;
 
 pub(super) async fn cmd_connection(
     client: &ApiClient,
@@ -6,13 +7,17 @@ pub(super) async fn cmd_connection(
     json: bool,
     branch: Option<&str>,
     mode: Option<ConnectionMode>,
+    user_id: Option<uuid::Uuid>,
 ) -> anyhow::Result<()> {
-    let uri = fetch_selected_uri(client, db_id, json, branch, mode).await?;
+    let selected = fetch_selected_uri(client, db_id, json, branch, mode, user_id).await?;
 
     if json {
-        output::json_output(&serde_json::json!({"connectionUri": uri}));
+        output::json_output(&selected);
     } else {
-        println!("{uri}");
+        if selected.family_credential == Some(true) {
+            eprintln!("{FAMILY_CREDENTIAL_NOTICE}");
+        }
+        println!("{}", selected.connection_uri);
     }
     Ok(())
 }
@@ -21,19 +26,24 @@ pub(super) async fn cmd_query(
     client: &ApiClient,
     db_id: &str,
     json: bool,
-    sql: &str,
-    branch: Option<&str>,
+    sql: String,
+    branch: SqlBranch,
 ) -> anyhow::Result<()> {
-    let connection_uri = fetch_connection_uri(client, db_id, json, branch).await?;
-    let result = execute_sql_locally(&connection_uri, sql)
+    let result = sql::execute(client, db_id, branch, sql)
         .await
         .context("query failed")?;
-
     if json {
         output::json_output(&result);
         return Ok(());
     }
 
+    if !result.columns.is_empty() && result.row_count > result.rows.len() as i64 {
+        eprintln!(
+            "  Showing {} of {} rows (Kaiki result limit).",
+            result.rows.len(),
+            result.row_count
+        );
+    }
     // Human-readable table output
     if !result.columns.is_empty() {
         eprintln!("  {}", output::terminal_line(&result.columns.join(" | ")));
@@ -54,59 +64,9 @@ pub(super) async fn cmd_schema(
     client: &ApiClient,
     db_id: &str,
     json: bool,
-    branch: Option<&str>,
+    branch: SqlBranch,
 ) -> anyhow::Result<()> {
-    let connection_uri = fetch_connection_uri(client, db_id, json, branch).await?;
-
-    // Query table list
-    let tables_sql = r#"
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = 'public'
-        ORDER BY table_name
-    "#;
-    let tables_result = execute_sql_locally(&connection_uri, tables_sql)
-        .await
-        .context("failed to query schema")?;
-
-    let table_names: Vec<String> = tables_result
-        .rows
-        .iter()
-        .filter_map(|r| value_as_str(r, 0).map(String::from))
-        .collect();
-
-    // Query columns for all tables
-    let columns_sql = r#"
-        SELECT table_name, column_name, data_type, is_nullable, column_default
-        FROM information_schema.columns
-        WHERE table_schema = 'public'
-        ORDER BY table_name, ordinal_position
-    "#;
-    let cols_result = execute_sql_locally(&connection_uri, columns_sql)
-        .await
-        .context("failed to query columns")?;
-
-    let mut schema = SchemaOutput { tables: Vec::new() };
-
-    for name in &table_names {
-        let columns: Vec<SchemaColumn> = cols_result
-            .rows
-            .iter()
-            .filter(|r| value_as_str(r, 0) == Some(name.as_str()))
-            .map(|r| SchemaColumn {
-                name: value_as_str(r, 1).unwrap_or("").to_string(),
-                col_type: value_as_str(r, 2).unwrap_or("").to_string(),
-                nullable: value_as_str(r, 3) == Some("YES"),
-                default: value_as_str(r, 4).map(String::from),
-            })
-            .collect();
-
-        schema.tables.push(SchemaTable {
-            name: name.clone(),
-            columns,
-        });
-    }
-
+    let schema = sql::read_schema(client, db_id, branch).await?;
     if json {
         output::json_output(&schema);
     } else {

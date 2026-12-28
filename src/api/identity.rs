@@ -1,7 +1,7 @@
 use anyhow::{Context, bail};
 use nrz_api::{
     GetV1userRequest, GetV1userResponse, GetV1workspacesRequest, GetV1workspacesRequestQuery,
-    GetV1workspacesResponse, User200Response,
+    GetV1workspacesResponse, User200Response2,
 };
 
 use super::{ApiClient, StructuredApiError, client::ensure_success};
@@ -14,7 +14,7 @@ impl ApiClient {
         )
     }
 
-    pub async fn user(&self) -> anyhow::Result<User200Response> {
+    pub async fn user(&self) -> anyhow::Result<User200Response2> {
         let response = self.platform()?.get_v1user(GetV1userRequest {}).await?;
         match GetV1userRequest::parse_response(ensure_success(response).await?)
             .await

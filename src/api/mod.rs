@@ -10,6 +10,7 @@ macro_rules! api_success {
     };
 }
 
+mod approval;
 mod build_logs;
 pub mod client;
 mod databases;

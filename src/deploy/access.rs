@@ -10,7 +10,9 @@ async fn address(
     deployment_id: &str,
     url: &str,
 ) -> anyhow::Result<nrz_api::Deployment200Response> {
-    let deployment = client.deployment(deployment_id).await?;
+    let deployment = client
+        .approved_step(async |api| api.deployment(deployment_id).await)
+        .await?;
     anyhow::ensure!(
         deployment.id.to_string() == deployment_id,
         "returned deployment ID does not match the live deployment"
@@ -37,9 +39,10 @@ pub(super) async fn wait_for_dns(
     deployment_id: &str,
     url: &str,
 ) -> anyhow::Result<()> {
+    let mut poll = client.polling()?;
     tokio::time::timeout(Duration::from_secs(60), async {
         loop {
-            let deployment = address(client, deployment_id, url).await?;
+            let deployment = address(&poll(), deployment_id, url).await?;
             if deployment
                 .url_dns_published
                 .context("DNS publication status is unavailable")?
@@ -59,12 +62,16 @@ pub(super) async fn read(
     url: &str,
 ) -> anyhow::Result<bool> {
     let deployment = address(client, deployment_id, url).await?;
-    Ok(protection(
+    protection(
         deployment.is_preview,
         deployment.project.preview_protection_enabled,
-    ))
+    )
+    .context("Preview protection is hidden. Check projects.read and its approval requirements.")
 }
 
-pub(super) fn protection(is_preview: bool, preview_protection_enabled: bool) -> bool {
-    is_preview && preview_protection_enabled
+pub(super) fn protection(
+    is_preview: bool,
+    preview_protection_enabled: Option<bool>,
+) -> Option<bool> {
+    preview_protection_enabled.map(|enabled| is_preview && enabled)
 }

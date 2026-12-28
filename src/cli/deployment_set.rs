@@ -30,3 +30,16 @@ pub struct DeploymentSetArgs {
     #[arg(long, default_value_t = 1800, value_parser = clap::value_parser!(u32).range(1..))]
     pub wait_timeout: u32,
 }
+
+impl DeploymentSetArgs {
+    pub(crate) fn admission_command(&self) -> String {
+        if self.local.is_empty() {
+            "POST /v1/deployments/set".to_string()
+        } else {
+            format!(
+                "POST /v1/projects/{}/deployments/admit-set",
+                self.project_id
+            )
+        }
+    }
+}

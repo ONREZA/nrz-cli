@@ -98,7 +98,10 @@ async fn select_saved_or_single_service(
         return service.parse().context("invalid saved Service ID");
     }
     let services = client
-        .list_services(project_id.parse().context("invalid Product ID")?)
+        .approved_step(async |api| {
+            api.list_services(project_id.parse().context("invalid Product ID")?)
+                .await
+        })
         .await?;
     select_single_service(&services.services)
 }
@@ -131,7 +134,7 @@ pub async fn run(
         ContextCommand::Show => {
             let saved = load_saved(Path::new(&args.dir))?
                 .context("no saved environment context; run `nrz context use <environment>`")?;
-            let client = auth::connect_workspace(token, workspace, json).await?;
+            let client = auth::connect_workflow(token, workspace, json, output::Phase::Env).await?;
             let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
             let resolved = resolve_repository_context(
                 &client,
@@ -161,7 +164,7 @@ pub async fn run(
             environment,
             service,
         } => {
-            let client = auth::connect_workspace(token, workspace, json).await?;
+            let client = auth::connect_workflow(token, workspace, json, output::Phase::Env).await?;
             let project_id = config::resolve_project_id(args.project_id.as_deref(), config)?;
             let service =
                 select_service(&client, &project_id, Path::new(&args.dir), service).await?;
@@ -306,6 +309,16 @@ pub(crate) async fn resolve_for_selected_service(
     let process_environment = std::env::var("NRZ_ENVIRONMENT").ok();
     let selection =
         select_environment(environment, process_environment.as_deref(), saved.as_ref())?;
+    if (service_id.is_some()
+        || saved
+            .as_ref()
+            .is_some_and(|entry| entry.service_id.is_some()))
+        && client
+            .approval_command()
+            .is_some_and(|step| step == format!("GET /v1/projects/{project_id}/services"))
+    {
+        bail!("The explicit or saved Service skips the approved Service selection");
+    }
     let service_id = match service_id {
         Some(id) => id.parse::<uuid::Uuid>().context("invalid Service ID")?,
         None => {
@@ -341,20 +354,21 @@ async fn resolve_service(
         None
     }
     .map_or_else(|| selector.to_owned(), |id| id.to_string());
+    let body = nrz_api::ResolveRequestBody {
+        additional_properties: Default::default(),
+        environment: selector,
+        service_id: service_id
+            .map(str::parse)
+            .transpose()
+            .context("invalid Service ID")?,
+        source_ref: Some(source_ref.map(str::to_owned)),
+        selection_source: wire::selection_source(selection_source)?,
+    };
     let response = client
-        .resolve_execution_context(
-            project_id,
-            nrz_api::ResolveRequestBody {
-                additional_properties: Default::default(),
-                environment: selector,
-                service_id: service_id
-                    .map(str::parse)
-                    .transpose()
-                    .context("invalid Service ID")?,
-                source_ref: Some(source_ref.map(str::to_owned)),
-                selection_source: wire::selection_source(selection_source)?,
-            },
-        )
+        .approved_step(async |api| {
+            api.resolve_execution_context(project_id, body.clone())
+                .await
+        })
         .await
         .context("failed to resolve execution context")?;
     require_protocol(&response.protocol_version)?;
@@ -368,20 +382,23 @@ pub async fn materialize_desired(
     purpose: &str,
 ) -> anyhow::Result<MaterializedExecutionContext> {
     let response: MaterializedExecutionContext = client
-        .materialize_execution_context(
-            &context.product_id,
-            nrz_api::MaterializeRequestBody {
-                additional_properties: Default::default(),
-                service_id: Some(context.service_id.parse().context("invalid Service ID")?),
-                environment_id: context
-                    .product_environment_id
-                    .parse()
-                    .context("invalid environment ID")?,
-                source_ref: Some(source_ref.map(str::to_owned)),
-                purpose: wire::purpose(purpose)?,
-                selection_source: wire::selection_source(&context.selection_source)?,
-            },
-        )
+        .approved_step(async |api| {
+            api.materialize_execution_context(
+                &context.product_id,
+                nrz_api::MaterializeRequestBody {
+                    additional_properties: Default::default(),
+                    service_id: Some(context.service_id.parse().context("invalid Service ID")?),
+                    environment_id: context
+                        .product_environment_id
+                        .parse()
+                        .context("invalid environment ID")?,
+                    source_ref: Some(source_ref.map(str::to_owned)),
+                    purpose: wire::purpose(purpose)?,
+                    selection_source: wire::selection_source(&context.selection_source)?,
+                },
+            )
+            .await
+        })
         .await
         .context("failed to materialize environment configuration")?
         .into();

@@ -220,7 +220,7 @@ async fn admission_preserves_selection_and_rejects_another_scope() {
             let mut context = context_json();
             if let Some(field) = changed_field { context[field] = if field == "workspaceBindingGeneration" { json!("2") } else { json!(Uuid::nil()) }; }
             Json(json!({"protocolVersion":"execution-context-v3","context":context,
-                "deployment":{"id":DEPLOYMENT,"attempt":2,"status":"BUILDING","url":null},
+                "deployment":{"id":DEPLOYMENT,"attempt":2,"status":"BUILDING","url":null,"buildDeadline":"2030-01-01T00:00:00Z"},
                 "snapshot":{"fingerprint":format!("v1:{}","a".repeat(64)),"resolvedAt":"2026-09-12T00:00:00Z"}}))
         }));
         let (client, server) = serve_api(app).await;
@@ -294,7 +294,7 @@ async fn runner_context_validates_identity_and_protocol_before_applying_settings
     ] {
         let app = Router::new().route("/v1/deployments/{id}/runner-context", axum::routing::get(move || async move {
             Json(json!({"protocolVersion":protocol,"context":context_json(),
-                "deployment":{"id":id,"attempt":5,"status":"BUILDING","url":null,"branch":"main","commitSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                "deployment":{"id":id,"attempt":5,"status":"BUILDING","url":null,"buildDeadline":null,"branch":"main","commitSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
                 "settings":{"nodeVersion":"NODE_24","sourceBuildContext":null,"frameworkPreset":null,"rootDirectory":".","gitLfsEnabled":false,"packageManager":"BUN",
                     "installCommand":null,"installCommandSource":"PRESET","buildCommand":"bun run build","buildCommandSource":"USER",
                     "outputDirectory":null,"outputDirectorySource":"DETECTED","ignoredBuildBehavior":"AUTOMATIC","ignoredBuildFolder":null,"ignoredBuildCommand":null}}))
@@ -334,7 +334,7 @@ async fn runner_v6_rejects_absent_context_and_accepts_explicit_null() {
         let app = Router::new().route("/v1/deployments/{id}/runner-context", axum::routing::get(move || {
             let settings = settings.clone();
             async move { Json(json!({"protocolVersion":"runner-context-v6","context":context_json(),
-                "deployment":{"id":DEPLOYMENT,"attempt":5,"status":"BUILDING","url":null,"branch":"main","commitSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"settings":settings})) }
+                "deployment":{"id":DEPLOYMENT,"attempt":5,"status":"BUILDING","url":null,"buildDeadline":null,"branch":"main","commitSha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"settings":settings})) }
         }));
         let (client, server) = serve_api(app).await;
         let result = wire::load_runner_context(&client, DEPLOYMENT.parse().unwrap()).await;

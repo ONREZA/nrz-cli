@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
@@ -23,6 +22,172 @@ struct PendingCommand {
     all: bool,
     selected_services: Vec<Uuid>,
     request: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    operation_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    jobs: Vec<AdmittedJob>,
+    #[serde(default)]
+    approval_pending: bool,
+}
+
+// A receipt only stores identities. Current status requires a fresh read.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdmittedJob {
+    id: Uuid,
+    service_id: Uuid,
+    #[serde(skip_serializing)]
+    status: Option<String>,
+}
+
+fn hidden_receipt(error: anyhow::Error) -> anyhow::Result<Value> {
+    if let Some(api) = error.downcast_ref::<crate::api::StructuredApiError>()
+        && api.status == reqwest::StatusCode::CONFLICT
+        && let Some(details) = &api.details
+        && details["reason"] == "DEPLOYMENT_ALREADY_ADMITTED"
+    {
+        let jobs: Vec<AdmittedJob> = serde_json::from_value(details["deployments"].clone())
+            .context("missing deployment identities in the admission receipt")?;
+        let ids: std::collections::BTreeSet<Uuid> =
+            serde_json::from_value(details["deploymentIds"].clone())?;
+        ensure!(
+            ids.len() == jobs.len() && ids == jobs.iter().map(|job| job.id).collect(),
+            "deployment identities do not match the admission receipt"
+        );
+        return Ok(json!({
+            "operationId":details["operationId"], "deploymentIds":details["deploymentIds"],
+            "deployments":jobs, "replayed":true
+        }));
+    }
+    Err(error)
+}
+
+impl PendingCommand {
+    fn resume_read(&self, command: &str) -> anyhow::Result<(Uuid, Vec<AdmittedJob>)> {
+        for (index, job) in self.jobs.iter().enumerate() {
+            if command == format!("GET /v1/deployments/{}/status", job.id) {
+                return Ok((job.id, Vec::new()));
+            }
+            if command == format!("GET /v1/deployments/{}/runner-context", job.id)
+                && self.local.contains_key(&job.service_id)
+            {
+                return Ok((self.jobs[0].id, self.jobs[index..].to_vec()));
+            }
+        }
+        anyhow::bail!("The deployment approval must match a job in the saved admission")
+    }
+
+    fn publication(
+        &mut self,
+        admitted: &Value,
+        command: Option<&str>,
+        receipt: &Path,
+        json_mode: bool,
+    ) -> anyhow::Result<(Uuid, Vec<AdmittedJob>)> {
+        let operation: Uuid = serde_json::from_value(admitted["operationId"].clone())
+            .context("missing operation ID")?;
+        ensure!(
+            self.operation_id
+                .is_none_or(|previous| previous == operation),
+            "replayed admission changed its operation ID"
+        );
+        let jobs: Vec<AdmittedJob> = serde_json::from_value(admitted["deployments"].clone())
+            .context("selected admission omitted jobs")?;
+        let anchor = jobs
+            .first()
+            .context("selected admission omitted its operation")?
+            .id;
+        let mut services = jobs.iter().map(|job| job.service_id).collect::<Vec<_>>();
+        services.sort();
+        ensure!(
+            services.windows(2).all(|pair| pair[0] != pair[1]),
+            "admission repeated a Service"
+        );
+        ensure!(
+            self.all || services == self.selected_services,
+            "admission changed the selected Service set"
+        );
+        ensure!(
+            self.local.keys().all(|id| services.contains(id)),
+            "admission omitted a mapped local Source"
+        );
+        if !self.jobs.is_empty() {
+            let original = self
+                .jobs
+                .iter()
+                .map(|job| (job.id, job.service_id))
+                .collect::<BTreeMap<_, _>>();
+            ensure!(
+                jobs.len() == original.len()
+                    && jobs
+                        .iter()
+                        .all(|job| original.get(&job.id) == Some(&job.service_id)),
+                "replayed admission changed its deployments"
+            );
+        } else {
+            self.operation_id = Some(operation);
+            self.jobs = jobs.clone();
+            if let Err(error) = self.record_admission(receipt) {
+                output::warn(
+                    json_mode,
+                    format!("Could not record admission {operation} in the local receipt: {error}"),
+                    output::Phase::Deploy,
+                );
+            }
+        }
+        if let Some(step) = command.filter(|step| step.starts_with("GET /v1/deployments/")) {
+            return self.resume_read(step);
+        }
+        Ok((
+            anchor,
+            jobs.into_iter()
+                .filter(|job| {
+                    job.status
+                        .as_deref()
+                        .is_none_or(|status| status == "BUILDING")
+                })
+                .collect(),
+        ))
+    }
+
+    fn check_local_revisions(&self) -> anyhow::Result<()> {
+        let services = self.request["services"]
+            .as_array()
+            .context("missing Service selection")?;
+        let mut remaining = self.local.clone();
+        for service in services.iter().filter(|item| item["mode"] == "LOCAL") {
+            let id: Uuid = service["serviceId"]
+                .as_str()
+                .context("missing local Service ID")?
+                .parse()?;
+            let checkout = remaining
+                .remove(&id)
+                .context("missing or duplicate checkout for local Service")?;
+            super::require_local_revision(
+                &checkout,
+                service["branch"].as_str().context("missing local branch")?,
+                service["commitSha"]
+                    .as_str()
+                    .context("missing local revision")?,
+            )
+            .with_context(|| format!("Service {id} checkout changed"))?;
+        }
+        ensure!(
+            remaining.is_empty(),
+            "stored admission omitted a local Service"
+        );
+        Ok(())
+    }
+
+    fn record_admission(&self, receipt: &Path) -> anyhow::Result<()> {
+        let mut saved = tempfile::NamedTempFile::new_in(
+            receipt.parent().context("missing receipt directory")?,
+        )?;
+        serde_json::to_writer(&mut saved, self)?;
+        saved.as_file().sync_all()?;
+        saved.persist(receipt)?;
+        Ok(())
+    }
 }
 
 pub(crate) async fn run(
@@ -34,77 +199,127 @@ pub(crate) async fn run(
     let context = auth::workspace::resolve_workspace_context(token, workspace)?;
     let client = context.connect(json_mode).await?;
     let resolved_token = context.token;
+    let client = client.wait_for_approvals(&resolved_token, json_mode, output::Phase::Deploy);
     let local = local_checkouts(&args.local)?;
-    let key = args.idempotency_key.unwrap_or_else(Uuid::now_v7);
+    let admission = args.admission_command();
+    let selecting = client.approval_command().is_some_and(|step| {
+        let project = args.project_id;
+        step == format!("GET /v1/projects/{project}/services")
+            || step == format!("POST /v1/projects/{project}/execution-context/resolve")
+            || step.starts_with("GET /v1/environments/")
+    });
+    let (creation, key) = if selecting {
+        client
+            .after_approval()?
+            .creation_key(args.idempotency_key, &admission)?
+    } else {
+        client.creation_key(args.idempotency_key, &admission)?
+    };
     ensure!(
         key.get_version_num() == 7,
         "--idempotency-key requires UUIDv7"
     );
     let receipt_root = std::env::current_dir()?.join(".onreza/deployment-sets");
-    std::fs::create_dir_all(&receipt_root)?;
     let receipt = receipt_root.join(format!("{key}.json"));
-    let pending = prepare_command(&args, &client, key, &receipt, local).await?;
+    if let Some(command) = client.approval_command() {
+        ensure!(
+            command == admission || selecting || receipt.is_file(),
+            "Resuming a later deployment-set step requires the original command receipt and --idempotency-key."
+        );
+    }
+    std::fs::create_dir_all(&receipt_root)?;
+    let executed = crate::api::client::resuming_executed_admission();
+    ensure!(
+        !executed || receipt.is_file(),
+        "Recovering an executed deployment set requires the original receipt."
+    );
+    let saved = receipt.is_file();
+    ensure!(
+        !selecting || !saved,
+        "A stored deployment set has already completed Service selection"
+    );
+    let mut pending = prepare_command(&args, &client, key, &receipt, local).await?;
+    let later_step = client
+        .approval_command()
+        .filter(|step| !selecting && *step != admission);
+    if let Some(step) = later_step {
+        ensure!(
+            !pending.approval_pending
+                && step.starts_with("GET /v1/deployments/")
+                && (step.ends_with("/status") || step.ends_with("/runner-context")),
+            "This approval cannot resume the saved deployment set"
+        );
+        if !pending.jobs.is_empty() {
+            pending.resume_read(step)?;
+        }
+    }
+    // A client that lost the admission response has only the original command.
+    // Ask the server for a receipt without allowing it to start or cancel jobs.
+    let mut replay_only = executed || pending.operation_id.is_some() || later_step.is_some();
+    if !replay_only
+        && !pending.local.is_empty()
+        && let Err(error) = pending.check_local_revisions()
+    {
+        if saved
+            && args.idempotency_key.is_some()
+            && client.approval_command().is_none()
+            && !pending.approval_pending
+        {
+            replay_only = true;
+        } else {
+            return Err(with_set_recovery(error, None, key, &receipt));
+        }
+    }
+    let creation = if replay_only {
+        creation.replay_only()?
+    } else {
+        creation
+    };
+    if pending.approval_pending {
+        pending.approval_pending = false;
+        pending.record_admission(&receipt)?;
+    }
+    let progress = if replay_only {
+        "Retrieving Service set receipt"
+    } else {
+        "Admitting Service set"
+    };
     output::status(
         json_mode,
         "~",
-        format!("Admitting Service set (retry key {key})"),
+        format!("{progress} (retry key {key})"),
         output::Phase::Deploy,
     );
     let admitted = if pending.local.is_empty() {
-        client.create_deployment_set(pending.request.clone()).await
+        creation
+            .create_deployment_set(pending.request.clone())
+            .await
     } else {
-        client
+        creation
             .admit_deployment_set(args.project_id, pending.request.clone())
             .await
     }
-    .map_err(|error| with_set_recovery(error, None, key, &receipt))?;
+    .or_else(hidden_receipt)
+    .map_err(|error| {
+        if !replay_only && crate::errors::pending_approval(&error).is_some() {
+            pending.approval_pending = true;
+            if let Err(save_error) = pending.record_admission(&receipt) {
+                output::warn(
+                    json_mode,
+                    format!("Could not record pending approval: {save_error}"),
+                    output::Phase::Deploy,
+                );
+            }
+        }
+        with_set_recovery(error, None, key, &receipt)
+    })?;
     let result = async {
-        let jobs = admitted["deployments"]
-            .as_array()
-            .context("selected admission omitted jobs")?;
-        ensure!(
-            !jobs.is_empty() && admitted["operationId"].as_str().is_some(),
-            "selected admission omitted its operation"
-        );
-        let mut admitted_services = jobs
-            .iter()
-            .map(|job| {
-                job["serviceId"]
-                    .as_str()
-                    .context("job omitted Service identity")?
-                    .parse::<Uuid>()
-                    .context("invalid admitted Service identity")
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        admitted_services.sort();
-        ensure!(
-            admitted_services.windows(2).all(|pair| pair[0] != pair[1]),
-            "admission repeated a Service"
-        );
-        ensure!(
-            pending.all || admitted_services == pending.selected_services,
-            "admission changed the selected Service set"
-        );
-        ensure!(
-            pending
-                .local
-                .keys()
-                .all(|id| admitted_services.contains(id)),
-            "admission omitted a mapped local Source"
-        );
+        let (anchor, jobs) =
+            pending.publication(&admitted, client.approval_command(), &receipt, json_mode)?;
         for job in jobs {
-            let service_id = job["serviceId"]
-                .as_str()
-                .context("job omitted Service identity")?
-                .parse::<Uuid>()?;
+            let service_id = job.service_id;
             if let Some(path) = pending.local.get(&service_id) {
-                if job["status"] != "BUILDING" {
-                    continue;
-                }
-                let deployment_id = job["id"]
-                    .as_str()
-                    .context("job omitted deployment identity")?
-                    .parse::<Uuid>()?;
+                let deployment_id = job.id;
                 let config = nrz::config::ProjectConfig::default();
                 let deploy = crate::cli::DeployArgs::try_parse_from([
                     "deploy",
@@ -116,21 +331,21 @@ pub(crate) async fn run(
                     Some(&resolved_token),
                     workspace,
                     &config,
-                    deployment_id,
+                    super::workflow::LocalAdmission {
+                        id: deployment_id,
+                        service: service_id,
+                        project: pending.project_id,
+                        environment: pending.environment_id,
+                    },
                 )
                 .await
                 .with_context(|| format!("Service {service_id} publication failed"))?;
             }
         }
-        let anchor = jobs[0]["id"]
-            .as_str()
-            .context("selected admission omitted anchor identity")?;
-        let state = super::activation::wait_for_activation(
-            super::activation::ActivationWait {
-                deployment_id: anchor,
-                timeout: Duration::from_secs(args.wait_timeout.into()),
-            },
-            |wait| super::activation::read_activation_status(&client, anchor, wait),
+        let state = super::wait_for_deployment(
+            &client,
+            &anchor.to_string(),
+            Duration::from_secs(args.wait_timeout.into()),
             |_| {},
         )
         .await?;
@@ -161,6 +376,9 @@ fn with_set_recovery(
     key: Uuid,
     receipt: &Path,
 ) -> anyhow::Error {
+    if let Some(approval) = crate::errors::approval_required(&error) {
+        error = approval.into_anyhow();
+    }
     if error.downcast_ref::<crate::errors::CliError>().is_none() {
         let (code, details) =
             if let Some(api) = error.downcast_ref::<crate::api::StructuredApiError>() {
@@ -240,7 +458,9 @@ async fn prepare_command(
         }
         return Ok(pending);
     }
-    let services = client.list_services(args.project_id).await?;
+    let services = client
+        .approved_step(async |api| api.list_services(args.project_id).await)
+        .await?;
     let mut selected = if args.all {
         services
             .services
@@ -272,40 +492,73 @@ async fn prepare_command(
             "local Source for Service {id} requires --local {id}=PATH"
         );
     }
+    // Resolve the reviewed Service first, then reuse its context in the set.
+    let primary = if client
+        .approval_command()
+        .is_some_and(|step| step.ends_with("/execution-context/resolve"))
+    {
+        let id = crate::api::client::approved_service().unwrap_or(selected[0]);
+        ensure!(
+            id == selected[0] || local.contains_key(&id),
+            "The approved Service is not part of this deployment-set resolution"
+        );
+        id
+    } else {
+        selected[0]
+    };
     let context = execution_context::resolve_for_service_mutation(
         client,
         &args.project_id.to_string(),
-        Path::new("."),
+        local.get(&primary).map_or(Path::new("."), PathBuf::as_path),
         Some(&args.environment),
         None,
-        Some(&selected[0].to_string()),
+        Some(&primary.to_string()),
     )
     .await?;
     let environment_id = context.product_environment_id.parse::<Uuid>()?;
+    if let Some(command) = client
+        .approval_command()
+        .filter(|step| step.starts_with("GET /v1/environments/"))
+    {
+        ensure!(
+            command == format!("GET /v1/environments/{environment_id}/serving"),
+            "This approval does not cover the selected deployment-set environment."
+        );
+    }
     let pending = {
         let serving = client
-            .environment_serving(&context.product_environment_id)
+            .approved_step(async |api| {
+                api.environment_serving(&context.product_environment_id)
+                    .await
+            })
             .await?;
         let generation = args
             .expected_generation
             .clone()
             .unwrap_or(serving.desired.generation);
+        // Each local checkout resolves the same endpoint again. The initial
+        // Service selection may already have consumed the manual decision.
+        let local_reads = client.after_approval()?;
         let mut entries = Vec::new();
         for id in &selected {
             if let Some(path) = local.get(id) {
-                let context = execution_context::resolve_for_service_mutation(
-                    client,
-                    &args.project_id.to_string(),
-                    path,
-                    Some(&args.environment),
-                    None,
-                    Some(&id.to_string()),
-                )
-                .await?;
-                let branch = git_revision(path, &["rev-parse", "--abbrev-ref", "HEAD"])
+                let context = if *id == primary {
+                    context.clone()
+                } else {
+                    execution_context::resolve_for_service_mutation(
+                        &local_reads,
+                        &args.project_id.to_string(),
+                        path,
+                        Some(&args.environment),
+                        None,
+                        Some(&id.to_string()),
+                    )
+                    .await?
+                };
+                let branch = super::git_revision(path, &["rev-parse", "--abbrev-ref", "HEAD"])
                     .or(context.source_ref.clone())
                     .unwrap_or_else(|| "local".into());
-                let commit = git_revision(path, &["rev-parse", "HEAD"])
+                let commit = super::git_revision(path, &["rev-parse", "HEAD"])
                     .unwrap_or_else(|| Uuid::now_v7().simple().to_string());
                 entries.push(json!({ "mode": "LOCAL", "serviceId": id, "branch": branch, "commitSha": commit, "expectedContext": {
                     "workspaceId": context.workspace_id, "productId": context.product_id, "productEnvironmentId": context.product_environment_id,
@@ -330,6 +583,9 @@ async fn prepare_command(
             local,
             all: args.all,
             selected_services: selected.clone(),
+            operation_id: None,
+            jobs: Vec::new(),
+            approval_pending: false,
             request,
         };
         let mut file = std::fs::OpenOptions::new()
@@ -362,15 +618,4 @@ fn local_checkouts(values: &[String]) -> anyhow::Result<BTreeMap<Uuid, PathBuf>>
         );
     }
     Ok(mappings)
-}
-
-fn git_revision(root: &Path, arguments: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    super::ignored_build::remove_git_repository_environment(&mut command);
-    let result = command.args(arguments).current_dir(root).output().ok()?;
-    result
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&result.stdout).trim().to_owned())
-        .filter(|value| !value.is_empty())
 }

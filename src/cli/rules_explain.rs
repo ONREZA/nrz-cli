@@ -79,7 +79,7 @@ pub(super) async fn run(
 pub(super) fn build_request(
     args: &RulesExplainArgs,
     project: &Path,
-) -> anyhow::Result<nrz_api::ExplainRequestBody> {
+) -> anyhow::Result<nrz_api::ExplainRequestBody2> {
     let target = url::Url::parse(&args.url).context("expected an absolute HTTP or HTTPS URL")?;
     anyhow::ensure!(
         args.url.len() <= 8192
@@ -136,7 +136,7 @@ pub(super) fn build_request(
     );
     let headers = parse_headers(&args.headers)?;
 
-    Ok(nrz_api::ExplainRequestBody {
+    Ok(nrz_api::ExplainRequestBody2 {
         url: args.url.clone(),
         method,
         edge_rules,

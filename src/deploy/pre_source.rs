@@ -11,7 +11,8 @@ pub(super) async fn mark_pre_source_skipped(
         attempt: i64::from(attempt),
         reason: reason.to_string(),
     };
-    let started = Instant::now();
+    let mut started = Instant::now();
+    let mut client = client.clone();
     let mut delay = PRE_SOURCE_FAILURE_INITIAL_RETRY_DELAY;
     loop {
         let remaining = PRE_SOURCE_FAILURE_RETRY_BUDGET.saturating_sub(started.elapsed());
@@ -37,6 +38,11 @@ pub(super) async fn mark_pre_source_skipped(
                 ));
             }
             Ok(Err(error)) => {
+                if let Some(approved) = client.approved_retry(&error).await? {
+                    client = approved;
+                    started = Instant::now();
+                    continue;
+                }
                 let Some(retry) = classify_api_retry(&error) else {
                     return Err(error.context("failed to mark deployment skipped"));
                 };

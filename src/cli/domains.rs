@@ -15,6 +15,19 @@ pub enum DomainsCommand {
     /// List custom domains
     List,
 
+    /// List a page of DNS zones visible in the selected workspace
+    Zones {
+        /// Filter zones by a substring of the DNS name
+        #[arg(long)]
+        search: Option<String>,
+        /// Continue from the previous page's next value
+        #[arg(long)]
+        cursor: Option<String>,
+        /// Maximum results per page
+        #[arg(long, value_parser=clap::value_parser!(u16).range(1..=200), default_value_t=100)]
+        limit: u16,
+    },
+
     /// Attach a custom domain hostname
     Add {
         /// Domain name (e.g. example.com)

@@ -1,4 +1,6 @@
 //! Edge runner handoff contract against the real CLI binary.
+#[path = "edge_build/approval.rs"]
+mod approval;
 #[path = "edge_build/source_v2.rs"]
 mod source_v2;
 mod support;
@@ -17,8 +19,22 @@ use std::{
 use support::cli::{nrz, stdout_json};
 
 #[derive(Clone)]
+struct AdmittedRevision {
+    branch: String,
+    commit_sha: String,
+}
+
+fn main_revision(commit_sha: String) -> Arc<Mutex<AdmittedRevision>> {
+    Arc::new(Mutex::new(AdmittedRevision {
+        branch: "main".into(),
+        commit_sha,
+    }))
+}
+
+#[derive(Clone)]
 struct EdgeBuildApiState {
     deployment_id: String,
+    revision: Arc<Mutex<AdmittedRevision>>,
     retry_count: u32,
     requests: Arc<Mutex<Vec<String>>>,
     application_runtime: serde_json::Value,
@@ -66,6 +82,7 @@ async fn edge_build_runner_context(
     uri: OriginalUri,
 ) -> Json<serde_json::Value> {
     state.record(Method::GET, &uri);
+    let revision = state.revision.lock().unwrap().clone();
     Json(json!({
         "protocolVersion": "runner-context-v6",
         "context": edge_build_execution_context(),
@@ -73,8 +90,9 @@ async fn edge_build_runner_context(
             "id": state.deployment_id,
             "attempt": state.retry_count,
             "status": "BUILDING",
-            "branch": "main",
-            "commitSha": "0123456789abcdef0123456789abcdef01234567",
+            "buildDeadline":null,
+            "branch": revision.branch,
+            "commitSha": revision.commit_sha,
             "url": null
         },
         "settings": {
@@ -235,6 +253,7 @@ fn spawn_edge_build_handoff_mock_with_commands(
         .or_else(|| build_command.as_ref().map(|_| ".".into()));
     let state = EdgeBuildApiState {
         deployment_id: deployment_id.to_string(),
+        revision: main_revision("0123456789abcdef0123456789abcdef01234567".into()),
         retry_count,
         requests: Arc::clone(&requests),
         application_runtime,
@@ -251,7 +270,11 @@ fn spawn_edge_build_handoff_mock_with_commands(
 }
 
 fn spawn_edge_build_api(state: EdgeBuildApiState) -> String {
-    let app = Router::new()
+    support::api_mock::spawn(edge_build_router(state))
+}
+
+fn edge_build_router(state: EdgeBuildApiState) -> Router {
+    Router::new()
         .route(
             "/v1/deployments/{deployment_id}/runner-context",
             get(edge_build_runner_context),
@@ -268,10 +291,12 @@ fn spawn_edge_build_api(state: EdgeBuildApiState) -> String {
             state.record(Method::POST, &uri);
             Json(json!({"protocolVersion":"execution-context-v3","context":edge_build_execution_context()}))
         }))
-        .route("/v1/projects/{id}/deployments/admit", post(|State(state):State<EdgeBuildApiState>, uri:OriginalUri| async move {
+        .route("/v1/projects/{id}/deployments/admit", post(|State(state):State<EdgeBuildApiState>, uri:OriginalUri, Json(body):Json<nrz_api::AdmitRequestBody2>| async move {
             state.record(Method::POST, &uri);
+            assert!(!body.branch.is_empty() && !body.commit_sha.is_empty());
+            *state.revision.lock().unwrap() = AdmittedRevision { branch:body.branch, commit_sha:body.commit_sha };
             Json(json!({"protocolVersion":"execution-context-v3","context":edge_build_execution_context(),
-                "deployment":{"id":state.deployment_id,"attempt":state.retry_count,"status":"BUILDING","url":null},
+                "deployment":{"id":state.deployment_id,"attempt":state.retry_count,"status":"BUILDING","url":null,"buildDeadline":(chrono::Utc::now()+chrono::Duration::minutes(10)).to_rfc3339()},
                 "snapshot":{"fingerprint":format!("v1:{}","0".repeat(64)),"resolvedAt":"2026-10-22T00:00:00Z"}}))
         }))
         .route("/v1/deployments/{id}/static-source-v2/admit", post(|State(state):State<EdgeBuildApiState>, uri:OriginalUri, Json(body):Json<serde_json::Value>| async move {
@@ -286,8 +311,7 @@ fn spawn_edge_build_api(state: EdgeBuildApiState) -> String {
                 "createdAt":"2026-10-22T00:00:00Z","readyAt":null}))
         }))
         .fallback(reject_unexpected_edge_build_request)
-        .with_state(state);
-    support::api_mock::spawn(app)
+        .with_state(state)
 }
 
 fn edge_build_command(
@@ -430,9 +454,18 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         "missing-output",
         "register-error",
         "prepare-error",
+        "changed-checkout",
+        "changed-during-materialization",
+        "runner-retry",
+        "lost-key",
+        "lost-executed",
+        "lost-runner",
         "skip",
     ] {
-        let all = matches!(scenario, "complete" | "missing-output");
+        let lost = scenario.starts_with("lost-");
+        let runner_retry = matches!(scenario, "runner-retry" | "lost-runner");
+        let success = scenario == "complete" || runner_retry;
+        let all = success || scenario == "missing-output";
         let project = tempfile::tempdir().unwrap();
         let output_dir = if all { "site" } else { "." };
         if all {
@@ -455,6 +488,19 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         let operation = uuid::Uuid::now_v7();
         let key = uuid::Uuid::now_v7();
         let service = context["serviceId"].as_str().unwrap();
+        let checkout = project.path().to_path_buf();
+        let review = uuid::Uuid::now_v7();
+        let revision = if scenario == "changed-during-materialization" {
+            support::git(&checkout, &["init", "--initial-branch=main"]);
+            support::git(&checkout, &["add", "index.html"]);
+            support::git(&checkout, &["commit", "-m", "admitted"]);
+            support::git(&checkout, &["rev-parse", "HEAD"])
+        } else if scenario == "changed-checkout" || (lost && !runner_retry) {
+            // The approved checkout is no longer present at this path.
+            "0123456789abcdef0123456789abcdef01234567".to_string()
+        } else {
+            uuid::Uuid::now_v7().simple().to_string()
+        };
         let receipt = project
             .path()
             .join(format!(".onreza/deployment-sets/{key}.json"));
@@ -474,17 +520,20 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         fs::write(&receipt, json!({
             "projectId":context["projectId"], "environmentId":context["environmentId"],
             "environmentSelector":"preview", "local":{service:project.path()}, "all":all,
+            "operationId":(matches!(scenario,"changed-checkout"|"runner-retry")).then_some(operation),
+            "jobs":if scenario=="runner-retry" { json!([{"id":deployment,"serviceId":service}]) } else {json!([])},
             "selectedServices":[service], "request":{
                 "protocolVersion":"execution-context-v3", "environmentId":context["environmentId"],
                 "expectedGeneration":"7", "idempotencyKey":key,
                 "selection":{"kind": if all { "ALL" } else { "SERVICES" }},
                 "services":[{"mode":"LOCAL", "serviceId":service, "branch":"main",
-                    "commitSha":"0123456789abcdef0123456789abcdef01234567", "expectedContext":expected_context}]
+                    "commitSha":revision, "expectedContext":expected_context}]
             }
         }).to_string()).unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let state = EdgeBuildApiState {
             deployment_id: deployment.to_string(),
+            revision: main_revision(revision),
             retry_count: 1,
             requests: Arc::clone(&requests),
             application_runtime: serde_json::Value::Null,
@@ -511,13 +560,55 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         };
         let admitted = json!({"operationId":operation,"generation":"8","status":"PENDING","replayed":true,
             "deployments":[{"id":deployment,"serviceId":service,"status":"BUILDING"}]});
+        let project_id = context["projectId"].as_str().unwrap().to_string();
+        let hidden_jobs = json!([{"id":deployment,"serviceId":service}]);
         let app = Router::new()
-            .route("/v1/projects/{id}/deployments/admit-set", post(move || {
+            .route("/v1/projects/{id}/deployments/admit-set", post(move |headers:axum::http::HeaderMap| {
                 let admitted = admitted.clone();
-                async move { Json(admitted) }
+                let jobs=hidden_jobs.clone();
+                async move {
+                    if lost || runner_retry {
+                        assert_eq!(headers["x-nrz-replay-only"],"1");
+                        return (StatusCode::CONFLICT,Json(json!({"code":"CONFLICT","message":"Already admitted",
+                            "details":{"reason":"DEPLOYMENT_ALREADY_ADMITTED","operationId":operation,"deploymentIds":[deployment],"deployments":jobs}
+                        }))).into_response();
+                    }
+                    Json(admitted).into_response()
+                }
             }))
-            .route("/v1/deployments/{id}/runner-context", get(edge_build_runner_context))
-            .route("/v1/deployments/{id}/execution-context/materialize", post(edge_build_materialize))
+            .route("/v1/deployments/{id}/runner-context", get(move |state:State<EdgeBuildApiState>,uri:OriginalUri,headers:axum::http::HeaderMap| async move {
+                assert!(!headers.contains_key("x-nrz-replay-only"));
+                if runner_retry {
+                    assert_eq!(headers["x-access-request-id"],review.to_string());
+                    assert_eq!(headers["x-access-command"],format!("GET /v1/deployments/{deployment}/runner-context"));
+                }
+                edge_build_runner_context(state,uri).await
+            }))
+            .route(&format!("/v1/access/approvals/{review}"), get(move || {
+                if scenario=="changed-during-materialization" {
+                    fs::write(checkout.join("index.html"),"new source").unwrap();
+                    support::git(&checkout,&["commit","-am","changed during approval"]);
+                } else {
+                    assert!(runner_retry || scenario=="lost-executed");
+                }
+                let (status,command)=if scenario=="lost-executed" {
+                    ("executed",format!("POST /v1/projects/{project_id}/deployments/admit-set"))
+                } else {
+                    ("approved",format!("GET /v1/deployments/{deployment}/runner-context"))
+                };
+                async move { Json(json!({"id":review,"digest":"d".repeat(64),"status":status,
+                    "command":command,"expiresAt":"2099-01-01T00:00:00Z"})) }
+            }))
+            .route("/v1/deployments/{id}/execution-context/materialize", post(move |state:State<EdgeBuildApiState>, uri:OriginalUri, headers:axum::http::HeaderMap, body:Json<serde_json::Value>| async move {
+                if scenario == "changed-during-materialization" {
+                    if !headers.contains_key("x-access-request-id") {
+                        state.record(Method::POST,&uri);
+                        return (StatusCode::CONFLICT,Json(json!({"code":"CONFLICT","message":"approval","details":{"reason":"APPROVAL_REQUIRED","requestId":review,"digest":"d".repeat(64)}}))).into_response();
+                    }
+                    assert_eq!(headers["x-access-request-id"],review.to_string());
+                }
+                edge_build_materialize(state,uri,body).await.into_response()
+            }))
             .route("/v1/deployments/{id}/source-v2/metadata", post(move |State(state):State<EdgeBuildApiState>, uri:OriginalUri, Json(body):Json<serde_json::Value>| async move {
                 state.record(Method::POST, &uri);
                 assert_eq!(body["attempt"],1);
@@ -587,6 +678,9 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 "--wait-timeout",
                 "1",
             ]);
+        if runner_retry || scenario == "lost-executed" {
+            command.args(["--access-request-id", &review.to_string()]);
+        }
         if all {
             command.arg("--all");
         } else {
@@ -596,7 +690,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         let terminal = stdout_json(&output);
         assert_eq!(
             output.status.success(),
-            scenario == "complete",
+            success,
             "{scenario}: {terminal}, stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         );
@@ -611,7 +705,22 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             assert!(!stderr.contains("Installing dependencies: npm install --include=dev"));
             assert!(!stderr.contains("Building: npm run build"));
         }
-        if scenario == "complete" {
+        if lost {
+            let saved: serde_json::Value =
+                serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+            assert_eq!(saved["operationId"], operation.to_string(), "{terminal}");
+            assert_eq!(
+                saved["jobs"],
+                json!([{"id":deployment,"serviceId":service}])
+            );
+        }
+        if success {
+            if runner_retry {
+                assert_eq!(
+                    terminal["operation"],
+                    json!({"operationId":operation,"deploymentIds":[deployment],"deployments":[{"id":deployment,"serviceId":service}],"replayed":true})
+                );
+            }
             assert_eq!(terminal["status"], "live");
             assert_eq!(terminal["operation"]["operationId"], operation.to_string());
             assert!(called("source-v2/metadata") && called("static-source-v2/admit"));
@@ -635,6 +744,28 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 receipt.to_string_lossy().as_ref()
             );
             match scenario {
+                "changed-during-materialization" => {
+                    assert!(
+                        terminal["error"].as_str().unwrap().contains("Git revision"),
+                        "{terminal}"
+                    );
+                    assert_eq!(
+                        calls
+                            .iter()
+                            .filter(|call| call.ends_with("execution-context/materialize"))
+                            .count(),
+                        2
+                    );
+                    assert!(called("execution-context/fail-before-source"));
+                    assert!(!called("source-v2/metadata"));
+                }
+                "changed-checkout" | "lost-key" | "lost-executed" => {
+                    assert!(terminal["error"].as_str().unwrap().contains("Git revision"));
+                    assert_eq!(
+                        *calls,
+                        [format!("GET /v1/deployments/{deployment}/runner-context")]
+                    );
+                }
                 "missing-output" => {
                     assert_eq!(terminal["code"], "MISSING_BUILD_OUTPUT");
                     assert!(terminal["error"].as_str().unwrap().contains("site"));
@@ -694,6 +825,7 @@ fn assert_hosted_static_source_with_python_preset(config: &str, package: Option<
     let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
     let api_url = spawn_edge_build_api(EdgeBuildApiState {
         deployment_id: deployment_id.into(),
+        revision: main_revision("0123456789abcdef0123456789abcdef01234567".into()),
         retry_count: 1,
         requests: Arc::default(),
         application_runtime: serde_json::Value::Null,
@@ -740,6 +872,7 @@ fn hosted_vite_preset_serves_static_output_for_generic_preview_script() {
     let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
     let api_url = spawn_edge_build_api(EdgeBuildApiState {
         deployment_id: deployment_id.into(),
+        revision: main_revision("0123456789abcdef0123456789abcdef01234567".into()),
         retry_count: 1,
         requests: Arc::default(),
         application_runtime: serde_json::Value::Null,
@@ -786,6 +919,7 @@ fn hosted_nextjs_preset_hydrates_standalone_with_no_primary_runtime() {
     let deployment_id = "01991c1d-08ad-75f0-8f9a-e5925fb3c2a7";
     let api_url = spawn_edge_build_api(EdgeBuildApiState {
         deployment_id: deployment_id.into(),
+        revision: main_revision("0123456789abcdef0123456789abcdef01234567".into()),
         retry_count: 1,
         requests: Arc::default(),
         application_runtime: serde_json::Value::Null,

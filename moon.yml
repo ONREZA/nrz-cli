@@ -148,13 +148,13 @@ tasks:
     env:
       CARGO_TARGET_DIR: null
     inputs: ["@group(rust)"]
-    options: {cache: false, mutex: cargo-workspace}
+    options: {cache: false, mutex: cargo-workspace, runInCI: false}
   mutants-diff:
     command: proto exec --config-mode local --tools-from-config -- cargo mutants --workspace --baseline run --jobs 2 --in-diff
     env:
       CARGO_TARGET_DIR: null
     inputs: ["@group(rust)"]
-    options: {cache: false, mutex: cargo-workspace}
+    options: {cache: false, mutex: cargo-workspace, runInCI: false}
   verify-commit:
     command: "true"
     toolchains: [system]

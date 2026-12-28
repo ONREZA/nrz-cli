@@ -82,6 +82,22 @@ async fn python_local_editables_cannot_bypass_target_wheel_policy() {
         String::from_utf8_lossy(&python.stderr)
     );
     let python = String::from_utf8(python.stdout).unwrap();
+    let run_offline = |command: &PythonInstallCommand, root: &Path| {
+        let mut process = command.process(&uv, &[("UV_OFFLINE".into(), "1".into())]);
+        assert_eq!(
+            process
+                .get_args()
+                .filter(|arg| *arg == "--no-python-downloads")
+                .count(),
+            1,
+            "the installer must prohibit interpreter downloads exactly once"
+        );
+        process
+            .arg("--no-config")
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
     let mut unguarded = Vec::new();
     for (name, requirements) in [("direct", "-e ./dep\n"), ("nested", "-r nested.txt\n")] {
         let project = tempfile::tempdir().unwrap();
@@ -100,13 +116,7 @@ async fn python_local_editables_cannot_bypass_target_wheel_policy() {
         )
         .unwrap();
         assert_eq!(commands.len(), 1);
-        let result = commands[0]
-            .process(&uv, &[("UV_OFFLINE".into(), "1".into())])
-            .arg("--no-config")
-            .arg("--no-python-downloads")
-            .current_dir(project.path())
-            .output()
-            .unwrap();
+        let result = run_offline(&commands[0], project.path());
         let stage = project.path().join(minor.site_packages_root());
         let backend_executed = project.path().join("dep/BACKEND_EXECUTED").exists()
             || project.path().join("dep/BACKEND_IMPORTED").exists();
@@ -164,13 +174,7 @@ with zipfile.ZipFile(sys.argv[1], 'w') as z:
         )
         .unwrap()
         .remove(0);
-        let result = command
-            .process(&uv, &[("UV_OFFLINE".into(), "1".into())])
-            .arg("--no-config")
-            .arg("--no-python-downloads")
-            .current_dir(project.path())
-            .output()
-            .unwrap();
+        let result = run_offline(&command, project.path());
         assert!(
             result.status.success(),
             "{requirement}: {}",

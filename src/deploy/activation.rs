@@ -32,7 +32,10 @@ pub(super) async fn read_activation_status(
     id: &str,
     wait: bool,
 ) -> anyhow::Result<DeploymentStatusResponse> {
-    let (status, server_wait_supported) = client.deployment_status(id, wait).await?;
+    let wait = wait || client.approved_status_wait(id);
+    let (status, server_wait_supported) = client
+        .approved_step(async |api| api.deployment_status(id, wait).await)
+        .await?;
     let mut status = DeploymentStatusResponse::try_from(status)?;
     status.server_wait_supported = server_wait_supported;
     Ok(status)
@@ -44,12 +47,16 @@ pub(crate) async fn wait_for_deployment(
     timeout: Duration,
     on_status: impl FnMut(&str),
 ) -> anyhow::Result<DeploymentStatusResponse> {
+    let mut poll = client.polling()?;
     wait_for_activation(
         ActivationWait {
             deployment_id,
             timeout,
         },
-        |wait| read_activation_status(client, deployment_id, wait),
+        |wait| {
+            let client = poll();
+            async move { read_activation_status(&client, deployment_id, wait).await }
+        },
         on_status,
     )
     .await

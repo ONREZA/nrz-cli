@@ -97,6 +97,11 @@ fn kv_v2_metadata_commands_preserve_paths_pagination_identity_and_output() {
         "revokesAt":null,
         "available":true
     });
+    let mut readable = attached.clone();
+    readable["canRead"] = json!(true);
+    readable["canWrite"] = json!(false);
+    readable["canDelete"] = json!(false);
+    readable["canDetach"] = json!(true);
     let cases = [
         (
             vec!["regions"],
@@ -191,21 +196,23 @@ fn kv_v2_metadata_commands_preserve_paths_pagination_identity_and_output() {
             attachment_args("get", &[]),
             "GET",
             &attachment_query,
-            json!({"generation":"3:1","attachment":null,"revokesAt":null,"available":false}),
+            json!({"generation":"3:1","attachment":null,"revokesAt":null,"available":false,
+                "canRead":false,"canWrite":false,"canDelete":false,"canDetach":false}),
             Value::Null,
         ),
         (
             attachment_args("get", &[]),
             "GET",
             &attachment_query,
-            json!({"generation":"3:2","attachment":null,"revokesAt":"2026-12-07T04:30:00Z","available":false}),
+            json!({"generation":"3:2","attachment":null,"revokesAt":"2026-12-07T04:30:00Z","available":false,
+                "canRead":false,"canWrite":false,"canDelete":false,"canDetach":false}),
             Value::Null,
         ),
         (
             attachment_args("get", &[]),
             "GET",
             &attachment_query,
-            attached.clone(),
+            readable,
             Value::Null,
         ),
         (
@@ -268,11 +275,45 @@ fn kv_v2_metadata_commands_preserve_paths_pagination_identity_and_output() {
 }
 
 #[test]
+fn kv_v2_attachment_get_rejects_an_attach_receipt_without_permissions() {
+    let (api, calls) = fixture(
+        json!({
+            "attachment":{"storeId":STORE,"branchId":BRANCH},
+            "generation":GENERATION, "revokesAt":null, "available":true
+        }),
+        StatusCode::OK,
+    );
+    let output = run(
+        &api,
+        &[
+            "attachments",
+            "get",
+            "--project-id",
+            PROJECT,
+            "--environment-id",
+            ENVIRONMENT,
+        ],
+        "--json",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let result = stdout_json(&output);
+    assert!(result["error"].is_string(), "{result}");
+    assert!(result.get("attachment").is_none());
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "GET");
+}
+
+#[test]
 fn kv_v2_unavailable_attachment_keeps_its_identity_and_can_be_detached() {
     let unavailable = json!({
         "attachment":{"storeId":STORE,"branchId":BRANCH},
         "available":false,
         "generation":GENERATION,
+        "canRead":false,
+        "canWrite":false,
+        "canDelete":false,
+        "canDetach":true,
         "revokesAt":null
     });
     let expected = unavailable.clone();
@@ -814,4 +855,71 @@ fn kv_v2_human_output_sanitizes_remote_terminal_controls() {
         assert!(!text.contains(['\u{009b}', '\u{001b}']), "{text}");
         assert!(text.contains("a31m\\u001b[31m"), "{text}");
     }
+}
+
+#[test]
+fn retrying_a_protected_store_creation_reuses_the_reviewed_ids() {
+    for explicit in [&[][..], &["--id", STORE], &["--main-branch-id", BRANCH]] {
+        check_store_creation_retry(explicit);
+    }
+}
+
+fn check_store_creation_retry(explicit: &[&str]) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let app=Router::new().route("/v1/kv-v2/stores",any(move|headers:HeaderMap,Json(body):Json<Value>| {
+        let calls=recorded.clone();
+        async move {
+            let mut observed=calls.lock().unwrap();
+            let id=body["id"].clone();
+            let branch_id=body["mainBranchId"].clone();
+            let request = headers["x-access-request-id"].to_str().unwrap().parse::<uuid::Uuid>().unwrap();
+            assert_eq!(request.get_version_num(),7);
+            observed.push((request,body));
+            if observed.len() > 1 {
+                assert_eq!(request, observed[0].0);
+                let mut s=store();
+                s["id"]=id.clone();
+                s["mainBranchId"]=branch_id.clone();
+                let mut b=branch(branch_id.as_str().unwrap(),"READY");
+                b["storeId"]=id;
+                (StatusCode::OK, Json(json!({"store":s,"branch":b})))
+            } else {
+                (StatusCode::CONFLICT,Json(json!({"code":"CONFLICT","message":"approval","details":{"reason":"APPROVAL_REQUIRED","requestId":request,"digest":"a".repeat(64)}})))
+            }
+        }
+    }));
+    let api = support::api_mock::spawn(app);
+    let mut args = vec!["stores", "create", "test", "--region", "ru-1"];
+    args.extend_from_slice(explicit);
+    let initial = run(&api, &args, "--json");
+    assert_eq!(initial.status.code(), Some(1));
+    let result = stdout_json(&initial);
+    assert_eq!(result["code"], "APPROVAL_REQUIRED");
+    let id = result["details"]["id"].as_str().unwrap();
+    let branch_id = result["details"]["mainBranchId"].as_str().unwrap();
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("--id {id} --main-branch-id {branch_id}"))
+    );
+    let request = result["details"]["requestId"].as_str().unwrap();
+    args.extend(["--access-request-id", request]);
+    let auto = run(&api, &args, "--json");
+    assert!(auto.status.success(), "{auto:?}");
+    for (flag, value) in [("--id", id), ("--main-branch-id", branch_id)] {
+        if explicit.contains(&flag) {
+            assert_eq!(value, explicit[1]);
+        } else {
+            assert_eq!(value.parse::<uuid::Uuid>().unwrap().get_version_num(), 7);
+            args.extend([flag, value]);
+        }
+    }
+    let retry = run(&api, &args, "--json");
+    assert!(retry.status.success(), "{retry:?}");
+    let observed = calls.lock().unwrap();
+    assert_eq!(observed.len(), 3);
+    assert_eq!(observed[0], observed[1]);
+    assert_eq!(observed[0], observed[2]);
 }

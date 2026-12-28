@@ -318,17 +318,32 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
             }}))
             }
         }))
-        .route("/v1/workspace-domains/domains", get(move || async move {
-            Json(nrz_api::DomainResponse2 {
-                domains: vec![nrz_api::DomainResponse2Item {
-                    id:zone, zone_name:"example.com".to_string(), ..Default::default()
-                }], ..Default::default()
+        .route("/v1/workspace-domains/domains", get(move |extract::Query(query):extract::Query<std::collections::HashMap<String,String>>| async move {
+            assert_eq!(query["search"],"example.com");
+            assert_eq!(query["limit"],"200");
+            // The most specific zone can sort either before or after its parent.
+            let (id, name, more) = match query.get("cursor").map(String::as_str) {
+                None => (Uuid::from_u128(22), "a.example.com", true),
+                Some("a.example.com") => (zone, "example.com", true),
+                Some("example.com") => (Uuid::from_u128(23), "team.example.com", false),
+                other => panic!("unexpected zone cursor {other:?}"),
+            };
+            Json(nrz_api::Domain200Response {
+                domains: vec![nrz_api::Domain200ResponseDomain {
+                    id, zone_name:name.into(), ..Default::default()
+                }], next: more.then(|| name.to_owned()), ..Default::default()
             })
         }))
-        .route(&format!("/v1/workspace-domains/domains/{zone}/hostnames"), post(move |headers: HeaderMap, Json(body): Json<Value>| async move {
+        .route("/v1/workspace-domains/domains/{zone}/hostnames", post(move |extract::Path(selected):extract::Path<Uuid>,headers: HeaderMap, Json(body): Json<Value>| async move {
             assert_eq!(headers["X-API-Key"], "test-token");
             let canonical = body["name"] == "@";
-            let (label, hostname) = if canonical { ("@", "example.com") } else { ("www", "www.example.com") };
+            let (label, hostname) = match selected.as_u128() {
+                20 if canonical => ("@", "example.com"),
+                20 => ("www", "www.example.com"),
+                22 => ("docs", "docs.a.example.com"),
+                23 => ("shop", "shop.team.example.com"),
+                _ => panic!("unexpected zone {selected}"),
+            };
             assert_eq!(body,json!({"name":label,"projectId":PROJECT,"environmentId":environment,"serviceId":Uuid::from_u128(60),"redirectFromWww":canonical}));
             Json(json!({"hostname":{"id":attachment,"domain":hostname,"dnsMode":"EXTERNAL_DNS","redirectFromWww":canonical}}))
         }));
@@ -354,6 +369,17 @@ fn domains_add_resolves_environment_and_attaches_zone_relative_hostname() {
                 "  ✓ Added domain www.example.com\n"
             );
         }
+    }
+    for hostname in ["docs.a.example.com", "shop.team.example.com"] {
+        let output = domain_command(
+            &api_url,
+            &["add", hostname, "--environment", "preview"],
+            "--json",
+            false,
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(stdout_json(&output)["domain"], hostname);
+        assert!(output.stderr.is_empty());
     }
     assert_eq!(listing_count.load(std::sync::atomic::Ordering::Relaxed), 0);
     let output = domain_command(
@@ -439,4 +465,41 @@ fn domains_add_with_www_redirect_requires_a_service_when_several_are_available()
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(stdout_json(&output)["code"], "SERVICE_SELECTION_REQUIRED");
     assert_eq!(unexpected.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn zone_listing_paginates_without_a_project() {
+    let api_url =
+        support::api_mock::spawn(Router::new().route(
+            "/v1/workspace-domains/domains",
+            get(
+                |extract::Query(query): extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    assert_eq!(query["cursor"], "example.com");
+                    assert_eq!(query["search"], "example");
+                    assert_eq!(query["limit"], "12");
+                    Json(json!({"domains":[],"next":null}))
+                },
+            ),
+        ));
+    let output = nrz()
+        .env("NRZ_API_URL", api_url)
+        .args([
+            "--token",
+            "test-token",
+            "domains",
+            "zones",
+            "--search",
+            "example",
+            "--cursor",
+            "example.com",
+            "--limit",
+            "12",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout_json(&output), json!({"domains":[],"next":null}));
 }

@@ -12,6 +12,8 @@ pub(super) struct ManagedDatabase {
     pub(super) cu_size: Option<f64>,
     pub(super) pg_version: Option<i64>,
     pub(super) kaiki_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) operations_available: Option<bool>,
     pub(super) project_attachments: Vec<ProjectAttachment>,
 }
 
@@ -65,6 +67,7 @@ pub(super) struct DatabaseCapabilities {
 
 #[derive(Debug, Serialize)]
 pub(super) struct ListResponse {
+    pub(super) next: Option<String>,
     pub(super) data: Vec<ManagedDatabase>,
     #[serde(flatten)]
     pub(super) capabilities: DatabaseCapabilities,
@@ -73,6 +76,10 @@ pub(super) struct ListResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DbInfoResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) main_branch_family_credential: Option<bool>,
+    pub(super) permissions: Vec<String>,
+    pub(super) main_branch_permissions: Vec<String>,
     #[serde(flatten)]
     pub(super) db: ManagedDatabase,
     #[serde(flatten)]
@@ -82,10 +89,21 @@ pub(super) struct DbInfoResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Branch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) family_credential: Option<bool>,
+    pub(super) permissions: Vec<String>,
     pub(super) id: String,
     pub(super) name: String,
     pub(super) status: Option<String>,
     pub(super) is_preview_branch: Option<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ConnectionUri {
+    pub(super) connection_uri: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) family_credential: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,7 +117,7 @@ pub(super) struct QueryResult {
     pub(super) columns: Vec<String>,
     pub(super) rows: Vec<Vec<serde_json::Value>>,
     pub(super) row_count: i64,
-    pub(super) duration_ms: f64,
+    pub(super) duration_ms: i64,
 }
 
 // ── Schema introspection types ──────────────────────────────
@@ -109,13 +127,13 @@ pub(super) struct SchemaOutput {
     pub(super) tables: Vec<SchemaTable>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub(super) struct SchemaTable {
     pub(super) name: String,
     pub(super) columns: Vec<SchemaColumn>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, serde::Deserialize)]
 pub(super) struct SchemaColumn {
     pub(super) name: String,
     #[serde(rename = "type")]

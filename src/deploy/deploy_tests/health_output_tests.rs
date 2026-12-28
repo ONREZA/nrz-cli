@@ -200,7 +200,7 @@ fn preview_environment_address_reports_preview_protection() {
         url: Some("https://example.test".to_string()),
         status: "live".to_string(),
         target: deploy_target_output(Some(false)),
-        preview_protected: Some(super::super::access::protection(true, true)),
+        preview_protected: super::super::access::protection(true, Some(true)),
         runtime_artifact_files: file_breakdown(),
         warnings: vec![],
         health_check: Some(HealthCheckInfo::Http {
@@ -245,4 +245,13 @@ fn skipped_deploy_output_is_machine_readable() {
             "status": "skipped",
         })
     );
+}
+
+#[test]
+fn an_undisclosed_preview_policy_is_unknown() {
+    use super::super::access::protection;
+    assert_eq!(protection(true, None), None);
+    assert_eq!(protection(false, None), None);
+    assert_eq!(protection(true, Some(false)), Some(false));
+    assert_eq!(protection(false, Some(true)), Some(false));
 }

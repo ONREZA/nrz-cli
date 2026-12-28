@@ -7,6 +7,8 @@ use serde_json::json;
 use std::fs;
 use support::cli::{nrz, stdout_json};
 
+#[path = "cli_integration/access.rs"]
+mod access;
 #[path = "cli_integration/auth.rs"]
 mod auth;
 #[path = "cli_integration/build.rs"]
@@ -43,6 +45,8 @@ mod platform;
 mod product_copy;
 #[path = "cli_integration/projects.rs"]
 mod projects;
+#[path = "cli_integration/resume.rs"]
+mod resume;
 #[path = "cli_integration/rollback.rs"]
 mod rollback;
 #[path = "cli_integration/rules.rs"]

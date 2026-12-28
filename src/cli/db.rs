@@ -1,5 +1,7 @@
 use clap::{Parser, Subcommand};
 
+pub(super) const FAMILY_CREDENTIAL_NOTICE: &str = "Shared primary password. Reading it or connecting a new service requires kaiki.credentials.read on the whole database and approvals covering every branch that shares the password. Use --user-id for a separate role where available.";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
 pub enum ConnectionMode {
     Direct,
@@ -20,9 +22,16 @@ pub struct DbArgs {
 #[derive(Subcommand)]
 pub enum DbCommand {
     /// List workspace databases (or filter by the selected Product)
-    List,
+    List {
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long)]
+        search: Option<String>,
+        #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u16).range(1..=200))]
+        limit: u16,
+    },
 
-    /// Create a standalone managed database; attach explicitly with db config
+    /// Create a database and return its receipt. Read credentials separately with db connection
     Create {
         /// Database name
         #[arg(long)]
@@ -36,7 +45,7 @@ pub enum DbCommand {
         #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
         pg_version: Option<i64>,
 
-        /// Wait for the creation operation to finish
+        /// Wait for the creation operation to finish (requires kaiki.operations.read)
         #[arg(long)]
         wait: bool,
 
@@ -87,6 +96,10 @@ pub enum DbCommand {
 
     /// Show connection string
     Connection {
+        /// Additional role UUID (requires kaiki.users.read and kaiki.users.reveal)
+        #[arg(long, value_parser = parse_user_id)]
+        user_id: Option<uuid::Uuid>,
+
         /// Select the direct session or transaction pool (default: provider recommendation)
         #[arg(long, value_enum)]
         mode: Option<ConnectionMode>,
@@ -94,12 +107,16 @@ pub enum DbCommand {
         /// Database ID or name (default: auto-resolved from config)
         database: Option<String>,
 
-        /// Branch name
-        #[arg(long)]
+        /// Branch name or UUID, defaults to main
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         branch: Option<String>,
+
+        /// Exact provider branch ID, without a branch list lookup
+        #[arg(long, conflicts_with = "branch", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        branch_id: Option<String>,
     },
 
-    /// Execute SQL query
+    /// Execute SQL through Kaiki (requires kaiki.sql.execute)
     Query {
         /// Database ID or name (default: auto-resolved from config)
         #[arg(long)]
@@ -113,9 +130,17 @@ pub enum DbCommand {
         #[arg(long)]
         file: Option<String>,
 
-        /// Target branch name
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        branch: SqlBranch,
+    },
+
+    /// List PostgreSQL roles without passwords (kaiki.users.read, may require approval)
+    Users {
+        /// Database ID or name
+        database: String,
+        /// Exact provider branch ID from db targets or db branches
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        branch_id: String,
     },
 
     /// Manage database branches
@@ -130,15 +155,25 @@ pub enum DbCommand {
     /// Show bindings or explicitly bind a Service and ProductEnvironment
     Config(ConfigArgs),
 
-    /// Show database schema (tables, columns, types)
+    /// Read the public schema through Kaiki (requires kaiki.sql.execute)
     Schema {
         /// Database ID or name (default: auto-resolved from config)
         database: Option<String>,
 
-        /// Target branch name
-        #[arg(long)]
-        branch: Option<String>,
+        #[command(flatten)]
+        branch: SqlBranch,
     },
+}
+
+#[derive(clap::Args)]
+pub struct SqlBranch {
+    /// Branch name or UUID, resolved before approval. Defaults to main
+    #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub branch: Option<String>,
+
+    /// Exact provider branch ID, including non-UUID identifiers
+    #[arg(long, conflicts_with = "branch", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub branch_id: Option<String>,
 }
 
 #[derive(Parser)]
@@ -149,6 +184,17 @@ pub struct BranchesArgs {
     /// Database ID or name (default: auto-resolved from config)
     #[arg(long, global = true)]
     pub database: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub struct BranchArg {
+    /// Branch name or UUID
+    #[arg(required_unless_present = "branch_id", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub branch: Option<String>,
+
+    /// Exact provider branch ID, without a branch list lookup
+    #[arg(long, conflicts_with = "branch", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub branch_id: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -166,24 +212,33 @@ pub enum BranchesCommand {
     },
 
     /// Delete a branch
-    Delete {
-        /// Branch ID or name
-        branch: String,
-    },
+    Delete(BranchArg),
 
     /// Show branch connection string
     Connection {
+        /// Additional role UUID (requires kaiki.users.read and kaiki.users.reveal)
+        #[arg(long, value_parser = parse_user_id)]
+        user_id: Option<uuid::Uuid>,
+
         /// Select the direct session or transaction pool (default: provider recommendation)
         #[arg(long, value_enum)]
         mode: Option<ConnectionMode>,
 
-        /// Branch ID or name
-        branch: String,
+        #[command(flatten)]
+        branch: BranchArg,
     },
 }
 
 #[derive(Parser)]
 pub struct ConfigArgs {
+    /// Use a separate branch role, including across projects in the same workspace environment
+    #[arg(long, conflicts_with = "primary_role", value_parser = parse_user_id)]
+    pub user_id: Option<uuid::Uuid>,
+
+    /// Switch the binding to the branch's primary role
+    #[arg(long)]
+    pub primary_role: bool,
+
     /// Select direct or transaction-pooled connections for this Service binding
     #[arg(long, value_enum)]
     pub mode: Option<ConnectionMode>,
@@ -217,6 +272,14 @@ pub struct ConfigArgs {
     /// Environment variable name for auto-inject
     #[arg(long)]
     pub env_var: Option<String>,
+}
+
+fn parse_user_id(value: &str) -> Result<uuid::Uuid, String> {
+    value
+        .parse::<uuid::Uuid>()
+        .ok()
+        .filter(|id| !id.is_nil())
+        .ok_or_else(|| "specify a non-nil database user UUID".to_owned())
 }
 
 fn parse_idempotency_key(value: &str) -> Result<uuid::Uuid, String> {

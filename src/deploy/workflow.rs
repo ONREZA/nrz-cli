@@ -45,15 +45,22 @@ pub async fn run(
     run_mode(args, json, token, workspace, config, None).await
 }
 
+pub(super) struct LocalAdmission {
+    pub id: Uuid,
+    pub service: Uuid,
+    pub project: Uuid,
+    pub environment: Uuid,
+}
+
 pub(super) async fn publish_admitted(
     args: DeployArgs,
     json: bool,
     token: Option<&str>,
     workspace: Option<&str>,
     config: &ProjectConfig,
-    deployment_id: Uuid,
+    admission: LocalAdmission,
 ) -> anyhow::Result<()> {
-    run_mode(args, json, token, workspace, config, Some(deployment_id)).await
+    run_mode(args, json, token, workspace, config, Some(admission)).await
 }
 
 async fn run_mode(
@@ -62,8 +69,9 @@ async fn run_mode(
     token: Option<&str>,
     workspace: Option<&str>,
     config: &ProjectConfig,
-    admitted_id: Option<Uuid>,
+    admission: Option<LocalAdmission>,
 ) -> anyhow::Result<()> {
+    let admitted_id = admission.as_ref().map(|job| job.id);
     let runner_resume_deployment_id = args
         .resume_deployment
         .as_deref()
@@ -121,15 +129,42 @@ async fn run_mode(
         crate::artifact::source_bundle_v1::RuntimeDependencyPackaging::Embedded
     };
     let server_failure_mutations_enabled = edge_build_handoff.is_none();
+    let client = if server_failure_mutations_enabled {
+        client.wait_for_approvals(&tok, json, output::Phase::Deploy)
+    } else {
+        client
+    };
     let pre_source_failure_client = server_failure_mutations_enabled.then_some(&client);
 
     let runner_context = if let Some(deployment_id) = resume_deployment_id {
-        Some(wire::load_runner_context(&client, deployment_id).await?)
+        Some(
+            client
+                .approved_step(async |api| wire::load_runner_context(api, deployment_id).await)
+                .await?,
+        )
     } else {
         None
     };
 
     if let Some(runner) = &runner_context {
+        if let Some(job) = &admission {
+            anyhow::ensure!(
+                runner.context.service_id == job.service.to_string()
+                    && runner.context.product_id == job.project.to_string()
+                    && runner.context.product_environment_id == job.environment.to_string(),
+                "The runner does not match the admitted local Service"
+            );
+            // An identity-only receipt has no live status. Already published
+            // jobs must never materialize credentials or publish a second time.
+            if runner.deployment.status != "BUILDING" {
+                return Ok(());
+            }
+            require_local_revision(
+                &command_context.project_dir,
+                &runner.deployment.branch,
+                &runner.deployment.commit_sha,
+            )?;
+        }
         command_context.apply_platform_runner_settings(&runner.settings)?;
     } else {
         command_context.apply_project_id_override(args.project_id.as_deref())?;
@@ -138,6 +173,27 @@ async fn run_mode(
         .as_ref()
         .map(|runner| runner.context.product_id.clone())
         .or_else(|| command_context.effective.project_id().map(str::to_string));
+    if runner_context.is_none() && args.service_id.is_none() {
+        args.service_id = crate::execution_context::saved_service_id(&command_context.project_dir)?;
+    }
+    // Local admission is forced. A later status or publication approval
+    // cannot identify the original checkout and must never start another job.
+    if runner_context.is_none()
+        && !args.dry
+        && let Some(command) = client.approval_command()
+    {
+        let project = early_project_id
+            .as_deref()
+            .context("Resuming a local deployment requires the original project ID")?
+            .parse::<Uuid>()
+            .context("invalid project ID")?;
+        anyhow::ensure!(
+            command == format!("POST /v1/projects/{project}/deployments/admit")
+                || command == format!("POST /v1/projects/{project}/execution-context/resolve")
+                || (args.service_id.is_none() && command == format!("GET /v1/projects/{project}")),
+            "This approval cannot start a local deployment for this project. After admission, keep the original command running or inspect the existing deployment."
+        );
+    }
     if !args.dry && early_project_id.is_none() {
         if json {
             bail!(
@@ -166,10 +222,6 @@ async fn run_mode(
             output::Phase::Deploy,
         );
         early_project_id = Some(selected.project_id);
-    }
-
-    if runner_context.is_none() && args.service_id.is_none() {
-        args.service_id = crate::execution_context::saved_service_id(&command_context.project_dir)?;
     }
 
     // Keep the existing default Service read. Exact Service dry runs read their
@@ -219,7 +271,11 @@ async fn run_mode(
                 project_id,
                 &command_context.project_dir,
                 selector,
-                git_cmd(&["rev-parse", "--abbrev-ref", "HEAD"]).as_deref(),
+                git_revision(
+                    &command_context.project_dir,
+                    &["rev-parse", "--abbrev-ref", "HEAD"],
+                )
+                .as_deref(),
                 args.service_id.as_deref(),
             )
             .await?;
@@ -278,12 +334,17 @@ async fn run_mode(
         .context("project must be resolved before deployment admission")?;
 
     let (deployment, execution_context, materialized) = if let Some(runner) = &runner_context {
-        let materialized = match crate::execution_context::materialize_deployment(
-            &client,
-            &runner.deployment.id,
-            "DEPLOY",
-        )
-        .await
+        let materialized = match client
+            .with_build_deadline(runner.deployment.build_deadline)
+            .approved_step(async |api| {
+                crate::execution_context::materialize_deployment(
+                    api,
+                    &runner.deployment.id,
+                    "DEPLOY",
+                )
+                .await
+            })
+            .await
         {
             Ok(materialized) => materialized,
             Err(error) => {
@@ -303,6 +364,7 @@ async fn run_mode(
         (
             AdmissionDeployment {
                 id: runner.deployment.id.clone(),
+                build_deadline: runner.deployment.build_deadline,
                 attempt: runner.deployment.attempt,
                 status: runner.deployment.status.clone(),
             },
@@ -314,7 +376,9 @@ async fn run_mode(
             .environment
             .as_deref()
             .or(args.prod.then_some("production"));
-        let preliminary_branch = git_cmd(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        let checkout = &command_context.project_dir;
+        let revision = git_revision(checkout, &["rev-parse", "HEAD"]);
+        let preliminary_branch = git_revision(checkout, &["rev-parse", "--abbrev-ref", "HEAD"]);
         let context = crate::execution_context::resolve_for_service_mutation(
             &client,
             &project_id,
@@ -328,31 +392,48 @@ async fn run_mode(
             .or_else(|| context.source_ref.clone())
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "local".to_string());
-        let commit_sha = git_cmd(&["rev-parse", "HEAD"]).unwrap_or_else(|| {
+        let command = format!(
+            "POST /v1/projects/{}/deployments/admit",
+            project_id.parse::<Uuid>()?
+        );
+        let (admission, seed) = client
+            .for_command(&command)?
+            .creation_attempt(revision.is_none())?;
+        let commit_sha = revision.unwrap_or_else(|| {
             output::warn(
                 json,
                 "git not available, using a synthetic source revision",
                 output::Phase::Deploy,
             );
-            Uuid::now_v7().simple().to_string()
+            seed.id(&command).simple().to_string()
         });
         output::status(json, "~", "Admitting deployment...", output::Phase::Deploy);
-        let admitted = wire::admit(
-            &client,
-            &project_id,
-            &context,
-            branch,
-            commit_sha,
-            args.service_id.as_deref(),
-        )
-        .await
-        .map_err(|error| map_create_deployment_error(error, json))?;
-        let materialized = match crate::execution_context::materialize_deployment(
-            &client,
-            &admitted.deployment.id,
-            "DEPLOY",
-        )
-        .await
+        let admitted = admission
+            .approved_step(async |api| {
+                require_local_revision(checkout, &branch, &commit_sha)?;
+                wire::admit(
+                    api,
+                    &project_id,
+                    &context,
+                    branch.clone(),
+                    commit_sha.clone(),
+                    args.service_id.as_deref(),
+                )
+                .await
+            })
+            .await
+            .map_err(|error| map_create_deployment_error(error, json))?;
+        let materialized = match client
+            .with_build_deadline(admitted.deployment.build_deadline)
+            .approved_step(async |api| {
+                crate::execution_context::materialize_deployment(
+                    api,
+                    &admitted.deployment.id,
+                    "DEPLOY",
+                )
+                .await
+            })
+            .await
         {
             Ok(materialized) => materialized,
             Err(error) => {
@@ -372,6 +453,7 @@ async fn run_mode(
         (admitted.deployment, admitted.context, materialized)
     };
 
+    let client = client.with_build_deadline(deployment.build_deadline);
     if deployment.status != "BUILDING" {
         let error = anyhow::anyhow!(
             "deployment {} is in {} state, expected BUILDING",
@@ -499,7 +581,11 @@ async fn run_mode(
     let mut skipped_by_ignored_build_step = false;
     let deploy_result = async {
         if runner_context.is_none() {
-            let frozen = wire::load_runner_context(&client, deployment.id.parse()?).await?;
+            let frozen = client
+                .approved_step(async |api| {
+                    wire::load_runner_context(api, deployment.id.parse()?).await
+                })
+                .await?;
             if !frozen.context.same_execution_target(&execution_context)
                 || frozen.deployment.attempt != deployment.attempt
             {
@@ -508,6 +594,11 @@ async fn run_mode(
                     "admitted deployment context scope changed before building",
                 ));
             }
+            require_local_revision(
+                &command_context.project_dir,
+                &frozen.deployment.branch,
+                &frozen.deployment.commit_sha,
+            )?;
             command_context.effective.bind_admitted_node_version(
                 frozen
                     .settings
@@ -518,6 +609,14 @@ async fn run_mode(
             command_context.apply_server_settings(Some(&frozen.settings));
         }
         if let Some(runner) = &runner_context {
+            // Environment materialization can wait for an independent approval.
+            if admitted_id.is_some() {
+                require_local_revision(
+                    &command_context.project_dir,
+                    &runner.deployment.branch,
+                    &runner.deployment.commit_sha,
+                )?;
+            }
             match ignored_build::evaluate(IgnoredBuildRequest {
                 settings: &runner.settings,
                 environment_type: &execution_context.environment_type,
@@ -637,7 +736,7 @@ async fn run_mode(
 
         // ── Normal flow continues below ─────────────────────────────────
 
-        let mut deploy_warnings = deploy_plan.warnings.clone();
+        let deploy_warnings = deploy_plan.warnings.clone();
         let deploy_runtime_artifact_files = runtime_artifact_files;
         let deploy_health_check = deploy_plan.health_check.clone();
         let deploy_production = deploy_plan.production;
@@ -679,13 +778,12 @@ async fn run_mode(
             );
         }
 
+        let client = client.with_build_deadline(None);
         let spinner = make_spinner(json, "Waiting for activation...");
-        let result = wait_for_activation(
-            ActivationWait {
-                deployment_id: &deployment.id,
-                timeout: Duration::from_secs(u64::from(args.wait_timeout)),
-            },
-            |wait| read_activation_status(&client, &deployment.id, wait),
+        let result = wait_for_deployment(
+            &client,
+            &deployment.id,
+            Duration::from_secs(u64::from(args.wait_timeout)),
             |status| {
                 if let Some(spinner) = &spinner {
                     spinner.set_message(format!("Status: {}...", output::terminal_line(status)));
@@ -697,22 +795,7 @@ async fn run_mode(
         let status = result?;
         let url = status.url.as_deref();
         let target = deploy_target_output(deploy_production);
-        let preview_protected = if status.preview_protected.is_some() {
-            status.preview_protected
-        } else if let Some(url) = url {
-            match access::read(&client, &deployment.id, url).await {
-                Ok(protected) => Some(protected),
-                Err(error) => {
-                    let warning =
-                        format!("Deployment is live, but URL protection is unknown: {error:#}");
-                    output::warn(json, &warning, output::Phase::Deploy);
-                    deploy_warnings.push(warning);
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let preview_protected = status.preview_protected;
         let verification = if args.verify {
             Some(
                 verify::verify_deployment(verify::DeployVerificationRequest {

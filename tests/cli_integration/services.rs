@@ -11,6 +11,10 @@ fn configure_service(
     response: serde_json::Value,
 ) -> std::process::Output {
     let update = command == "update";
+    let (name, source) = (
+        expected_body.get("name").is_some(),
+        expected_body.get("sourceId").is_some(),
+    );
     let app = axum::Router::new().route(
         if update {
             "/v1/projects/{id}/services/{service_id}"
@@ -41,17 +45,14 @@ fn configure_service(
     if update {
         cli.arg(SERVICE);
     }
-    cli.args([
-        "--project-id",
-        PROJECT,
-        "--name",
-        "web",
-        "--source-id",
-        SOURCE,
-    ])
-    .args(flags)
-    .output()
-    .unwrap()
+    cli.args(["--project-id", PROJECT]);
+    if name {
+        cli.args(["--name", "web"]);
+    }
+    if source {
+        cli.args(["--source-id", SOURCE]);
+    }
+    cli.args(flags).output().unwrap()
 }
 
 fn service_response(source_ref: &str, root_directory: &str) -> serde_json::Value {
@@ -64,6 +65,24 @@ fn service_response(source_ref: &str, root_directory: &str) -> serde_json::Value
     })
 }
 
+#[test]
+fn services_patch_only_requested_fields() {
+    for (flags, body) in [
+        (vec![], json!({"name":"web"})),
+        (vec![], json!({"sourceId":SOURCE})),
+        (
+            vec!["--source-ref", "release"],
+            json!({"sourceRef":"release"}),
+        ),
+    ] {
+        let result = configure_service("update", &flags, body, service_response("release", "."));
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
 #[test]
 fn services_create_and_update_omit_unspecified_ref_and_root() {
     for (command, source_ref, root) in [("create", "trunk", "."), ("update", "release", "apps/web")]

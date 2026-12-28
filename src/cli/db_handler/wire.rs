@@ -39,7 +39,7 @@ fn database_summary(
     product_id: Option<uuid::Uuid>,
     db_name: String,
     status: nrz_api::Database200ResponseDatumStatus,
-    cu_size: f64,
+    cu_size: Option<f64>,
     pg_version: i64,
     project_attachments: Vec<ProjectAttachment>,
 ) -> ManagedDatabase {
@@ -48,16 +48,17 @@ fn database_summary(
         product_id: product_id.map(|id| id.to_string()),
         db_name: Some(db_name),
         status: Some(status.to_string()),
-        cu_size: Some(cu_size),
+        cu_size,
         pg_version: Some(pg_version),
         kaiki_status: None,
+        operations_available: None,
         project_attachments,
     }
 }
 
 impl From<nrz_api::Database200ResponseDatum> for ManagedDatabase {
     fn from(value: nrz_api::Database200ResponseDatum) -> Self {
-        database_summary(
+        let mut db = database_summary(
             value.id,
             value.product_id,
             value.db_name,
@@ -65,13 +66,16 @@ impl From<nrz_api::Database200ResponseDatum> for ManagedDatabase {
             value.cu_size,
             value.pg_version,
             value.project_attachments,
-        )
+        );
+        db.operations_available = value.operations_available;
+        db
     }
 }
 
 impl From<nrz_api::Database200Response> for ListResponse {
     fn from(value: nrz_api::Database200Response) -> Self {
         Self {
+            next: value.next.flatten(),
             data: value.data.into_iter().map(Into::into).collect(),
             capabilities: DatabaseCapabilities {
                 allowed_cu_sizes: value.allowed_cu_sizes.into_iter().map(cu).collect(),
@@ -94,9 +98,13 @@ impl From<nrz_api::Database200Response3> for DbInfoResponse {
             value.pg_version,
             value.project_attachments,
         );
+        db.operations_available = value.operations_available;
         db.kaiki_status = value.kaiki_status.map(|status| status.to_string());
         Self {
             db,
+            permissions: value.permissions,
+            main_branch_permissions: value.main_branch_permissions,
+            main_branch_family_credential: value.main_branch_family_credential,
             capabilities: DatabaseCapabilities {
                 allowed_cu_sizes: value.allowed_cu_sizes.into_iter().map(cu).collect(),
                 autoscale_max_cu: value.autoscale_max_cu.map(cu),
@@ -113,7 +121,9 @@ impl From<nrz_api::ManagedDatabaseBranchListItem> for Branch {
             id: value.id,
             name: value.name,
             status: Some(value.status.to_string()),
+            permissions: value.permissions,
             is_preview_branch: Some(value.is_preview_branch),
+            family_credential: value.family_credential,
         }
     }
 }
@@ -122,7 +132,9 @@ pub(super) async fn database(
     client: &ApiClient,
     id: &str,
 ) -> anyhow::Result<nrz_api::Database200Response3> {
-    let value = client.database(id).await?;
+    let value = client
+        .approved_step(async |api| api.database(id).await)
+        .await?;
     anyhow::ensure!(
         value.id == id.parse::<uuid::Uuid>()?,
         "database response belongs to another database"
@@ -143,7 +155,10 @@ pub(super) async fn attach(
         body.provider_branch_id.clone(),
     );
     let requested = body.use_pooler;
-    let value = client.attach_database(db_id, project_id, body).await?;
+    let role = body.managed_user_id;
+    let value = client
+        .approved_step(async |api| api.attach_database(db_id, project_id, body.clone()).await)
+        .await?;
     anyhow::ensure!(
         value.managed_database_id == db_id.parse::<uuid::Uuid>()?
             && value.project_id == project_id.parse::<uuid::Uuid>()?,
@@ -161,6 +176,10 @@ pub(super) async fn attach(
     anyhow::ensure!(
         requested.is_none() || requested == value.use_pooler,
         "server did not confirm the requested database connection mode"
+    );
+    anyhow::ensure!(
+        role == value.managed_user_id,
+        "server did not confirm the requested database role"
     );
     Ok(value)
 }

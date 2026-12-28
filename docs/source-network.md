@@ -31,6 +31,17 @@ the publication receipt or authenticated readback confirms publication.
 
 ## Runtime logs
 
+Use a key scoped to `logs.read` on your project. For a key scoped to a
+single deployment, include both `--project-id` and `--deployment-id`.
+No project listing or deployment status permission is required.
+Build logs and metrics have independent permissions, `logs.build.read`
+and `metrics.read`.
+
+If `logs.read` requires approval, a single-use decision covers one query.
+For continuous output, request a timed window before using `--follow`.
+A retry with `--access-request-id` presents that decision on the initial
+query only.
+
 `nrz logs --follow --limit 50` prints the requested tail, then reads subsequent
 pages with the same project, deployment and search filters. Each page requires
 current access. The CLI retries temporary failures and honors Retry-After.

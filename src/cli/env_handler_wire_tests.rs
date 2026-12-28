@@ -40,7 +40,7 @@ fn services() -> Value {
         "serviceId":id, "name":id, "sourceId":PROJECT, "sourceRef":"main", "rootDirectory":"",
         "sourceType":"CLI", "gitUrl":null, "sourceUrl":null, "deletionRequestedAt":null, "isDefault":false
     }));
-    json!({"canManage":true,"sources":[],"services":services})
+    json!({"permissions":[],"sources":[],"services":services})
 }
 
 #[test]
