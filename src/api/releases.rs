@@ -47,6 +47,7 @@ impl ApiClient {
         &self,
         environment_id: &str,
         release_id: &str,
+        target_kind: ActivateReleaseRequestBodyExpectedTargetKind,
         expected_generation: String,
         idempotency_key: String,
         finish_observation_early: bool,
@@ -64,6 +65,7 @@ impl ApiClient {
                     body: ActivateReleaseRequestBody {
                         release_id: release_id.parse().context("invalid release ID")?,
                         expected_generation,
+                        expected_target_kind: Some(target_kind),
                         finish_observation_early: Some(finish_observation_early),
                         additional_properties: Default::default(),
                     },

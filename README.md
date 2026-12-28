@@ -237,12 +237,16 @@ DNS publication while the same deployment remains active at that address.
 If verification fails after activation, check the deployment ID and its live
 status before redeploying.
 
-`nrz rollback --environment production --list` lists retained releases.
+`nrz rollback --environment production --list` lists retained releases and
+saved compositions.
 When a Product moves to another Workspace, each environment starts its release
 history with its current running Services. Earlier releases are unavailable for rollback.
-`nrz rollback --environment production --release-id <release-id>` requests a
-new activation of the selected immutable release. The request reports an
-operation ID and desired generation; Edge receipt determines when it is live.
+Use `--release-id <release-id>` to reactivate one Service or
+`--composition-id <composition-id>` to restore the complete saved composition.
+The server rejects an ID of the wrong kind. The request reports an operation
+ID and desired generation. An Edge receipt confirms when it is live.
+After a lost response check the Environment state before retrying. Each CLI
+invocation issues a new command.
 By default, activation waits for the current rollout's final observation.
 Add `--finish-observation-early` to finish that observation early for this
 activation; process grace and connection draining remain unchanged.

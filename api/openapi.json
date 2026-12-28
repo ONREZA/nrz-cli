@@ -14804,6 +14804,7 @@
     "/v1/environments/{id}/actions/activate-release": {
       "post": {
         "summary": "Activate a retained environment release",
+        "description": "Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.",
         "tags": [
           "Environments"
         ],
@@ -14848,6 +14849,13 @@
                   "releaseId": {
                     "type": "string",
                     "format": "uuid"
+                  },
+                  "expectedTargetKind": {
+                    "enum": [
+                      "RELEASE",
+                      "COMPOSITION"
+                    ],
+                    "type": "string"
                   },
                   "expectedGeneration": {
                     "type": "string",

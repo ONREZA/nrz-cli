@@ -11,6 +11,7 @@ use crate::execution_context;
 use crate::output;
 use nrz::config;
 use nrz::config::ProjectConfig;
+use nrz_api::ActivateReleaseRequestBodyExpectedTargetKind as TargetKind;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,11 +115,6 @@ pub async fn run(
                     );
                 }
             }
-            if page.next_cursor.is_some() {
-                eprintln!("  More releases are available through the Environment releases API.");
-            }
-        }
-        if !json {
             if let Some(cursor) = &page.next_cursor {
                 eprintln!(
                     "More scalar releases: --before-created-at {} --before-release-id {}",
@@ -137,17 +133,7 @@ pub async fn run(
         return Ok(());
     }
 
-    let release_id = args
-        .composition_id
-        .or(args.release_id)
-        .context("missing retained target ID")?;
-    let activation = activate_release(
-        &client,
-        &environment_id,
-        &release_id,
-        args.finish_observation_early,
-    )
-    .await?;
+    let activation = activate_release(&client, &environment_id, &args).await?;
     let output_row = ActivationOutput {
         environment_id,
         operation_id: activation.operation_id.to_string(),
@@ -177,9 +163,14 @@ pub async fn run(
 pub(crate) async fn activate_release(
     client: &ApiClient,
     environment_id: &str,
-    release_id: &str,
-    finish_observation_early: bool,
+    args: &RollbackArgs,
 ) -> anyhow::Result<nrz_api::ActivateRelease202Response> {
+    let (release_id, target_kind) =
+        match (args.release_id.as_deref(), args.composition_id.as_deref()) {
+            (Some(id), None) => (id, TargetKind::Release),
+            (None, Some(id)) => (id, TargetKind::Composition),
+            _ => anyhow::bail!("select exactly one retained target"),
+        };
     let expected_environment: uuid::Uuid =
         environment_id.parse().context("invalid environment ID")?;
     let requested_release: uuid::Uuid = release_id.parse().context("invalid release ID")?;
@@ -192,9 +183,10 @@ pub(crate) async fn activate_release(
         .activate_environment_release(
             environment_id,
             release_id,
+            target_kind,
             serving.desired.generation,
             uuid::Uuid::now_v7().to_string(),
-            finish_observation_early,
+            args.finish_observation_early,
         )
         .await
         .context("failed to request environment release activation")?;

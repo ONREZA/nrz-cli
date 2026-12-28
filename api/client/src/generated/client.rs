@@ -745,6 +745,8 @@ impl PlatformClient {
     }
     /// Activate a retained environment release
     ///
+    /// Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.
+    ///
     /// * Path: `POST /v1/environments/{id}/actions/activate-release`
     pub async fn post_v1environments_by_id_actions_activate_release(
         &self,
@@ -3078,6 +3080,8 @@ impl PlatformClientRaw {
         Ok(response)
     }
     /// Activate a retained environment release
+    ///
+    /// Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.
     ///
     /// * Path: `POST /v1/environments/{id}/actions/activate-release`
     pub async fn post_v1environments_by_id_actions_activate_release(

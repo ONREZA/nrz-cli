@@ -8960,6 +8960,8 @@ pub enum GetV1environmentsByIdServingResponse {
 pub struct ActivateReleaseRequestBody {
     #[serde(rename = "releaseId")]
     pub release_id: uuid::Uuid,
+    #[serde(rename = "expectedTargetKind")]
+    pub expected_target_kind: Option<ActivateReleaseRequestBodyExpectedTargetKind>,
     #[serde(rename = "expectedGeneration")]
     #[validate(regex(path = "REGEX_EXPECTED_GENERATION_REQUEST_BODY_EXPECTED_GENERATION"))]
     pub expected_generation: String,
@@ -9005,7 +9007,7 @@ impl core::convert::TryFrom<PostV1environmentsByIdActionsActivateReleaseRequestH
         http::HeaderMap::try_from(&headers)
     }
 }
-/// Activate a retained environment release
+/// Supply expectedTargetKind to select a single Service release or a complete saved composition. Without it the target ID determines the selection.
 #[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
 pub struct PostV1environmentsByIdActionsActivateReleaseRequest {
     pub path: PostV1environmentsByIdActionsActivateReleaseRequestPath,
@@ -27602,6 +27604,22 @@ pub struct Serving200Response {
     #[serde(flatten)]
     #[default(Default::default())]
     pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum ActivateReleaseRequestBodyExpectedTargetKind {
+    #[serde(rename = "RELEASE")]
+    #[default]
+    Release,
+    #[serde(rename = "COMPOSITION")]
+    Composition,
+}
+impl core::fmt::Display for ActivateReleaseRequestBodyExpectedTargetKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Release => write!(f, "RELEASE"),
+            Self::Composition => write!(f, "COMPOSITION"),
+        }
+    }
 }
 #[derive(
     Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
