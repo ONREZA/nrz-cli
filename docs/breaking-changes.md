@@ -5,7 +5,8 @@ This document is the canonical, machine-readable migration guide for breaking
 required user actions. Sections marked `UNRELEASED` describe implemented but
 unpublished behavior. Specify exact `from` and `to` versions before release.
 
-## UNRELEASED — Device login and workspace access
+## 0.65.0 — Device login and workspace access
+To migrate from `0.64.0` to `0.65.0`, run `nrz upgrade` and update scripts that consume workspace or database responses.
 
 Device login now requests a key without an expiration unless you specify
 `--expires-in SECONDS` or choose a lifetime in the browser. Existing keys
@@ -46,7 +47,7 @@ The `previewProtected` field in `nrz deploy --json` is null when
 For `nrz deploy --verify`, a protected URL can require additional project
 access to determine its protection policy.
 
-## UNRELEASED — Database access and network permissions
+## 0.65.0 — Database access and network permissions
 
 Creation and replay return the same kind of receipt. Fetch credentials
 separately with `nrz db connection DATABASE_UUID`. Grant `kaiki.operations.read`
@@ -91,7 +92,7 @@ Check the relevant `projects.network.*` action for each change. Publishing
 and unpublishing, establishing and revoking exports, and establishing and
 revoking imports have separate actions.
 
-## UNRELEASED — KV attachments
+## 0.65.0 — KV attachments
 
 `nrz kv-v2 attachments set` returns an attachment receipt. Read the
 current state with `nrz kv-v2 attachments get` to obtain `canRead`,
@@ -99,7 +100,7 @@ current state with `nrz kv-v2 attachments get` to obtain `canRead`,
 connection. Each data or detach action still needs its own permission
 and any required approvals.
 
-## UNRELEASED — Resource lists
+## 0.65.0 — Resource lists
 
 `nrz db list` returns the first 100 visible databases by default.
 Pass `--limit` to choose between 1 and 200 rows. To fetch the following
@@ -107,7 +108,7 @@ page, repeat the command with the same filters and `--cursor` set to the
 `next` field of the JSON result. Stop when `next` is null. The same rules
 apply to `nrz domains zones`. Never reuse a cursor across workspaces.
 
-## UNRELEASED — Service settings
+## 0.65.0 — Service settings
 
 In `nrz services list --json`, use the `permissions` array in place of
 `canManage`. Creation uses `services.create`, removal uses `services.delete`,
