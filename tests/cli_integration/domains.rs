@@ -503,3 +503,46 @@ fn zone_listing_paginates_without_a_project() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(stdout_json(&output), json!({"domains":[],"next":null}));
 }
+
+#[test]
+fn address_changes_show_workspace_records_without_a_project() {
+    let sample = json!({
+        "planId": PROJECT, "revision":"2", "deadline":"2027-01-13T21:00:00Z",
+        "hostname":"example.test","apex":true,"projectId":null,"zoneId":null,"domainId":null,
+        "addresses":["192.0.2.1"],"aliases":[],"retiringAddresses":["192.0.2.1"],
+        "retiringAliases":[],"checkedAt":null,"status":"CONFIRMED","actionRequired":true,
+        "canVerify":false,"targetCname":"stable.example.test","targetAddresses":["192.0.2.2","2001:db8::1"],
+        "dnsReady":false,"httpsReady":false
+    });
+    let mut managed = sample.clone();
+    managed["status"] = json!("MANAGED");
+    managed["hostname"] = json!("other.test");
+    managed["targetCname"] = json!("wrong.example.test");
+    let response = json!({"changes":[sample,managed],"remaining":2});
+    let body = response.clone();
+    let api_url = support::api_mock::spawn(Router::new().route(
+        "/v1/workspace-domains/address-changes",
+        get(move || async move { Json(body) }),
+    ));
+    let mut cmd = nrz();
+    cmd.env("NRZ_API_URL", api_url)
+        .args(["--token", "test-token", "domains", "address-changes"]);
+    let human = cmd.env("NRZ_HUMAN", "1").output().unwrap();
+    assert!(human.status.success(), "{human:?}");
+    assert!(human.stdout.is_empty());
+    let text = String::from_utf8(human.stderr).unwrap();
+    for line in [
+        "2027-01-13T21:00:00",
+        "Retiring: 192.0.2.1",
+        "ALIAS / ANAME stable.example.test",
+        "A 192.0.2.2",
+        "AAAA 2001:db8::1",
+        "managed zone",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+    assert!(!text.contains("wrong.example.test"));
+    let machine = cmd.env_remove("NRZ_HUMAN").arg("--json").output().unwrap();
+    assert!(machine.status.success(), "{machine:?}");
+    assert_eq!(stdout_json(&machine), response);
+}

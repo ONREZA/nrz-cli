@@ -189,6 +189,7 @@ to inspect a specific request. Use `access plan` to see conditions that
 apply to an increase in rights (`access.expand`).
 
 ```bash
+nrz domains address-changes --json
 nrz domains zones --search example.com --limit 50 --json
 nrz db list --search app --limit 50 --json
 nrz access catalog --json

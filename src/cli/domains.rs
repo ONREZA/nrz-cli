@@ -15,6 +15,9 @@ pub enum DomainsCommand {
     /// List custom domains
     List,
 
+    /// Show workspace DNS changes, deadlines and replacement records
+    AddressChanges,
+
     /// List a page of DNS zones visible in the selected workspace
     Zones {
         /// Filter zones by a substring of the DNS name

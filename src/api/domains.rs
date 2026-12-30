@@ -21,6 +21,18 @@ impl ApiClient {
         )
     }
 
+    pub async fn domain_address_changes(&self) -> anyhow::Result<AddressChange200Response> {
+        let response = self
+            .platform()?
+            .get_v1workspace_domains_address_changes(GetV1workspaceDomainsAddressChangesRequest {})
+            .await?;
+        api_success!(
+            response,
+            GetV1workspaceDomainsAddressChangesRequest,
+            GetV1workspaceDomainsAddressChangesResponse::Ok
+        )
+    }
+
     pub async fn domain_zones(
         &self,
         search: Option<String>,

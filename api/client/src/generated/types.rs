@@ -10504,6 +10504,139 @@ pub enum PostV1buildLogSessionsByIdFinishResponse {
     ///default: Unknown response
     Unknown,
 }
+/// List required DNS changes and replacement records
+#[derive(Debug, Clone, validator::Validate, oas3_gen_support::Default)]
+pub struct GetV1workspaceDomainsAddressChangesRequest {}
+impl GetV1workspaceDomainsAddressChangesRequest {
+    /// Parse the HTTP response into the response enum.
+    pub async fn parse_response(
+        req: reqwest::Response,
+    ) -> anyhow::Result<GetV1workspaceDomainsAddressChangesResponse> {
+        let status = req.status();
+        if status == http::StatusCode::OK {
+            let data =
+                oas3_gen_support::Diagnostics::<AddressChange200Response>::json_with_diagnostics(
+                    req,
+                )
+                .await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::Ok(data));
+        }
+        if status == http::StatusCode::BAD_REQUEST {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError400>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::BadRequest(
+                data,
+            ));
+        }
+        if status == http::StatusCode::UNAUTHORIZED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError401>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::Unauthorized(
+                data,
+            ));
+        }
+        if status == http::StatusCode::PAYMENT_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError402>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::PaymentRequired(data));
+        }
+        if status == http::StatusCode::FORBIDDEN {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError403>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::Forbidden(data));
+        }
+        if status == http::StatusCode::NOT_FOUND {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError404>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::NotFound(data));
+        }
+        if status == http::StatusCode::REQUEST_TIMEOUT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError408>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::RequestTimeout(
+                data,
+            ));
+        }
+        if status == http::StatusCode::CONFLICT {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError409>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::Conflict(data));
+        }
+        if status == http::StatusCode::GONE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError410>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::Gone(data));
+        }
+        if status == http::StatusCode::PAYLOAD_TOO_LARGE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError413>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::ContentTooLarge(data));
+        }
+        if status == http::StatusCode::UNPROCESSABLE_ENTITY {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError422>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::UnprocessableEntity(data));
+        }
+        if status == http::StatusCode::UPGRADE_REQUIRED {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError426>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::UpgradeRequired(data));
+        }
+        if status == http::StatusCode::TOO_MANY_REQUESTS {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError429>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::TooManyRequests(data));
+        }
+        if status == http::StatusCode::INTERNAL_SERVER_ERROR {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError500>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::InternalServerError(data));
+        }
+        if status == http::StatusCode::SERVICE_UNAVAILABLE {
+            let data =
+                oas3_gen_support::Diagnostics::<ApiError503>::json_with_diagnostics(req).await?;
+            return Ok(GetV1workspaceDomainsAddressChangesResponse::ServiceUnavailable(data));
+        }
+        let _ = req.bytes().await?;
+        return Ok(GetV1workspaceDomainsAddressChangesResponse::Unknown);
+    }
+}
+/// Response types for getV1WorkspaceDomainsAddressChanges
+#[derive(Debug, Clone)]
+pub enum GetV1workspaceDomainsAddressChangesResponse {
+    ///200: Response for status 200
+    Ok(AddressChange200Response),
+    ///400: Response for status 400
+    BadRequest(ApiError400),
+    ///401: Response for status 401
+    Unauthorized(ApiError401),
+    ///402: Response for status 402
+    PaymentRequired(ApiError402),
+    ///403: Response for status 403
+    Forbidden(ApiError403),
+    ///404: Response for status 404
+    NotFound(ApiError404),
+    ///408: Response for status 408
+    RequestTimeout(ApiError408),
+    ///409: Response for status 409
+    Conflict(ApiError409),
+    ///410: Response for status 410
+    Gone(ApiError410),
+    ///413: Response for status 413
+    ContentTooLarge(ApiError413),
+    ///422: Response for status 422
+    UnprocessableEntity(ApiError422),
+    ///426: Response for status 426
+    UpgradeRequired(ApiError426),
+    ///429: Response for status 429
+    TooManyRequests(ApiError429),
+    ///500: Response for status 500
+    InternalServerError(ApiError500),
+    ///503: Response for status 503
+    ServiceUnavailable(ApiError503),
+    ///default: Unknown response
+    Unknown,
+}
 #[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, validator::Validate, oas3_gen_support::Default)]
 pub struct GetV1workspaceDomainsDomainsRequestQuery {
@@ -31169,6 +31302,98 @@ pub struct Finish200Response {
     pub replayed: Option<bool>,
     #[validate(nested)]
     pub session: BuildLogSession200ResponseSession,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, oas3_gen_support::Default)]
+pub enum AddressChange200ResponseChangeStatus {
+    #[serde(rename = "UNCHECKED")]
+    #[default]
+    Unchecked,
+    #[serde(rename = "RECURSIVE")]
+    Recursive,
+    #[serde(rename = "CONFIRMED")]
+    Confirmed,
+    #[serde(rename = "UNAVAILABLE")]
+    Unavailable,
+    #[serde(rename = "DISAGREEMENT")]
+    Disagreement,
+    #[serde(rename = "MANAGED")]
+    Managed,
+}
+impl core::fmt::Display for AddressChange200ResponseChangeStatus {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Unchecked => write!(f, "UNCHECKED"),
+            Self::Recursive => write!(f, "RECURSIVE"),
+            Self::Confirmed => write!(f, "CONFIRMED"),
+            Self::Unavailable => write!(f, "UNAVAILABLE"),
+            Self::Disagreement => write!(f, "DISAGREEMENT"),
+            Self::Managed => write!(f, "MANAGED"),
+        }
+    }
+}
+#[serde_with::skip_serializing_none]
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AddressChange200ResponseChange {
+    #[serde(rename = "planId")]
+    pub plan_id: uuid::Uuid,
+    #[validate(regex(path = "REGEX_PROJECT200RESPONSE3_WORKSPACE_BINDING_GENERATION"))]
+    pub revision: String,
+    pub deadline: chrono::DateTime<chrono::Utc>,
+    pub hostname: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[serialize_always]
+    pub apex: Option<bool>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "projectId")]
+    #[serialize_always]
+    pub project_id: Option<uuid::Uuid>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "domainId")]
+    #[serialize_always]
+    pub domain_id: Option<uuid::Uuid>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "zoneId")]
+    #[serialize_always]
+    pub zone_id: Option<uuid::Uuid>,
+    pub aliases: Vec<String>,
+    pub addresses: Vec<String>,
+    #[serde(rename = "retiringAliases")]
+    pub retiring_aliases: Vec<String>,
+    #[serde(rename = "retiringAddresses")]
+    pub retiring_addresses: Vec<String>,
+    #[serde(deserialize_with = "Option::deserialize", rename = "checkedAt")]
+    #[serialize_always]
+    pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub status: AddressChange200ResponseChangeStatus,
+    #[serde(rename = "actionRequired")]
+    pub action_required: bool,
+    #[serde(rename = "canVerify")]
+    pub can_verify: bool,
+    #[serde(deserialize_with = "Option::deserialize", rename = "targetCname")]
+    #[serialize_always]
+    pub target_cname: Option<String>,
+    #[serde(rename = "targetAddresses")]
+    pub target_addresses: Vec<String>,
+    #[serde(rename = "dnsReady")]
+    pub dns_ready: bool,
+    #[serde(rename = "httpsReady")]
+    pub https_ready: bool,
+    /// Additional properties not defined in the schema.
+    #[serde(flatten)]
+    #[default(Default::default())]
+    pub additional_properties: std::collections::HashMap<String, serde_json::Value>,
+}
+#[derive(
+    Debug, Clone, PartialEq, Serialize, Deserialize, validator::Validate, oas3_gen_support::Default,
+)]
+pub struct AddressChange200Response {
+    #[validate(nested)]
+    pub changes: Vec<AddressChange200ResponseChange>,
+    #[validate(range(min = 0i64, max = 9_007_199_254_740_991i64))]
+    pub remaining: i64,
     /// Additional properties not defined in the schema.
     #[serde(flatten)]
     #[default(Default::default())]

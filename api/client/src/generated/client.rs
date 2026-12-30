@@ -944,6 +944,23 @@ impl PlatformClient {
         let response = self.client.post(url).json(&request.body).send().await?;
         Ok(PostV1buildLogSessionsByIdFinishRequest::parse_response(response).await?)
     }
+    /// List required DNS changes and replacement records
+    ///
+    /// * Path: `GET /v1/workspace-domains/address-changes`
+    pub async fn get_v1workspace_domains_address_changes(
+        &self,
+        request: GetV1workspaceDomainsAddressChangesRequest,
+    ) -> anyhow::Result<GetV1workspaceDomainsAddressChangesResponse> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspace-domains")
+            .push("address-changes");
+        let response = self.client.get(url).send().await?;
+        Ok(GetV1workspaceDomainsAddressChangesRequest::parse_response(response).await?)
+    }
     /// List workspace DNS zones
     ///
     /// * Path: `GET /v1/workspace-domains/domains`
@@ -3512,6 +3529,23 @@ impl PlatformClientRaw {
             .push(&request.path.id.to_string())
             .push("finish");
         let response = self.client.post(url).json(&request.body).send().await?;
+        Ok(response)
+    }
+    /// List required DNS changes and replacement records
+    ///
+    /// * Path: `GET /v1/workspace-domains/address-changes`
+    pub async fn get_v1workspace_domains_address_changes(
+        &self,
+        request: GetV1workspaceDomainsAddressChangesRequest,
+    ) -> anyhow::Result<reqwest::Response> {
+        request.validate().context("parameter validation")?;
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("URL cannot be a base"))?
+            .push("v1")
+            .push("workspace-domains")
+            .push("address-changes");
+        let response = self.client.get(url).send().await?;
         Ok(response)
     }
     /// List workspace DNS zones

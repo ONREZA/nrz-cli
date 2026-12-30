@@ -275,6 +275,7 @@ ProductEnvironment, Workspace Environment и workspace binding generation. Ес�
 
 | Команда | Назначение | Опции |
 | --- | --- | --- |
+| `nrz domains address-changes` | Сроки смены DNS, уходящие значения и рекомендуемые записи текущей команды. | Без идентификатора проекта. |
 | `nrz domains zones` | Доступные зоны DNS в текущей команде. | `--search`, `--cursor`, `--limit` от 1 до 200. Продолжение по значению `next`. |
 | `nrz domains list` | Список custom domain hostnames проекта из workspace-domain projection. | `--project-id`. |
 | `nrz domains add <DOMAIN>` | Привязывает hostname к Service в environment через workspace-domain API. | `--service-id` обязателен для multi-Service Product; `--environment` либо `NRZ_ENVIRONMENT` или repository context, без implicit production fallback. |
