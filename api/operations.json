@@ -55,6 +55,7 @@
   "getV1ProjectsByIdServicesByServiceIdEnvironmentsByEnvironmentIdEndpoints",
   "getV1User",
   "getV1Workspace",
+  "getV1WorkspaceDomainsAddressChanges",
   "getV1WorkspaceDomainsDomains",
   "getV1WorkspaceDomainsDomainsByZoneId",
   "getV1Workspaces",

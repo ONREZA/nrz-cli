@@ -15,6 +15,19 @@ pub async fn run(
     workspace: Option<&str>,
     config: &ProjectConfig,
 ) -> anyhow::Result<()> {
+    if let DomainsCommand::AddressChanges = args.command {
+        let client = ApiClient::authenticated(&crate::auth::resolve_token(token, workspace)?)?;
+        let response = client.domain_address_changes().await?;
+        if json {
+            output::json_output(&response);
+        } else {
+            eprintln!("DNS changes requiring action: {}", response.remaining);
+            for item in &response.changes {
+                eprintln!("{}", address_change(item));
+            }
+        }
+        return Ok(());
+    }
     if let DomainsCommand::Zones {
         search,
         cursor,
@@ -42,7 +55,7 @@ pub async fn run(
     let project_id = nrz::config::resolve_project_id(args.project_id.as_deref(), config)?;
 
     match args.command {
-        DomainsCommand::Zones { .. } => unreachable!(),
+        DomainsCommand::Zones { .. } | DomainsCommand::AddressChanges => unreachable!(),
         DomainsCommand::List => list(&client, &project_id, json).await,
         DomainsCommand::Add {
             domain,
@@ -68,6 +81,51 @@ pub async fn run(
             verify(&client, &project_id, &domain_id, json).await
         }
     }
+}
+
+fn address_change(item: &nrz_api::AddressChange200ResponseChange) -> String {
+    use nrz_api::AddressChange200ResponseChangeStatus::Managed;
+    use output::terminal_line;
+
+    let mut lines = vec![format!(
+        "{}  {}  deadline {}  DNS ready={}  HTTPS ready={}",
+        terminal_line(&item.hostname),
+        item.status,
+        item.deadline.to_rfc3339(),
+        item.dns_ready,
+        item.https_ready
+    )];
+    if item.action_required {
+        lines.push("  Action required. Check the records at your DNS provider.".into());
+        for value in item.retiring_aliases.iter().chain(&item.retiring_addresses) {
+            lines.push(format!("  Retiring: {}", terminal_line(value)));
+        }
+        if matches!(item.status, Managed) {
+            lines.push("  Edit the custom record in the managed zone to point to its intended service, or remove it if unused.".into());
+        } else {
+            if let Some(name) = &item.target_cname {
+                let kind = match item.apex {
+                    Some(true) => "ALIAS / ANAME",
+                    Some(false) => "CNAME",
+                    None => "CNAME for a subdomain or ALIAS / ANAME at the zone apex",
+                };
+                lines.push(format!("  Use {kind} {}", terminal_line(name)));
+            }
+            if item.target_addresses.is_empty() {
+                if item.target_cname.is_none() {
+                    lines.push("  Replacement pending. Check again later.".into());
+                }
+            } else {
+                lines
+                    .push("  For IP records instead, replace the full A and AAAA set with:".into());
+                for ip in &item.target_addresses {
+                    let kind = if ip.contains(':') { "AAAA" } else { "A" };
+                    lines.push(format!("    {kind} {}", terminal_line(ip)));
+                }
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 async fn list(client: &ApiClient, project_id: &str, json: bool) -> anyhow::Result<()> {
