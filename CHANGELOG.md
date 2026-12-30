@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.67.0] - 2026-12-30
+
+### ✨ Features
+
+- **cli:** show domain address changes (#40) ([020384c](https://github.com/ONREZA/nrz-cli/commit/020384c864472de0e01581b1b4dfa4c6949c430f))
+
 ## [0.66.0] - 2026-12-28
 
 ### ✨ Features
