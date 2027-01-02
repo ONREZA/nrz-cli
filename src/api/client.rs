@@ -331,10 +331,23 @@ impl ApiClient {
     // Only the operation allocating IDs should carry this approval ID. Reads
     // before admission and polling after it have independent approval rules.
     pub(crate) fn creation_attempt(&self, generate: bool) -> anyhow::Result<(Self, CreationSeed)> {
+        self.creation_attempt_at(generate, None)
+    }
+
+    pub(crate) fn creation_attempt_at(
+        &self,
+        generate: bool,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> anyhow::Result<(Self, CreationSeed)> {
         if let Some(id) = self.command_headers.get("X-Access-Request-Id") {
             return Ok((self.clone(), CreationSeed(id.to_str()?.parse()?)));
         }
-        let id = uuid::Uuid::now_v7();
+        let id = date
+            .and_then(|date| u64::try_from(date.timestamp()).ok())
+            .map(|seconds| {
+                uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0))
+            })
+            .unwrap_or_else(uuid::Uuid::now_v7);
         let mut scoped = self.clone();
         if generate {
             let headers = std::sync::Arc::make_mut(&mut scoped.command_headers);
@@ -428,16 +441,28 @@ pub(super) fn extract_api_error(
     .into()
 }
 
+pub(super) fn response_date(headers: &HeaderMap) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc2822(headers.get(reqwest::header::DATE)?.to_str().ok()?)
+        .ok()
+        .map(|date| date.to_utc())
+}
+
 pub(crate) async fn ensure_success(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     let status = resp.status();
     if !status.is_success() {
         let retry_after_seconds =
             parse_retry_after(resp.headers()).map(|duration| duration.as_secs());
+        let clock = super::approval::ApprovalClock::new(response_date(resp.headers()));
         let body = resp
             .text()
             .await
             .unwrap_or_else(|e| format!("<failed to read response: {e}>"));
-        return Err(extract_api_error(status, &body, retry_after_seconds));
+        let error = extract_api_error(status, &body, retry_after_seconds);
+        return Err(if crate::errors::pending_approval(&error).is_some() {
+            error.context(clock)
+        } else {
+            error
+        });
     }
     Ok(resp)
 }

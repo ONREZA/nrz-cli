@@ -723,10 +723,12 @@ fn require_local_revision(root: &Path, branch: &str, commit_sha: &str) -> anyhow
                 && Uuid::parse_str(commit_sha).is_ok_and(|id| id.get_version_num() == 7)
         }
     };
-    anyhow::ensure!(
-        matches,
-        "The local Git revision or branch changed. Review the current checkout and start a new deployment."
-    );
+    if !matches {
+        return Err(output::coded_error(
+            "LOCAL_REVISION_CHANGED",
+            "The local Git revision or branch changed or could not be verified. Review the current checkout and start a new deployment.",
+        ));
+    }
     Ok(())
 }
 

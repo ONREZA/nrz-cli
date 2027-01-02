@@ -2,6 +2,14 @@ use super::ApiClient;
 use anyhow::Context;
 use nrz_api::*;
 
+/// Only the successful request establishes the remaining lifetime of a grant.
+/// The receipt can be a replay of an earlier admission.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AdmissionClock {
+    pub sent_at: tokio::time::Instant,
+    pub date: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 impl ApiClient {
     pub(crate) async fn report_source_transport(
         &self,
@@ -165,7 +173,8 @@ impl ApiClient {
         &self,
         id: &str,
         body: AdmitRequestBody,
-    ) -> anyhow::Result<Admit200Response> {
+    ) -> anyhow::Result<(Admit200Response, AdmissionClock)> {
+        let sent_at = tokio::time::Instant::now();
         let response = self
             .platform()?
             .post_v1deployments_by_id_static_source_v2admit(
@@ -177,11 +186,13 @@ impl ApiClient {
                 },
             )
             .await?;
-        api_success!(
+        let date = super::client::response_date(response.headers());
+        let receipt: anyhow::Result<_> = api_success!(
             response,
             PostV1deploymentsByIdStaticSourceV2admitRequest,
             PostV1deploymentsByIdStaticSourceV2admitResponse::Ok
-        )
+        );
+        Ok((receipt?, AdmissionClock { sent_at, date }))
     }
     pub async fn get_compute_config(
         &self,

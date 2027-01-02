@@ -153,6 +153,8 @@ pub struct TransferProvider {
     relay_token: String,
     #[cfg(test)]
     test_ca: Option<iroh_relay::tls::CaTlsConfig>,
+    #[cfg(test)]
+    test_relay_only: bool,
     key: iroh::SecretKey,
     endpoint: Option<Endpoint>,
     closing: tokio::task::JoinSet<()>,
@@ -222,6 +224,8 @@ impl TransferProvider {
             relay_token: String::new(),
             #[cfg(test)]
             test_ca: None,
+            #[cfg(test)]
+            test_relay_only: false,
             closing: tokio::task::JoinSet::new(),
             blobs: catalog,
             _frozen: frozen,
@@ -245,10 +249,14 @@ impl TransferProvider {
             .transport_config(transport)
     }
 
-    async fn wait_for_retry(&mut self, retry_at: Instant, lost_path: bool) {
-        // Keep an in-progress WSS handshake. If both routes failed, renew
-        // the UDP mapping without losing the relay configuration.
-        if lost_path && (self.relay.is_none() || self.relay_failed()) {
+    async fn wait_for_retry(
+        &mut self,
+        retry_at: Instant,
+        lost_path: bool,
+        before: relay::RelayCounters,
+        pre_open: bool,
+    ) {
+        if lost_path && self.retry_needs_rebind(before, pre_open) {
             self.rebind_before_retry(retry_at).await;
         }
         tokio::time::sleep_until(retry_at).await;
@@ -506,7 +514,7 @@ impl TransferProvider {
             } else {
                 address.clone()
             };
-            let prior_relay_failures = self.relay_failures();
+            let prior_relay = self.relay_counters();
             self.observation.attempt(attaching);
             let prior_unavailable = unavailable;
             let mut attach_refused = false;
@@ -690,10 +698,8 @@ impl TransferProvider {
                             opening_progress.enter(PreOpenStage::RetryDelay);
                         }
                         attaching = *attempted;
-                        let renew = lost_path
-                            && (self.relay.is_none()
-                                || self.relay_failures() > prior_relay_failures);
-                        self.wait_for_retry(retry_at, renew).await;
+                        self.wait_for_retry(retry_at, lost_path, prior_relay, !*attempted)
+                            .await;
                         continue;
                     }
                     if !*attempted {
@@ -713,9 +719,8 @@ impl TransferProvider {
                 // ACTIVE permits the same owner's continuation, without renewing its deadline or fast retries.
                 if resumable {
                     let retry_at = retry_time(failures, unavailable, deadline);
-                    let renew = lost_path
-                        && (self.relay.is_none() || self.relay_failures() > prior_relay_failures);
-                    self.wait_for_retry(retry_at, renew).await;
+                    self.wait_for_retry(retry_at, lost_path, prior_relay, false)
+                        .await;
                     // If the original frame never arrived, Resume cannot create
                     // its owner. Only a refused Resume followed by exact ACTIVE
                     // permits one replay of the same still-valid signed Open.

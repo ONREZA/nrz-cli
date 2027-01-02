@@ -318,6 +318,16 @@ impl BuildLogEmitter {
         );
     }
 
+    pub(super) fn warn(&self, phase: BuildLogPhase, message: &str) {
+        self.emit(
+            BuildLogStream::User,
+            BuildLogLevel::Warn,
+            phase,
+            self.lifecycle_origin,
+            message,
+        );
+    }
+
     pub(super) fn debug(&self, phase: BuildLogPhase, message: &str) {
         self.emit(
             BuildLogStream::Debug,

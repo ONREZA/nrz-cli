@@ -244,6 +244,12 @@ pub(super) fn proxy_for(url: &RelayUrl, value: &str, bypass: &str) -> Option<Url
     matches!(proxy.scheme(), "http" | "https").then_some(proxy)
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct RelayCounters {
+    failures: u64,
+    connections: u64,
+}
+
 impl TransferProvider {
     pub fn observe_transport(
         &mut self,
@@ -294,22 +300,45 @@ impl TransferProvider {
         let mut builder = builder;
         #[cfg(test)]
         if let Some(ca) = self.test_ca.clone() {
-            builder = builder.ca_tls_config(ca).clear_ip_transports();
+            builder = builder.ca_tls_config(ca);
+            if self.test_relay_only {
+                builder = builder.clear_ip_transports();
+            }
         }
         builder
     }
 
-    pub(super) fn relay_failures(&self) -> u64 {
+    pub(super) fn relay_counters(&self) -> RelayCounters {
         self.endpoint
             .as_ref()
-            .map_or(0, |e| e.metrics().socket.relay_conns_failed.get())
+            .map_or_else(RelayCounters::default, |e| {
+                let socket = &e.metrics().socket;
+                RelayCounters {
+                    failures: socket.relay_conns_failed.get(),
+                    connections: socket.relay_conns_success.get(),
+                }
+            })
     }
 
-    pub(super) fn relay_failed(&self) -> bool {
-        matches!(
-            self.relay_status(),
-            Some("connection_failed" | "denied" | "incompatible")
-        )
+    pub(super) fn retry_needs_rebind(&self, before: RelayCounters, pre_open: bool) -> bool {
+        if self.relay.is_none() {
+            return true;
+        }
+        let now = self.relay_counters();
+        match self.relay_status() {
+            Some("connection_failed" | "denied" | "incompatible") => now.failures > before.failures,
+            // WSS only proves reachability of the relay. Give a new connection
+            // a full QUIC attempt before renewing the UDP mapping.
+            Some("connected") if pre_open => {
+                before.connections > 0
+                    && now.connections == before.connections
+                    && self
+                        .endpoint
+                        .as_ref()
+                        .is_some_and(|e| !e.bound_sockets().is_empty())
+            }
+            _ => false,
+        }
     }
 
     fn relay_status(&self) -> Option<&'static str> {

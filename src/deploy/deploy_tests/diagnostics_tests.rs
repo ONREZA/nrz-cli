@@ -216,7 +216,7 @@ fn boundary_wrap_nuxt_missing_server_is_missing_process_entry() {
     fs::create_dir(&output_dir).unwrap();
 
     let detection = make_detection("nuxt", None);
-    let raw = validate_process_output(&output_dir, dir.path(), &detection)
+    let raw = validate_process_output(&output_dir, dir.path(), &detection, None)
         .expect_err("nuxt without server/index.mjs must fail");
     let wrapped = crate::output::with_default_code(raw, "MISSING_PROCESS_ENTRY");
     expect_code(&wrapped, "MISSING_PROCESS_ENTRY");
@@ -228,15 +228,11 @@ fn boundary_wrap_preserves_more_specific_framework_unsupported() {
     // the outer boundary wrap (MISSING_PROCESS_ENTRY) must NOT clobber it.
     let dir = tempdir().unwrap();
     let output_dir = dir.path().join("dist");
-    fs::create_dir(&output_dir).unwrap();
-    fs::write(
-        dir.path().join("package.json"),
-        r#"{"devDependencies":{"@cloudflare/vite-plugin":"^1.0.0"}}"#,
-    )
-    .unwrap();
+    fs::create_dir_all(output_dir.join("server")).unwrap();
+    fs::write(output_dir.join("server/wrangler.json"), "{}").unwrap();
 
     let detection = make_detection("tanstack-start", None);
-    let raw = validate_process_output(&output_dir, dir.path(), &detection)
+    let raw = validate_process_output(&output_dir, dir.path(), &detection, None)
         .expect_err("CF workers detection must fail");
     let wrapped = crate::output::with_default_code(raw, "MISSING_PROCESS_ENTRY");
     expect_code(&wrapped, "FRAMEWORK_UNSUPPORTED");

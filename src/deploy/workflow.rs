@@ -580,7 +580,15 @@ async fn run_mode(
     let mut source_registered = false;
     let mut skipped_by_ignored_build_step = false;
     let deploy_result = async {
-        if runner_context.is_none() {
+        let local_revision = if let Some(runner) = &runner_context {
+            admitted_id.map(|_| {
+                (
+                    runner.deployment.branch.clone(),
+                    runner.deployment.commit_sha.clone(),
+                )
+            })
+        } else {
+            // The local admission freezes its settings separately from the build.
             let frozen = client
                 .approved_step(async |api| {
                     wire::load_runner_context(api, deployment.id.parse()?).await
@@ -594,11 +602,6 @@ async fn run_mode(
                     "admitted deployment context scope changed before building",
                 ));
             }
-            require_local_revision(
-                &command_context.project_dir,
-                &frozen.deployment.branch,
-                &frozen.deployment.commit_sha,
-            )?;
             command_context.effective.bind_admitted_node_version(
                 frozen
                     .settings
@@ -607,16 +610,17 @@ async fn run_mode(
                     .context("admitted deployment has no Node version")?,
             )?;
             command_context.apply_server_settings(Some(&frozen.settings));
-        }
-        if let Some(runner) = &runner_context {
-            // Environment materialization can wait for an independent approval.
-            if admitted_id.is_some() {
-                require_local_revision(
-                    &command_context.project_dir,
-                    &runner.deployment.branch,
-                    &runner.deployment.commit_sha,
-                )?;
+            Some((frozen.deployment.branch, frozen.deployment.commit_sha))
+        };
+        // Materialization may wait for approval and install/build hooks can change HEAD.
+        let check_checkout = || -> anyhow::Result<()> {
+            if let Some((branch, revision)) = &local_revision {
+                require_local_revision(&command_context.project_dir, branch, revision)?;
             }
+            Ok(())
+        };
+        check_checkout()?;
+        if let Some(runner) = &runner_context {
             match ignored_build::evaluate(IgnoredBuildRequest {
                 settings: &runner.settings,
                 environment_type: &execution_context.environment_type,
@@ -663,6 +667,7 @@ async fn run_mode(
             admitted_local: admitted_id.is_some(),
         })
         .await?;
+        check_checkout()?;
         if let Some(emitter) = build_log_session
             .as_ref()
             .and_then(BuildLogSession::emitter)

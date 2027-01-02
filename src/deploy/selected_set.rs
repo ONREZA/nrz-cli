@@ -208,12 +208,24 @@ pub(crate) async fn run(
             || step == format!("POST /v1/projects/{project}/execution-context/resolve")
             || step.starts_with("GET /v1/environments/")
     });
-    let (creation, key) = if selecting {
-        client
-            .after_approval()?
-            .creation_key(args.idempotency_key, &admission)?
+    let creation = if selecting {
+        client.after_approval()?
     } else {
-        client.creation_key(args.idempotency_key, &admission)?
+        client.clone()
+    };
+    // Only a fresh set needs the API clock. A retry must recover its saved
+    // membership and key even when the current Service listing is unavailable.
+    let mut listing = None;
+    let (creation, key) = if args.idempotency_key.is_none() && creation.approval_command().is_none()
+    {
+        let (services, date) = client
+            .approved_step(async |api| api.list_services_with_date(args.project_id).await)
+            .await?;
+        listing = Some(services);
+        let (creation, seed) = creation.creation_attempt_at(true, date)?;
+        (creation, seed.id(&admission))
+    } else {
+        creation.creation_key(args.idempotency_key, &admission)?
     };
     ensure!(
         key.get_version_num() == 7,
@@ -238,7 +250,7 @@ pub(crate) async fn run(
         !selecting || !saved,
         "A stored deployment set has already completed Service selection"
     );
-    let mut pending = prepare_command(&args, &client, key, &receipt, local).await?;
+    let mut pending = prepare_command(&args, &client, key, &receipt, local, listing).await?;
     let later_step = client
         .approval_command()
         .filter(|step| !selecting && *step != admission);
@@ -436,6 +448,7 @@ async fn prepare_command(
     key: Uuid,
     receipt: &Path,
     local: BTreeMap<Uuid, PathBuf>,
+    listing: Option<nrz_api::Service200Response>,
 ) -> anyhow::Result<PendingCommand> {
     if receipt.exists() {
         let pending: PendingCommand = serde_json::from_slice(&std::fs::read(receipt)?)?;
@@ -463,9 +476,14 @@ async fn prepare_command(
         }
         return Ok(pending);
     }
-    let services = client
-        .approved_step(async |api| api.list_services(args.project_id).await)
-        .await?;
+    let services = match listing {
+        Some(services) => services,
+        None => {
+            client
+                .approved_step(async |api| api.list_services(args.project_id).await)
+                .await?
+        }
+    };
     let mut selected = if args.all {
         services
             .services

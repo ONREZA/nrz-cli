@@ -10,6 +10,9 @@ permissions:
   contents: read
 
 env:
+  # Plugin images moved with the upstream organization. Keep the pinned tool versions.
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
   CARGO_TERM_COLOR: always
   CARGO_BUILD_JOBS: '2'
   RUST_TEST_THREADS: '4'
@@ -32,7 +35,7 @@ jobs:
       - name: Install repository Rust toolchain
         run: rustup toolchain install --profile minimal --no-self-update
 
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
           auto-setup: true

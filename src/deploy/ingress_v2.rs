@@ -1,5 +1,6 @@
 //! External publication through the authenticated, observed ArtifactAgent.
 use super::*;
+use crate::api::AdmissionClock;
 use anyhow::ensure;
 use nrz_contract::application_package_v1::APPLICATION_EROFS_PROFILE_V1;
 use nrz_contract::source_bundle_v2::FileEntry;
@@ -126,8 +127,8 @@ pub(super) async fn publish(
         "cliEndpointId":provider.endpoint_id(),
     }))?;
     // Retries are confined to this exact frozen input and live endpoint identity.
-    let admitted = timed_stage("admission", json, build_logs, async {
-        let admitted = admit(client, deployment_id, &body, source_admitted_or_unknown)
+    let (admitted, clock) = timed_stage("admission", json, build_logs, async {
+        let (admitted, clock) = admit(client, deployment_id, &body, source_admitted_or_unknown)
             .await
             .map_err(|error| map_publication_error(error, json, &plan.artifact.file_breakdown))?;
         validate_admission(
@@ -141,7 +142,7 @@ pub(super) async fn publish(
         if admitted.state == nrz_api::Admit200ResponseState::Closed {
             require_published(&admitted)?;
         }
-        Ok(admitted)
+        Ok((admitted, clock))
     })
     .await?;
     if admitted.state == nrz_api::Admit200ResponseState::Closed {
@@ -162,7 +163,7 @@ pub(super) async fn publish(
             addresses,
             opening_deadline,
             deadline,
-        } = match prepare_admitted_transfer(&admitted, source_admitted_or_unknown) {
+        } = match prepare_admitted_transfer(&admitted, clock, source_admitted_or_unknown) {
             Ok(transfer) => transfer,
             Err(diagnostic) => {
                 let report = parameter_failure(&diagnostic, admitted.receiver_relay_url.is_some());
@@ -174,7 +175,7 @@ pub(super) async fn publish(
                     report,
                 )
                 .await;
-                return Err(pre_open_cli_error(&diagnostic));
+                return Err(transfer_parameter_error(&diagnostic, clock));
             }
         };
         let observation = provider.observe_transport(
@@ -282,6 +283,7 @@ struct PreparedTransfer<'a> {
 /// Prepare the opening parameters of an exact, validated ACTIVE admission.
 fn prepare_admitted_transfer<'a>(
     admitted: &'a nrz_api::Admit200Response,
+    clock: AdmissionClock,
     source_admitted_or_unknown: &mut bool,
 ) -> Result<PreparedTransfer<'a>, Box<PreOpenDiagnostic>> {
     let started = tokio::time::Instant::now();
@@ -309,22 +311,30 @@ fn prepare_admitted_transfer<'a>(
             .map(|address| address.parse())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| failure("invalid_address"))?;
-        let now = chrono::Utc::now();
-        let remaining = (admitted.expires_at.min(admitted.observation_valid_until) - now)
-            .to_std()
-            .map_err(|_| failure("admission_expired"))?;
-        if remaining.is_zero() {
-            return Err(failure("admission_expired"));
-        }
-        let continuation = (admitted.expires_at - now)
-            .to_std()
-            .map_err(|_| failure("operation_expired"))?;
-        let instant = tokio::time::Instant::now();
+        // Date has one-second resolution. Charge that rounding interval and
+        // the full request round trip. A slow reply or a replay cannot reset
+        // either budget, and wall-clock changes on the client have no effect.
+        let upper = clock
+            .date
+            .and_then(|date| date.checked_add_signed(chrono::TimeDelta::seconds(1)))
+            .ok_or_else(|| failure("invalid_grant"))?
+            .max(admitted.observed_at);
+        let deadline = |expiry: chrono::DateTime<chrono::Utc>, reason| {
+            (expiry - upper)
+                .to_std()
+                .ok()
+                .and_then(|remaining| clock.sent_at.checked_add(remaining))
+                .filter(|until| *until > started)
+                .ok_or_else(|| failure(reason))
+        };
         Ok(PreparedTransfer {
             grant,
             addresses,
-            opening_deadline: instant + remaining,
-            deadline: instant + continuation,
+            opening_deadline: deadline(
+                admitted.expires_at.min(admitted.observation_valid_until),
+                "admission_expired",
+            )?,
+            deadline: deadline(admitted.expires_at, "operation_expired")?,
         })
     })()
     .inspect_err(|_| {
@@ -385,6 +395,20 @@ fn complete_transfer(
         "Source V2 publication deadline; original operation may remain pending"
     );
     Ok(())
+}
+
+fn transfer_parameter_error(
+    diagnostic: &PreOpenDiagnostic,
+    clock: AdmissionClock,
+) -> anyhow::Error {
+    if clock.date.is_none() {
+        return crate::errors::CliError::new("INTERNAL_ERROR",
+            "Cannot verify the source publication deadline. The API response has a missing or invalid HTTP Date header.")
+            .phase(output::Phase::Deploy)
+            .details(serde_json::json!({"sourcePublication": {"preOpen": diagnostic}}))
+            .into_anyhow();
+    }
+    pre_open_cli_error(diagnostic)
 }
 
 fn pre_open_cli_error(diagnostic: &PreOpenDiagnostic) -> anyhow::Error {
@@ -460,7 +484,7 @@ async fn reconcile_before(
     pending: &mut SourceVote,
 ) -> anyhow::Result<PublicationOutcome> {
     let mut source_admitted_or_unknown = true;
-    let result = admit_before(
+    let (result, _) = admit_before(
         // The transfer and the read-only final observation each have a
         // monotonic deadline. Neither can renew the source grant.
         &client.after_approval()?.with_build_deadline(None),
@@ -490,7 +514,7 @@ async fn admit(
     deployment: &str,
     body: &nrz_api::AdmitRequestBody,
     source_admitted_or_unknown: &mut bool,
-) -> anyhow::Result<nrz_api::Admit200Response> {
+) -> anyhow::Result<(nrz_api::Admit200Response, AdmissionClock)> {
     admit_before(
         client,
         deployment,
@@ -520,7 +544,7 @@ async fn admit_before(
     source_admitted_or_unknown: &mut bool,
     transfer_deadline: Option<tokio::time::Instant>,
     pending: &mut SourceVote,
-) -> anyhow::Result<nrz_api::Admit200Response> {
+) -> anyhow::Result<(nrz_api::Admit200Response, AdmissionClock)> {
     let mut attempts = client.polling()?;
     let mut client = attempts();
     let mut deadline = transfer_deadline
