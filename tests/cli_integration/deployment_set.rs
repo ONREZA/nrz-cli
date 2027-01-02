@@ -398,8 +398,9 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
                     let services=services.clone();
                     let call=listing.fetch_add(1,Ordering::SeqCst);
                     async move {
-                        if call==0 {(StatusCode::OK,Json(services))} else {
-                            (StatusCode::NOT_FOUND,Json(json!({"code":"NOT_FOUND","message":"membership changed"})))
+                        let headers = [("date", "Wed, 01 Jan 2025 00:00:00 GMT")];
+                        if call==0 {(StatusCode::OK,headers,Json(services))} else {
+                            (StatusCode::NOT_FOUND,headers,Json(json!({"code":"NOT_FOUND","message":"membership changed"})))
                         }
                     }
                 }))
@@ -512,6 +513,8 @@ fn fresh_sets_publish_exact_selection_and_git_identity_then_replay_the_saved_req
                     .parse::<Uuid>()
                     .unwrap();
                 assert_eq!(key.get_version_num(), 7);
+                assert_eq!(key.get_timestamp().unwrap().to_unix(), (1_735_689_600, 0));
+                assert_eq!(&key.as_bytes()[..6], &id.as_bytes()[..6]);
                 assert_ne!(key, *id);
                 assert_eq!(error["details"]["idempotencyKey"], key.to_string());
                 key

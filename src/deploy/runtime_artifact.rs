@@ -269,36 +269,44 @@ fn detect_workers_runtime_target(
     detection: &crate::detect::types::DetectionResult,
     config_entry: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
-    // Explicit Worker output is stronger than a filename or package hint.
-    if let Some(msg) = detect_workers_runtime_output_target(output_dir)? {
-        return Ok(Some(msg));
-    }
+    // Declared entries are checked against their own output by the final manifest.
+    // Avoid rejecting an unrelated server/ directory in a multi-target build.
     let pkg = crate::detect::package_json::PackageJson::load_strict(project_dir)?;
-    let Some(dependency) = pkg.as_ref().and_then(workers_dependency) else {
-        return Ok(None);
-    };
-    // A configured entry is validated by ensure_process_entry. A recursive
-    // scan alone can select a Worker chunk, even in a Node-shaped project.
-    use crate::detect::{EntryPointResolution, EntryPointSource, ResolvedEntryPoint};
     if config_entry.is_some()
         || detection
             .metadata
             .application_runtime()
             .is_some_and(|runtime| runtime.entry.is_some())
-        || matches!(
-            crate::detect::resolve_entry_point_detailed(
-                &detection.framework,
-                output_dir,
-                project_dir
-            ),
-            EntryPointResolution::Found(ResolvedEntryPoint {
-                source: EntryPointSource::FrameworkHint,
-                ..
-            })
-        )
     {
         return Ok(None);
     }
+    let dependency = pkg.as_ref().and_then(workers_dependency);
+    if dependency.is_none() && !output_dir.join("server").is_dir() {
+        return Ok(None);
+    }
+    // A framework server is a valid alternative to a Workers build. A
+    // recursive scan alone can select a Worker chunk rather than a server.
+    use crate::detect::{EntryPointResolution, EntryPointSource};
+    if let EntryPointResolution::Found(entry) =
+        crate::detect::resolve_entry_point_detailed(&detection.framework, output_dir, project_dir)
+    {
+        if entry.source == EntryPointSource::HeuristicScan
+            && let Some(message) = workers_marker(output_dir, Path::new("server"))?
+        {
+            return Ok(Some(message));
+        }
+        if entry.source == EntryPointSource::FrameworkHint || dependency.is_none() {
+            let directory = Path::new(&entry.path)
+                .parent()
+                .context("missing COMPUTE entry directory")?;
+            return workers_entry_marker(project_dir, output_dir, directory);
+        }
+    } else if let Some(message) = workers_marker(output_dir, Path::new("server"))? {
+        return Ok(Some(message));
+    }
+    let Some(dependency) = dependency else {
+        return Ok(None);
+    };
     let (runtime, trigger, remedy) = if dependency == "@cloudflare/vite-plugin" {
         (
             "Cloudflare Workers",
@@ -324,6 +332,7 @@ fn detect_workers_runtime_target(
 }
 
 pub(super) fn detect_workers_manifest_target(
+    project_dir: &Path,
     output_dir: &Path,
     manifest: &build_manifest::Manifest,
 ) -> anyhow::Result<Option<String>> {
@@ -339,15 +348,33 @@ pub(super) fn detect_workers_manifest_target(
         } else {
             path
         };
-        if let Some(message) = workers_marker(output_dir, directory)? {
+        if let Some(message) = workers_entry_marker(project_dir, output_dir, directory)? {
             return Ok(Some(message));
         }
     }
     Ok(None)
 }
 
-fn detect_workers_runtime_output_target(output_dir: &Path) -> anyhow::Result<Option<String>> {
-    workers_marker(output_dir, Path::new("server"))
+// A plugin may emit a stub and place the actual Worker in a nested assets/
+// directory. Follow the selected entry's ancestors within the output tree.
+fn workers_entry_marker(
+    project_dir: &Path,
+    output_dir: &Path,
+    directory: &Path,
+) -> anyhow::Result<Option<String>> {
+    for parent in directory.ancestors() {
+        // A project-level configuration can describe a separate deployment.
+        // Treat markers as build evidence only inside a dedicated output.
+        if (parent.as_os_str().is_empty() || parent == Path::new("."))
+            && output_dir.canonicalize()? == project_dir.canonicalize()?
+        {
+            break;
+        }
+        if let Some(message) = workers_marker(output_dir, parent)? {
+            return Ok(Some(message));
+        }
+    }
+    Ok(None)
 }
 
 fn workers_marker(output_dir: &Path, directory: &Path) -> anyhow::Result<Option<String>> {

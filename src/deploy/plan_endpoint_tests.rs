@@ -127,12 +127,25 @@ async fn generated_react_router_manifest_cannot_publish_workers_as_process() -> 
     let mut config = crate::config::ProjectConfig::default();
     config.project.framework = Some("react-router".into());
     config.build.output_directory = Some("build".into());
+    let result = prebuilt_process_plan(root, &config).await;
+    let error = result.err().expect("Workers must stop before publication");
+    assert!(
+        error.to_string().contains("server/wrangler.json"),
+        "{error:#}"
+    );
+    Ok(())
+}
+
+async fn prebuilt_process_plan(
+    root: &std::path::Path,
+    config: &crate::config::ProjectConfig,
+) -> anyhow::Result<DeployPlan> {
     let (command, args) = deploy_context(
         root,
-        &config,
+        config,
         &["--compute", "process", "--skip-build", "--skip-install"],
     );
-    let result = build(DeployPlanRequest {
+    build(DeployPlanRequest {
         args: &args,
         command: &command,
         explicit_compute: Some(ComputeType::Process),
@@ -142,11 +155,117 @@ async fn generated_react_router_manifest_cannot_publish_workers_as_process() -> 
         platform_runner: false,
         admitted_local: false,
     })
-    .await;
-    let error = result.err().expect("Workers must stop before publication");
+    .await
+}
+
+#[tokio::test]
+async fn generated_process_manifest_checks_only_the_selected_workers_entry() -> anyhow::Result<()> {
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    std::fs::write(
+        root.join("package.json"),
+        r#"{"type":"module","devDependencies":{"@cloudflare/vite-plugin":"1"}}"#,
+    )?;
+    for directory in ["api", "edge", "server"] {
+        std::fs::create_dir_all(root.join("dist").join(directory))?;
+    }
+    std::fs::write(
+        root.join("dist/api/main.js"),
+        "import http from 'node:http'; http.createServer().listen(8080)",
+    )?;
+    std::fs::write(
+        root.join("dist/edge/index.js"),
+        "export default { fetch() {} }",
+    )?;
+    std::fs::write(root.join("dist/edge/wrangler.json"), "{}")?;
+    let mut config: crate::config::ProjectConfig = toml::from_str(
+        r#"
+[build]
+output_directory="dist"
+[deploy]
+runtime="node"
+entry="edge/index.js"
+"#,
+    )?;
+    let error = prebuilt_process_plan(root, &config)
+        .await
+        .err()
+        .expect("selected Worker must stop before publication");
     assert!(
-        error.to_string().contains("server/wrangler.json"),
+        error.to_string().contains("edge/wrangler.json"),
         "{error:#}"
     );
+    std::fs::write(root.join("dist/server/wrangler.json"), "{}")?;
+    config.deploy.entry = Some("api/main.js".to_string());
+    let valid = prebuilt_process_plan(root, &config).await?;
+    assert_eq!(valid.manifest_source, BuildManifestSource::Generated);
+    Ok(())
+}
+
+#[tokio::test]
+async fn nested_worker_bundle_cannot_replace_the_stub_as_a_process() -> anyhow::Result<()> {
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#)?;
+    let server = root.join("dist/server");
+    std::fs::create_dir_all(server.join("assets"))?;
+    std::fs::write(
+        server.join("index.js"),
+        "export { default } from './assets/worker.js'",
+    )?;
+    std::fs::write(server.join("assets/worker.js"), "x".repeat(800))?;
+    std::fs::write(server.join("wrangler.json"), "{}")?;
+    let mut config: crate::config::ProjectConfig = toml::from_str(
+        r#"
+[project]
+framework="other"
+[build]
+output_directory="dist"
+[deploy]
+runtime="node"
+"#,
+    )?;
+    for entry in [None, Some("server/assets/worker.js".to_string())] {
+        config.deploy.entry = entry;
+        let error = prebuilt_process_plan(root, &config)
+            .await
+            .err()
+            .expect("nested Worker");
+        assert!(
+            error.to_string().contains("server/wrangler.json"),
+            "{error:#}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn project_workers_configuration_does_not_override_a_node_entry() -> anyhow::Result<()> {
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    std::fs::write(root.join("package.json"), r#"{"type":"module"}"#)?;
+    std::fs::create_dir(root.join("api"))?;
+    std::fs::create_dir(root.join("worker"))?;
+    std::fs::write(
+        root.join("worker/index.js"),
+        "export default { fetch() {} }",
+    )?;
+    std::fs::write(root.join("wrangler.json"), r#"{"main":"worker/index.js"}"#)?;
+    let mut config: crate::config::ProjectConfig = toml::from_str(
+        r#"
+[build]
+output_directory="."
+[deploy]
+runtime="node"
+"#,
+    )?;
+    for entry in ["api/main.js", "server.js"] {
+        std::fs::write(
+            root.join(entry),
+            "import http from 'node:http'; http.createServer().listen(8080)",
+        )?;
+        config.deploy.entry = Some(entry.to_string());
+        prebuilt_process_plan(root, &config).await?;
+    }
     Ok(())
 }

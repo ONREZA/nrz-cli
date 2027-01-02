@@ -44,13 +44,13 @@ async fn saved_set_retry_does_not_resolve_changed_service_membership() {
         expected_generation: None,
         wait_timeout: 1,
     };
-    let result = prepare_command(&args, &client, key, &receipt, BTreeMap::new()).await;
+    let result = prepare_command(&args, &client, key, &receipt, BTreeMap::new(), None).await;
     server.abort();
     assert_eq!(result.unwrap().request, pending.request);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     args.environment = "another".into();
     assert!(
-        prepare_command(&args, &client, key, &receipt, BTreeMap::new())
+        prepare_command(&args, &client, key, &receipt, BTreeMap::new(), None)
             .await
             .is_err()
     );

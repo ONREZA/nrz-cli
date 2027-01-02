@@ -456,6 +456,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         "prepare-error",
         "changed-checkout",
         "changed-during-materialization",
+        "changed-during-build",
         "runner-retry",
         "lost-key",
         "lost-executed",
@@ -490,7 +491,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
         let service = context["serviceId"].as_str().unwrap();
         let checkout = project.path().to_path_buf();
         let review = uuid::Uuid::now_v7();
-        let revision = if scenario == "changed-during-materialization" {
+        let revision = if scenario.starts_with("changed-during-") {
             support::git(&checkout, &["init", "--initial-branch=main"]);
             support::git(&checkout, &["add", "index.html"]);
             support::git(&checkout, &["commit", "-m", "admitted"]);
@@ -537,7 +538,9 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             retry_count: 1,
             requests: Arc::clone(&requests),
             application_runtime: serde_json::Value::Null,
-            build_command: Some(if all {
+            build_command: Some(if scenario == "changed-during-build" {
+                "git --git-dir=.git --work-tree=. branch -m changed".into()
+            } else if all {
                 "npm run build".into()
             } else {
                 String::new()
@@ -631,7 +634,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             .route("/v1/deployments/{id}/execution-context/fail-before-source", post(move |State(state):State<EdgeBuildApiState>, uri:OriginalUri, Json(body):Json<serde_json::Value>| async move {
                 state.record(Method::POST, &uri);
                 assert_eq!(body["attempt"], 1);
-                if scenario == "changed-during-materialization" {
+                if scenario.starts_with("changed-during-") {
                     assert_eq!(body["diagnostic"]["code"], "LOCAL_REVISION_CHANGED");
                 }
                 if scenario == "prepare-error" {
@@ -747,7 +750,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                 receipt.to_string_lossy().as_ref()
             );
             match scenario {
-                "changed-during-materialization" => {
+                "changed-during-materialization" | "changed-during-build" => {
                     assert_eq!(terminal["code"], "LOCAL_REVISION_CHANGED");
                     assert!(
                         terminal["error"].as_str().unwrap().contains("Git revision"),
@@ -758,9 +761,14 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                             .iter()
                             .filter(|call| call.ends_with("execution-context/materialize"))
                             .count(),
-                        2
+                        if scenario == "changed-during-build" {
+                            1
+                        } else {
+                            2
+                        }
                     );
                     assert!(called("execution-context/fail-before-source"));
+                    assert!(!called("static-source-v2/admit"));
                     assert!(!called("source-v2/metadata"));
                 }
                 "changed-checkout" | "lost-key" | "lost-executed" => {

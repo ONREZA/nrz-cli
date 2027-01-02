@@ -221,6 +221,7 @@ fn workers_tooling_does_not_override_a_server_but_output_markers_do() {
     fs::write(output.join("server/index.mjs"), "import 'nitropack'").unwrap();
     check(None).unwrap();
     fs::write(output.join("server/wrangler.json"), "{}").unwrap();
+    check(Some("custom.cjs")).unwrap();
     assert!(
         check(None)
             .unwrap_err()
@@ -464,16 +465,16 @@ fn workers_markers_follow_only_the_selected_compute_entry() -> anyhow::Result<()
     fs::write(root.join("app/server/index.js"), "export default {}")?;
     let mut manifest = crate::build::manifest::generate_compute_manifest("main.js");
     manifest.layers[0].directory = "api".into();
-    assert!(detect_workers_manifest_target(root, &manifest)?.is_none());
+    assert!(detect_workers_manifest_target(root, root, &manifest)?.is_none());
     fs::write(root.join("app/server/wrangler.json"), "{}")?;
     for (directory, entry) in [("app/server", "index.js"), ("app", "server/index.js")] {
         manifest.layers[0].directory = directory.into();
         manifest.layers[0].entry = Some(entry.into());
-        let message = detect_workers_manifest_target(root, &manifest)?.unwrap();
+        let message = detect_workers_manifest_target(root, root, &manifest)?.unwrap();
         assert!(message.contains("app/server/wrangler.json"));
     }
     manifest.layers[0].directory = "../outside".into();
-    assert!(detect_workers_manifest_target(root, &manifest).is_err());
+    assert!(detect_workers_manifest_target(root, root, &manifest).is_err());
     Ok(())
 }
 
@@ -486,7 +487,8 @@ fn workers_marker_must_stay_inside_output() -> anyhow::Result<()> {
     let marker = outside.path().join("wrangler.json");
     fs::write(&marker, "{}")?;
     std::os::unix::fs::symlink(marker, output.path().join("wrangler.json"))?;
-    let error = detect_workers_manifest_target(output.path(), &manifest).unwrap_err();
+    let error =
+        detect_workers_manifest_target(outside.path(), output.path(), &manifest).unwrap_err();
     assert!(error.to_string().contains("outside build output"));
     Ok(())
 }

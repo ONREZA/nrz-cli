@@ -8,17 +8,26 @@ impl ApiClient {
         &self,
         product_id: uuid::Uuid,
     ) -> anyhow::Result<Service200Response> {
+        Ok(self.list_services_with_date(product_id).await?.0)
+    }
+
+    pub(crate) async fn list_services_with_date(
+        &self,
+        product_id: uuid::Uuid,
+    ) -> anyhow::Result<(Service200Response, Option<chrono::DateTime<chrono::Utc>>)> {
         let response = self
             .platform()?
             .get_v1projects_by_id_services(GetV1projectsByIdServicesRequest {
                 path: GetV1projectsByIdServicesRequestPath { id: product_id },
             })
             .await?;
-        api_success!(
+        let date = super::client::response_date(response.headers());
+        let services: anyhow::Result<_> = api_success!(
             response,
             GetV1projectsByIdServicesRequest,
             GetV1projectsByIdServicesResponse::Ok
-        )
+        );
+        Ok((services?, date))
     }
     pub async fn create_cli_source(
         &self,

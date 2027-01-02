@@ -972,17 +972,9 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         .transpose()
         .context("failed to serialize manifest")?;
 
-    // Generated SSR manifests describe the layout, not the execution environment.
-    if compute == ComputeType::Process
-        && let Some(manifest) = &build_artifact.manifest
-        && let Some(message) =
-            super::detect_workers_manifest_target(&build_artifact.output_dir, manifest)?
-    {
-        return Err(output::coded_error("FRAMEWORK_UNSUPPORTED", message));
-    }
-
+    let mut manifest_root = build_artifact.output_dir.as_path();
     if compute == ComputeType::Process && !has_build_manifest {
-        let process_entry_root = if effective.deploy_entry().is_none()
+        if effective.deploy_entry().is_none()
             && build_artifact
                 .detection
                 .metadata
@@ -991,22 +983,21 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
                     runtime.family == nrz_source_bundle::ApplicationRuntimeFamily::Python
                         && runtime.entry.as_deref()
                             == Some(crate::detect::python_launch::PYTHON_BOOTSTRAP_ENTRY)
-                }) {
+                })
+        {
             // The generated Python bootstrap and its imports/dependencies are
             // project-owned even when the build emits a separate output tree.
-            project_dir
-        } else {
-            &build_artifact.output_dir
-        };
+            manifest_root = project_dir;
+        }
         super::validate_process_output(
-            process_entry_root,
+            manifest_root,
             project_dir,
             &build_artifact.detection,
             effective.deploy_entry(),
         )
         .map_err(|e| output::with_default_code(e, "MISSING_PROCESS_ENTRY"))?;
         let (entry, warning) = super::ensure_process_entry(
-            process_entry_root,
+            manifest_root,
             project_dir,
             effective.deploy_entry(),
             &build_artifact.detection,
@@ -1023,7 +1014,7 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
                 let application_runtime = super::application_runtime_in_output(
                     build_artifact.detection.metadata.application_runtime(),
                     project_dir,
-                    process_entry_root,
+                    manifest_root,
                     effective.deploy_entry().is_some(),
                 );
                 let target = super::manifest_build_runtime_target(
@@ -1045,7 +1036,7 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
                 )?;
                 build_manifest::validate(&auto)
                     .map_err(|error| output::with_default_code(error, "INVALID_MANIFEST"))?;
-                build_manifest::verify_files(process_entry_root, &auto)
+                build_manifest::verify_files(manifest_root, &auto)
                     .map_err(|error| output::with_default_code(error, "MISSING_BUILD_OUTPUT"))?;
                 output::status(
                     json,
@@ -1079,6 +1070,16 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
     let manifest_for_planning: build_manifest::Manifest =
         serde_json::from_value(manifest_raw.clone())
             .context("failed to parse resolved deployment manifest")?;
+    // Validate the selected entries for both file and generated manifests.
+    if compute == ComputeType::Process
+        && let Some(message) = super::detect_workers_manifest_target(
+            project_dir,
+            manifest_root,
+            &manifest_for_planning,
+        )?
+    {
+        return Err(output::coded_error("FRAMEWORK_UNSUPPORTED", message));
+    }
     let mut runtime_artifact = super::resolve_runtime_artifact_with_manifest_source(
         &command.root_dir,
         project_dir,

@@ -331,10 +331,23 @@ impl ApiClient {
     // Only the operation allocating IDs should carry this approval ID. Reads
     // before admission and polling after it have independent approval rules.
     pub(crate) fn creation_attempt(&self, generate: bool) -> anyhow::Result<(Self, CreationSeed)> {
+        self.creation_attempt_at(generate, None)
+    }
+
+    pub(crate) fn creation_attempt_at(
+        &self,
+        generate: bool,
+        date: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> anyhow::Result<(Self, CreationSeed)> {
         if let Some(id) = self.command_headers.get("X-Access-Request-Id") {
             return Ok((self.clone(), CreationSeed(id.to_str()?.parse()?)));
         }
-        let id = uuid::Uuid::now_v7();
+        let id = date
+            .and_then(|date| u64::try_from(date.timestamp()).ok())
+            .map(|seconds| {
+                uuid::Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0))
+            })
+            .unwrap_or_else(uuid::Uuid::now_v7);
         let mut scoped = self.clone();
         if generate {
             let headers = std::sync::Arc::make_mut(&mut scoped.command_headers);
