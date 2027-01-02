@@ -84,7 +84,7 @@ fn validate_nextjs_static_export_selected_as_process_suggests_static() {
     fs::write(output_dir.join("index.html"), "<h1>static export</h1>").unwrap();
 
     let detection = make_detection("nextjs", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -107,7 +107,7 @@ fn validate_nextjs_dot_next_with_standalone_but_missing_server_bails() {
         ssr_features: vec!["output: 'standalone'".into()],
     };
     let detection = make_detection("nextjs", Some(ssr));
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -123,7 +123,7 @@ fn validate_nextjs_standalone_dir_without_server_bails() {
     fs::create_dir_all(&output_dir).unwrap();
 
     let detection = make_detection("nextjs", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -140,7 +140,7 @@ fn validate_nextjs_standalone_dir_with_server_ok() {
     fs::write(output_dir.join("server.js"), "console.log('ok')").unwrap();
 
     let detection = make_detection("nextjs", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_ok());
 }
 
@@ -151,7 +151,7 @@ fn validate_nuxt_without_server_entry_bails() {
     fs::create_dir(&output_dir).unwrap();
 
     let detection = make_detection("nuxt", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -168,7 +168,7 @@ fn validate_nuxt_with_server_entry_ok() {
     fs::write(output_dir.join("server/index.mjs"), "export default {}").unwrap();
 
     let detection = make_detection("nuxt", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_ok());
 }
 
@@ -179,47 +179,54 @@ fn validate_unknown_framework_ok() {
     fs::create_dir(&output_dir).unwrap();
 
     let detection = make_detection("vite", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_ok());
 }
 
 #[test]
-fn validate_prebuild_process_project_rejects_cloudflare_vite_plugin() {
+fn workers_tooling_warns_for_process_without_rejecting_other_targets() {
     let dir = tempdir().unwrap();
-    fs::write(
-        dir.path().join("package.json"),
-        r#"{"devDependencies":{"@cloudflare/vite-plugin":"^1.0.0"}}"#,
-    )
-    .unwrap();
-
-    let err = validate_prebuild_process_project(dir.path())
-        .expect_err("package-level Workers target should fail before build");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("Cloudflare Workers target detected")
-            && msg.contains("@cloudflare/vite-plugin"),
-        "should mention package-level Cloudflare signal: {msg}"
-    );
-    let coded = err
-        .chain()
-        .find_map(|c| c.downcast_ref::<crate::output::CodedError>())
-        .expect("prebuild framework rejection must carry a CodedError");
-    assert_eq!(coded.code, "FRAMEWORK_UNSUPPORTED");
+    for dependency in ["@cloudflare/vite-plugin", "@shopify/mini-oxygen"] {
+        fs::write(
+            dir.path().join("package.json"),
+            serde_json::json!({"devDependencies":{(dependency):"1"}}).to_string(),
+        )
+        .unwrap();
+        let warning = workers_prebuild_warning(dir.path(), ComputeType::Process).unwrap();
+        assert!(warning.contains(dependency) && warning.contains("--compute static"));
+        assert!(workers_prebuild_warning(dir.path(), ComputeType::Static).is_none());
+    }
 }
 
 #[test]
-fn validate_prebuild_compute_intent_skips_autodetect_process() {
+fn workers_tooling_does_not_override_a_server_but_output_markers_do() {
     let dir = tempdir().unwrap();
+    let output = dir.path().join("dist");
+    fs::create_dir_all(output.join("server")).unwrap();
     fs::write(
         dir.path().join("package.json"),
-        r#"{"devDependencies":{"@cloudflare/vite-plugin":"^1.0.0"}}"#,
+        r#"{"dependencies":{"@cloudflare/vite-plugin":"1"},"scripts":{"preview":"wrangler dev dist/server/worker.js"}}"#,
     )
     .unwrap();
-
-    let explicit_compute = resolve_explicit_compute_type(None, None).unwrap();
-
-    assert_eq!(explicit_compute, None);
-    assert!(validate_prebuild_compute_intent(dir.path(), explicit_compute).is_ok());
+    let detection = make_detection("tanstack-start", None);
+    let check = |entry| validate_process_output(&output, dir.path(), &detection, entry);
+    fs::write(output.join("server/worker.js"), "x".repeat(900)).unwrap();
+    assert!(check(None).is_err(), "a Worker chunk is not a server");
+    fs::write(
+        output.join("custom.cjs"),
+        "require('http').createServer().listen(8080)",
+    )
+    .unwrap();
+    check(Some("custom.cjs")).unwrap();
+    fs::write(output.join("server/index.mjs"), "import 'nitropack'").unwrap();
+    check(None).unwrap();
+    fs::write(output.join("server/wrangler.json"), "{}").unwrap();
+    assert!(
+        check(None)
+            .unwrap_err()
+            .to_string()
+            .contains("wrangler.json")
+    );
 }
 
 #[test]
@@ -304,7 +311,7 @@ fn validate_cloudflare_vite_plugin_dep_bails() {
     .unwrap();
 
     let detection = make_detection("tanstack-start", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let err = result.unwrap_err();
     let msg = err.to_string();
@@ -334,7 +341,7 @@ fn validate_cloudflare_wrangler_output_bails() {
     fs::write(output_dir.join("server/wrangler.json"), r#"{"name":"x"}"#).unwrap();
 
     let detection = make_detection("tanstack-start", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -355,7 +362,7 @@ fn validate_hydrogen_oxygen_bails_via_mini_oxygen_dep() {
     .unwrap();
 
     let detection = make_detection("hydrogen", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -377,7 +384,7 @@ fn validate_hydrogen_oxygen_bails_via_output_marker() {
     fs::write(output_dir.join("server/oxygen.json"), r#"{"version":2}"#).unwrap();
 
     let detection = make_detection("hydrogen", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(
@@ -402,7 +409,7 @@ fn validate_hydrogen_express_recipe_ok() {
     .unwrap();
 
     let detection = make_detection("hydrogen", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_ok(), "Express recipe should pass: {result:?}");
 }
 
@@ -417,7 +424,7 @@ fn validate_malformed_package_json_bails_with_parse_error() {
     fs::write(dir.path().join("package.json"), "not json{").unwrap();
 
     let detection = make_detection("tanstack-start", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_err());
     let msg = format!("{:#}", result.unwrap_err());
     assert!(
@@ -441,6 +448,45 @@ fn validate_tanstack_start_nitro_output_ok() {
     .unwrap();
 
     let detection = make_detection("tanstack-start", None);
-    let result = validate_process_output(&output_dir, dir.path(), &detection);
+    let result = validate_process_output(&output_dir, dir.path(), &detection, None);
     assert!(result.is_ok(), "validation should pass: {result:?}");
+}
+
+#[test]
+fn workers_markers_follow_only_the_selected_compute_entry() -> anyhow::Result<()> {
+    let project = tempdir()?;
+    let root = project.path();
+    for dir in ["api", "server", "app/server"] {
+        fs::create_dir_all(root.join(dir))?;
+    }
+    fs::write(root.join("server/wrangler.json"), "{}")?;
+    fs::write(root.join("api/main.js"), "listen()")?;
+    fs::write(root.join("app/server/index.js"), "export default {}")?;
+    let mut manifest = crate::build::manifest::generate_compute_manifest("main.js");
+    manifest.layers[0].directory = "api".into();
+    assert!(detect_workers_manifest_target(root, &manifest)?.is_none());
+    fs::write(root.join("app/server/wrangler.json"), "{}")?;
+    for (directory, entry) in [("app/server", "index.js"), ("app", "server/index.js")] {
+        manifest.layers[0].directory = directory.into();
+        manifest.layers[0].entry = Some(entry.into());
+        let message = detect_workers_manifest_target(root, &manifest)?.unwrap();
+        assert!(message.contains("app/server/wrangler.json"));
+    }
+    manifest.layers[0].directory = "../outside".into();
+    assert!(detect_workers_manifest_target(root, &manifest).is_err());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn workers_marker_must_stay_inside_output() -> anyhow::Result<()> {
+    let output = tempdir()?;
+    let outside = tempdir()?;
+    let manifest = crate::build::manifest::generate_compute_manifest("index.js");
+    let marker = outside.path().join("wrangler.json");
+    fs::write(&marker, "{}")?;
+    std::os::unix::fs::symlink(marker, output.path().join("wrangler.json"))?;
+    let error = detect_workers_manifest_target(output.path(), &manifest).unwrap_err();
+    assert!(error.to_string().contains("outside build output"));
+    Ok(())
 }

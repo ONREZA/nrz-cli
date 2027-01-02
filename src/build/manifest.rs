@@ -1065,7 +1065,10 @@ pub fn verify_files(output_dir: &Path, manifest: &Manifest) -> anyhow::Result<()
     Ok(())
 }
 
-fn ensure_path_inside_output(canonical_output: &Path, path: &Path) -> anyhow::Result<()> {
+pub(crate) fn ensure_path_inside_output(
+    canonical_output: &Path,
+    path: &Path,
+) -> anyhow::Result<()> {
     let canonical = path
         .canonicalize()
         .with_context(|| format!("failed to canonicalize {}", path.display()))?;

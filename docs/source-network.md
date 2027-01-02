@@ -25,6 +25,13 @@ retry the deployment normally. For support, send the operation ID from the
 source summary and the doctor output. Never send tokens, invitation strings,
 proxy settings, private preview URLs or raw network traces.
 
+A connected relay WebSocket only confirms the first hop. If the receiver
+still does not answer the QUIC handshake, the publisher can renew its UDP
+mapping while keeping the same operation and identity. Retries stay within
+the original admission window. HTTPS proxies must preserve the API response
+`Date` header so the CLI can calculate that window independently of the
+workstation clock.
+
 During longer uploads, the human output shows the attempt, current route and
 encoded bytes written to QUIC. This includes Bao proofs and retries. Only
 the publication receipt or authenticated readback confirms publication.

@@ -8,6 +8,52 @@ use uuid::Uuid;
 use super::{ApiClient, classify_api_retry, client::ensure_success};
 use crate::{errors::pending_approval, output};
 
+/// Keep the API clock from the approval challenge even when vote polling fails.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ApprovalClock {
+    anchor: tokio::time::Instant,
+    date: Option<DateTime<Utc>>,
+}
+
+impl std::fmt::Display for ApprovalClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Command requires approval")
+    }
+}
+
+impl ApprovalClock {
+    pub(super) fn new(date: Option<DateTime<Utc>>) -> Self {
+        Self {
+            anchor: tokio::time::Instant::now(),
+            date,
+        }
+    }
+
+    fn now(&self) -> anyhow::Result<DateTime<Utc>> {
+        self.at(tokio::time::Instant::now())
+    }
+
+    fn at(&self, instant: tokio::time::Instant) -> anyhow::Result<DateTime<Utc>> {
+        let elapsed = chrono::TimeDelta::from_std(instant.duration_since(self.anchor))?;
+        self.date
+            .and_then(|date| date.checked_add_signed(chrono::TimeDelta::seconds(1)))
+            .and_then(|date| date.checked_add_signed(elapsed))
+            .context("Cannot verify the approval deadline. The API response has a missing or invalid HTTP Date header.")
+    }
+
+    // Compare at the same instant, charging the entire GET round trip.
+    // A delayed or stale response must never extend an earlier budget.
+    fn observe(&mut self, sample: Self) -> anyhow::Result<DateTime<Utc>> {
+        let instant = tokio::time::Instant::now();
+        let prior = self.at(instant)?;
+        let latest = sample.at(instant)?;
+        if latest > prior {
+            *self = sample;
+        }
+        Ok(prior.max(latest))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Wait {
     token: Arc<str>,
@@ -86,19 +132,24 @@ impl ApiClient {
         }
     }
 
-    async fn vote(&self, id: Uuid) -> anyhow::Result<Vote> {
+    async fn vote(&self, id: Uuid) -> anyhow::Result<(Vote, ApprovalClock)> {
+        let anchor = tokio::time::Instant::now();
         let response = self
             .platform()?
             .get_v1access_approvals_by_id(nrz_api::GetV1accessApprovalsByIdRequest {
                 path: nrz_api::GetV1accessApprovalsByIdRequestPath { id },
             })
             .await?;
-        let bytes = ensure_success(response)
-            .await?
+        let response = ensure_success(response).await?;
+        let clock = ApprovalClock {
+            anchor,
+            date: super::client::response_date(response.headers()),
+        };
+        let bytes = response
             .bytes()
             .await
             .map_err(nrz_api::DiagnosticsError::BodyReadError)?;
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok((serde_json::from_slice(&bytes)?, clock))
     }
 
     pub(crate) async fn approved_retry(
@@ -108,13 +159,17 @@ impl ApiClient {
         let (Some(wait), Some((id, digest))) = (&self.wait, pending_approval(error)) else {
             return Ok(None);
         };
+        let mut clock = *error
+            .downcast_ref::<ApprovalClock>()
+            .context("Missing approval response clock")?;
+        let now = clock.now()?;
         let deadline = wait.build_deadline;
         let mut message =
             format!("Awaiting approval {id} (digest {digest}). Keep this command running.");
         if let Some(at) = deadline {
             message.push_str(&format!(
                 " Build deadline {at} ({} seconds remaining); approval does not extend it.",
-                (at - Utc::now()).num_seconds().max(0)
+                (at - now).num_seconds().max(0)
             ));
         }
         if wait.json {
@@ -130,14 +185,14 @@ impl ApiClient {
         let request = |id| Self::with_request_at(self.base_url().to_owned(), &wait.token, id, None);
         let reader = request(None)?;
         let mut pause = Duration::from_secs(1);
-        let mut until = deadline.unwrap_or_else(|| Utc::now() + chrono::Duration::hours(48));
+        let mut until = deadline.unwrap_or_else(|| now + chrono::Duration::hours(48));
         loop {
-            let remaining = (until - Utc::now())
+            let remaining = (until - clock.now()?)
                 .to_std()
                 .context("The approval or build deadline passed while waiting for confirmation")?;
             match timeout(remaining.min(Duration::from_secs(10)), reader.vote(id)).await {
-                Ok(Ok(vote)) => {
-                    if vote.approved(id, digest, Utc::now(), &mut until)? {
+                Ok(Ok((vote, sample))) => {
+                    if vote.approved(id, digest, clock.observe(sample)?, &mut until)? {
                         return Ok(Some(request(Some(id))?));
                     }
                 }
@@ -149,7 +204,7 @@ impl ApiClient {
                 }
                 Err(_) => {}
             }
-            sleep(pause.min((until - Utc::now()).to_std().unwrap_or_default())).await;
+            sleep(pause.min((until - clock.now()?).to_std().unwrap_or_default())).await;
             pause = pause.saturating_mul(2).min(Duration::from_secs(8));
         }
     }

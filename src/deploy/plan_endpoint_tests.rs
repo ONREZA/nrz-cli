@@ -111,3 +111,42 @@ allow_concurrent_instances = false
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn generated_react_router_manifest_cannot_publish_workers_as_process() -> anyhow::Result<()> {
+    let project = tempfile::tempdir()?;
+    let root = project.path();
+    let server = root.join("build/server");
+    std::fs::create_dir_all(&server)?;
+    std::fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"react-router":"7","@cloudflare/vite-plugin":"1"}}"#,
+    )?;
+    std::fs::write(server.join("index.js"), "export default { fetch() {} }")?;
+    std::fs::write(server.join("wrangler.json"), "{}")?;
+    let mut config = crate::config::ProjectConfig::default();
+    config.project.framework = Some("react-router".into());
+    config.build.output_directory = Some("build".into());
+    let (command, args) = deploy_context(
+        root,
+        &config,
+        &["--compute", "process", "--skip-build", "--skip-install"],
+    );
+    let result = build(DeployPlanRequest {
+        args: &args,
+        command: &command,
+        explicit_compute: Some(ComputeType::Process),
+        build_logs: None,
+        execution_env: &[],
+        target_production: None,
+        platform_runner: false,
+        admitted_local: false,
+    })
+    .await;
+    let error = result.err().expect("Workers must stop before publication");
+    assert!(
+        error.to_string().contains("server/wrangler.json"),
+        "{error:#}"
+    );
+    Ok(())
+}

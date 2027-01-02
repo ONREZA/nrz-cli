@@ -61,3 +61,45 @@ fn polling_uses_manual_approval_once_and_keeps_waiting_until_the_build_deadline(
         assert!(wait.json);
     }
 }
+
+#[test]
+fn approval_clock_charges_rounding_and_elapsed_time_independently_of_local_date() {
+    let date = DateTime::from_timestamp(946684800, 0).unwrap();
+    let mut clock = ApprovalClock::new(Some(date));
+    let stale = clock;
+    let mut sample = clock;
+    sample.anchor -= Duration::from_secs(30);
+    clock.observe(sample).unwrap();
+    clock.observe(stale).unwrap();
+    let elapsed = clock.now().unwrap() - date;
+    assert!((31..40).contains(&elapsed.num_seconds()));
+    assert!(ApprovalClock::new(None).now().is_err());
+}
+
+#[tokio::test]
+async fn newer_vote_date_prevents_retry_after_delayed_challenge() {
+    use axum::{Json, Router, routing::get};
+    let id = Uuid::now_v7();
+    let digest = "a".repeat(64);
+    let response = serde_json::json!({"id":id, "digest":digest, "status":"approved", "expiresAt":"2000-01-01T00:01:00Z"});
+    let (client, server) = crate::test_support::serve_api(Router::new().route(
+        "/v1/access/approvals/{id}",
+        get(move || async move { ([("date", "Sat, 01 Jan 2000 00:00:06 GMT")], Json(response)) }),
+    ))
+    .await;
+    let client = client
+        .wait_for_approvals("test", true, output::Phase::Deploy)
+        .with_build_deadline(Some("2000-01-01T00:00:05Z".parse().unwrap()));
+    let challenge = super::super::client::extract_api_error(
+        reqwest::StatusCode::CONFLICT,
+        &serde_json::json!({"code":"CONFLICT","details":{"reason":"APPROVAL_REQUIRED","requestId":id,"digest":digest}}).to_string(),
+        None,
+    ).context(ApprovalClock::new(Some("2000-01-01T00:00:00Z".parse().unwrap())));
+    let error = client
+        .approved_retry(&challenge)
+        .await
+        .err()
+        .expect("after build deadline");
+    assert!(error.to_string().contains("deadline passed"), "{error:#}");
+    server.abort();
+}

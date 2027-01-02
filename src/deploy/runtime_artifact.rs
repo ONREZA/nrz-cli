@@ -172,8 +172,11 @@ pub(super) fn validate_process_output(
     output_dir: &Path,
     project_dir: &Path,
     detection: &crate::detect::types::DetectionResult,
+    config_entry: Option<&str>,
 ) -> anyhow::Result<()> {
-    if let Some(msg) = detect_workers_runtime_target(project_dir, output_dir)? {
+    if let Some(msg) =
+        detect_workers_runtime_target(project_dir, output_dir, detection, config_entry)?
+    {
         return Err(output::coded_error("FRAMEWORK_UNSUPPORTED", msg));
     }
 
@@ -241,72 +244,62 @@ pub(super) fn validate_process_output(
     Ok(())
 }
 
-/// Pre-build validation for PROCESS deployments.
-///
-/// This only checks package-level signals because it runs before the build
-/// artifact exists. Output marker checks stay in `validate_process_output`.
-pub(super) fn validate_prebuild_process_project(project_dir: &Path) -> anyhow::Result<()> {
-    if let Some(msg) = detect_workers_runtime_package_target(project_dir)? {
-        return Err(output::coded_error("FRAMEWORK_UNSUPPORTED", msg));
-    }
-
-    Ok(())
+fn workers_dependency(pkg: &crate::detect::package_json::PackageJson) -> Option<&'static str> {
+    ["@cloudflare/vite-plugin", "@shopify/mini-oxygen"]
+        .into_iter()
+        .find(|name| pkg.has_dependency(name))
 }
 
-pub(super) fn validate_prebuild_compute_intent(
-    project_dir: &Path,
-    explicit_compute: Option<ComputeType>,
-) -> anyhow::Result<()> {
-    if explicit_compute == Some(ComputeType::Process) {
-        validate_prebuild_process_project(project_dir)?;
+/// A single repository can build both a Workers module and a Node server.
+/// Warn before install but let the selected build output determine compatibility.
+pub(super) fn workers_prebuild_warning(project_dir: &Path, compute: ComputeType) -> Option<String> {
+    if compute != ComputeType::Process {
+        return None;
     }
-
-    Ok(())
+    let pkg = crate::detect::package_json::PackageJson::load(project_dir)?;
+    let dependency = workers_dependency(&pkg)?;
+    Some(format!(
+        "{dependency} detected. PROCESS requires a Node/Bun server listening on a port. Select a server build or use --compute static for a static export. Workers handlers cannot run as PROCESS."
+    ))
 }
 
-/// Detect projects targeting a Workers-style runtime (Cloudflare workerd,
-/// Shopify Oxygen) whose build output cannot execute on Node/Bun.
-///
-/// These outputs export an ESM module with a `fetch` handler instead of
-/// listening on a port, so PROCESS compute would silently 404 every route.
-/// We fail fast with framework-specific guidance on how to switch.
-///
-/// Signals, in order of preference (most specific first):
-/// - `@cloudflare/vite-plugin` in package.json → Cloudflare Workers
-/// - `@shopify/mini-oxygen` in package.json → Shopify Oxygen
-/// - `server/wrangler.json` in build output → Cloudflare Workers (fallback)
-/// - `server/oxygen.json` in build output → Shopify Oxygen (fallback)
-pub(super) fn detect_workers_runtime_target(
+fn detect_workers_runtime_target(
     project_dir: &Path,
     output_dir: &Path,
+    detection: &crate::detect::types::DetectionResult,
+    config_entry: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
-    if let Some(msg) = detect_workers_runtime_package_target(project_dir)? {
+    // Explicit Worker output is stronger than a filename or package hint.
+    if let Some(msg) = detect_workers_runtime_output_target(output_dir)? {
         return Ok(Some(msg));
     }
-
-    detect_workers_runtime_output_target(output_dir)
-}
-
-pub(super) fn detect_workers_runtime_package_target(
-    project_dir: &Path,
-) -> anyhow::Result<Option<String>> {
-    // Strict load: an unreadable or malformed package.json is propagated as an
-    // error instead of silently yielding "no signal". Otherwise a corrupted
-    // manifest would let a Workers bundle ship as PROCESS — the exact failure
-    // mode this detector exists to prevent.
     let pkg = crate::detect::package_json::PackageJson::load_strict(project_dir)?;
-    let has_cf_plugin = pkg
-        .as_ref()
-        .is_some_and(|p| p.has_dependency("@cloudflare/vite-plugin"));
-    let has_mini_oxygen = pkg
-        .as_ref()
-        .is_some_and(|p| p.has_dependency("@shopify/mini-oxygen"));
-
-    if !has_cf_plugin && !has_mini_oxygen {
+    let Some(dependency) = pkg.as_ref().and_then(workers_dependency) else {
+        return Ok(None);
+    };
+    // A configured entry is validated by ensure_process_entry. A recursive
+    // scan alone can select a Worker chunk, even in a Node-shaped project.
+    use crate::detect::{EntryPointResolution, EntryPointSource, ResolvedEntryPoint};
+    if config_entry.is_some()
+        || detection
+            .metadata
+            .application_runtime()
+            .is_some_and(|runtime| runtime.entry.is_some())
+        || matches!(
+            crate::detect::resolve_entry_point_detailed(
+                &detection.framework,
+                output_dir,
+                project_dir
+            ),
+            EntryPointResolution::Found(ResolvedEntryPoint {
+                source: EntryPointSource::FrameworkHint,
+                ..
+            })
+        )
+    {
         return Ok(None);
     }
-
-    let (runtime, trigger, remedy) = if has_cf_plugin {
+    let (runtime, trigger, remedy) = if dependency == "@cloudflare/vite-plugin" {
         (
             "Cloudflare Workers",
             "@cloudflare/vite-plugin is in your package.json",
@@ -316,7 +309,7 @@ pub(super) fn detect_workers_runtime_package_target(
              \x20    Nitro's default `node-server` preset emits .output/server/index.mjs, \
              which PROCESS can run directly.",
         )
-    } else if has_mini_oxygen {
+    } else {
         (
             "Shopify Oxygen (Cloudflare Workers)",
             "@shopify/mini-oxygen is in your package.json",
@@ -325,40 +318,66 @@ pub(super) fn detect_workers_runtime_package_target(
              \x20    It replaces the Oxygen server with Express and emits build/server/index.js \
              plus a server.mjs entry at the project root.",
         )
-    } else {
-        unreachable!("package-level Workers runtime detector has no matching signal");
     };
 
     Ok(Some(workers_runtime_message(runtime, trigger, remedy)))
 }
 
-pub(super) fn detect_workers_runtime_output_target(
+pub(super) fn detect_workers_manifest_target(
     output_dir: &Path,
+    manifest: &build_manifest::Manifest,
 ) -> anyhow::Result<Option<String>> {
-    let has_wrangler_output = output_dir.join("server/wrangler.json").is_file();
-    let has_oxygen_output = output_dir.join("server/oxygen.json").is_file();
+    for layer in &manifest.layers {
+        if layer.target != build_manifest::LayerTarget::Compute {
+            continue;
+        }
+        let entry =
+            join_runtime_artifact_paths(&layer.directory, layer.entry.as_deref().unwrap_or("."))?;
+        let path = Path::new(&entry);
+        let directory = if layer.entry.is_some() {
+            path.parent().context("missing COMPUTE entry directory")?
+        } else {
+            path
+        };
+        if let Some(message) = workers_marker(output_dir, directory)? {
+            return Ok(Some(message));
+        }
+    }
+    Ok(None)
+}
 
-    if !has_wrangler_output && !has_oxygen_output {
+fn detect_workers_runtime_output_target(output_dir: &Path) -> anyhow::Result<Option<String>> {
+    workers_marker(output_dir, Path::new("server"))
+}
+
+fn workers_marker(output_dir: &Path, directory: &Path) -> anyhow::Result<Option<String>> {
+    let candidate = output_dir.join(directory);
+    if !candidate.is_dir() {
         return Ok(None);
     }
-
-    let (runtime, trigger, remedy) = if has_wrangler_output {
+    let root = output_dir.canonicalize()?;
+    build_manifest::ensure_path_inside_output(&root, &candidate)?;
+    let (runtime, marker, remedy) = if candidate.join("wrangler.json").is_file() {
         (
             "Cloudflare Workers",
-            "server/wrangler.json was emitted into the build output",
+            "wrangler.json",
             "Remove the Cloudflare Vite plugin from vite.config.ts and rebuild with \
              a Node-compatible preset (e.g. Nitro's node-server).",
         )
-    } else {
+    } else if candidate.join("oxygen.json").is_file() {
         (
             "Shopify Oxygen (Cloudflare Workers)",
-            "server/oxygen.json was emitted into the build output",
+            "oxygen.json",
             "Apply the Hydrogen Express recipe to rebuild for Node:\n\
              \x20    https://github.com/Shopify/hydrogen/tree/main/cookbook/recipes/express",
         )
+    } else {
+        return Ok(None);
     };
-
-    Ok(Some(workers_runtime_message(runtime, trigger, remedy)))
+    build_manifest::ensure_path_inside_output(&root, &candidate.join(marker))?;
+    let marker = path_to_runtime_artifact_string(&directory.join(marker))?;
+    let trigger = format!("{marker} was emitted into the build output");
+    Ok(Some(workers_runtime_message(runtime, &trigger, remedy)))
 }
 
 pub(super) fn workers_runtime_message(runtime: &str, trigger: &str, remedy: &str) -> String {

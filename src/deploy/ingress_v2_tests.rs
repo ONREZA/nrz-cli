@@ -288,6 +288,67 @@ async fn only_an_unopened_transfer_for_the_same_operation_releases_pre_source_cu
     assert!(!format!("{error:#}").contains("original-grant"));
 }
 
+#[tokio::test]
+async fn source_deadlines_follow_the_response_date_even_with_skewed_client_time() {
+    use axum::{Json, Router, http::header::DATE, routing::post};
+    let body = admission_body();
+    for date in [
+        "Sat, 01 Jan 2000 00:00:00 GMT",
+        "Sun, 01 Jan 2040 00:00:00 GMT",
+    ] {
+        let when = chrono::DateTime::parse_from_rfc2822(date).unwrap().to_utc();
+        let response = nrz_api::Admit200Response {
+            state: nrz_api::Admit200ResponseState::Active,
+            observed_at: when - chrono::TimeDelta::seconds(25),
+            observation_valid_until: when + chrono::TimeDelta::seconds(35),
+            expires_at: when + chrono::TimeDelta::minutes(20),
+            receiver_direct_addresses: Some(vec!["127.0.0.1:18571".into()]),
+            transfer_grant: Some("grant".into()),
+            ..Default::default()
+        };
+        let (client, server) =
+            crate::test_support::serve_api(Router::new().fallback(post(move || async move {
+                ([(DATE, date)], Json(response))
+            })))
+            .await;
+        let mut protected = false;
+        let (receipt, mut clock) = admit(
+            &client,
+            &body.deployment_id.to_string(),
+            &body,
+            &mut protected,
+        )
+        .await
+        .unwrap();
+        assert_eq!(clock.date, Some(when));
+        let transfer = prepare_admitted_transfer(&receipt, clock, &mut protected).unwrap();
+        assert_eq!(
+            transfer.opening_deadline,
+            clock.sent_at + Duration::from_secs(34)
+        );
+        assert_eq!(transfer.deadline, clock.sent_at + Duration::from_secs(1199));
+        assert!(protected);
+        let missing = AdmissionClock {
+            date: None,
+            ..clock
+        };
+        let failure = prepare_admitted_transfer(&receipt, missing, &mut protected)
+            .err()
+            .unwrap();
+        assert_eq!(parameter_failure(&failure, true)["reason"], "invalid_grant");
+        assert!(
+            transfer_parameter_error(&failure, missing)
+                .to_string()
+                .contains("HTTP Date")
+        );
+        protected = true;
+        clock.sent_at -= Duration::from_secs(35);
+        assert!(prepare_admitted_transfer(&receipt, clock, &mut protected).is_err());
+        assert!(!protected);
+        server.abort();
+    }
+}
+
 #[test]
 fn transfer_grant_has_a_nonempty_bounded_wire_representation() {
     let now = chrono::Utc::now();
@@ -301,7 +362,14 @@ fn transfer_grant_has_a_nonempty_bounded_wire_representation() {
             ..Default::default()
         };
         let mut protected = true;
-        let result = prepare_admitted_transfer(&admitted, &mut protected);
+        let result = prepare_admitted_transfer(
+            &admitted,
+            AdmissionClock {
+                sent_at: tokio::time::Instant::now(),
+                date: Some(now),
+            },
+            &mut protected,
+        );
         if matches!(size, 1 | 8192) {
             let parameters = result.expect("valid grant");
             assert!(protected);
@@ -346,9 +414,16 @@ fn an_expired_validated_active_admission_releases_pre_source_custody() {
     };
     validate_admission(&admitted, &request, &scope, &scope, &scope, 0).unwrap();
     let mut protected = true;
-    let error = prepare_admitted_transfer(&admitted, &mut protected)
-        .err()
-        .expect("expired observation must prevent sending Open");
+    let error = prepare_admitted_transfer(
+        &admitted,
+        AdmissionClock {
+            sent_at: tokio::time::Instant::now(),
+            date: Some(now),
+        },
+        &mut protected,
+    )
+    .err()
+    .expect("expired observation must prevent sending Open");
     let report = parameter_failure(&error, true);
     assert_eq!(report["attempts"], 0);
     assert_eq!(report["reason"], "admission_expired");
@@ -569,8 +644,8 @@ async fn source_votes_cover_one_send_across_lost_admission_and_reconciliation() 
     let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
     let app = Router::new()
         .route("/v1/access/approvals/{id}", get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-            Json(json!({"id":id, "digest":"a".repeat(64), "status":"approved",
-                "expiresAt":chrono::Utc::now()+chrono::Duration::minutes(1)}))
+            ([("date", "Sat, 01 Jan 2000 00:00:00 GMT")], Json(json!({"id":id, "digest":"a".repeat(64), "status":"approved",
+                "expiresAt":"2000-01-01T00:01:00Z"})))
         }))
         .route("/v1/deployments/{id}/static-source-v2/admit", post({
             let sent = sent.clone();
@@ -587,13 +662,14 @@ async fn source_votes_cover_one_send_across_lost_admission_and_reconciliation() 
                     5 => (StatusCode::OK, json!(published)),
                     _ => panic!("unexpected admission"),
                 };
-                async move { (response.0, Json(response.1)) }
+                // Both the vote and its challenge use the API clock.
+                async move { (response.0, [("date", "Sat, 01 Jan 2000 00:00:00 GMT")], Json(response.1)) }
             }
         }));
     let (client, server) = crate::test_support::serve_api(app).await;
     let client = client.wait_for_approvals("test", true, output::Phase::Deploy);
     let mut protected = false;
-    let receipt = admit(
+    let (receipt, _) = admit(
         &client,
         &body.deployment_id.to_string(),
         &body,
@@ -602,8 +678,7 @@ async fn source_votes_cover_one_send_across_lost_admission_and_reconciliation() 
     .await
     .unwrap();
     assert!(protected);
-    let client =
-        client.with_build_deadline(Some(chrono::Utc::now() - chrono::Duration::minutes(1)));
+    let client = client.with_build_deadline(Some("1999-12-31T23:59:00Z".parse().unwrap()));
     assert_eq!(
         observe_final(
             Ok(PublicationOutcome::Reconcile),

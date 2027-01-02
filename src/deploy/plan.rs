@@ -549,8 +549,6 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         .then(crate::artifact::native_dependencies::RuntimePlatform::from_environment)
         .transpose()?;
 
-    super::validate_prebuild_compute_intent(project_dir, request.explicit_compute)?;
-
     // The hosted snapshot is derived from pinned source by `nrz detect`.
     // Service presets select a recipe independently of that snapshot.
     let serving_framework_override = if request.platform_runner {
@@ -640,6 +638,20 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         resolved_effective.bind_application_runtime_target(resolved.application_target);
     }
     let effective = &resolved_effective;
+    if !args.skip_build
+        && let Some(message) = super::workers_prebuild_warning(
+            project_dir,
+            request
+                .explicit_compute
+                .unwrap_or(detection.suggested_compute),
+        )
+    {
+        output::warn(json, &message, output::Phase::Deploy);
+        if let Some(logs) = request.build_logs {
+            logs.warn(super::BuildLogPhase::Detect, &message);
+        }
+        warnings.push(message);
+    }
     let retained_context = command.effective.platform_source_build_context();
     let skip_admitted_install = request.admitted_local
         && skip_admitted_static_preset_install(&command.effective, &source_build_context);
@@ -960,6 +972,15 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         .transpose()
         .context("failed to serialize manifest")?;
 
+    // Generated SSR manifests describe the layout, not the execution environment.
+    if compute == ComputeType::Process
+        && let Some(manifest) = &build_artifact.manifest
+        && let Some(message) =
+            super::detect_workers_manifest_target(&build_artifact.output_dir, manifest)?
+    {
+        return Err(output::coded_error("FRAMEWORK_UNSUPPORTED", message));
+    }
+
     if compute == ComputeType::Process && !has_build_manifest {
         let process_entry_root = if effective.deploy_entry().is_none()
             && build_artifact
@@ -977,8 +998,13 @@ pub(super) async fn build(request: DeployPlanRequest<'_>) -> anyhow::Result<Depl
         } else {
             &build_artifact.output_dir
         };
-        super::validate_process_output(process_entry_root, project_dir, &build_artifact.detection)
-            .map_err(|e| output::with_default_code(e, "MISSING_PROCESS_ENTRY"))?;
+        super::validate_process_output(
+            process_entry_root,
+            project_dir,
+            &build_artifact.detection,
+            effective.deploy_entry(),
+        )
+        .map_err(|e| output::with_default_code(e, "MISSING_PROCESS_ENTRY"))?;
         let (entry, warning) = super::ensure_process_entry(
             process_entry_root,
             project_dir,

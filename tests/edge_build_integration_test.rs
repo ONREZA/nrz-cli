@@ -631,6 +631,9 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             .route("/v1/deployments/{id}/execution-context/fail-before-source", post(move |State(state):State<EdgeBuildApiState>, uri:OriginalUri, Json(body):Json<serde_json::Value>| async move {
                 state.record(Method::POST, &uri);
                 assert_eq!(body["attempt"], 1);
+                if scenario == "changed-during-materialization" {
+                    assert_eq!(body["diagnostic"]["code"], "LOCAL_REVISION_CHANGED");
+                }
                 if scenario == "prepare-error" {
                     assert_eq!(body["diagnostic"]["code"], "LIMIT_EXCEEDED");
                     assert_eq!(body["diagnostic"]["details"]["limitType"], "maxDeploymentFiles");
@@ -745,6 +748,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
             );
             match scenario {
                 "changed-during-materialization" => {
+                    assert_eq!(terminal["code"], "LOCAL_REVISION_CHANGED");
                     assert!(
                         terminal["error"].as_str().unwrap().contains("Git revision"),
                         "{terminal}"
@@ -760,6 +764,7 @@ fn local_sets_publish_before_activation_and_keep_one_terminal_json() {
                     assert!(!called("source-v2/metadata"));
                 }
                 "changed-checkout" | "lost-key" | "lost-executed" => {
+                    assert_eq!(terminal["code"], "LOCAL_REVISION_CHANGED");
                     assert!(terminal["error"].as_str().unwrap().contains("Git revision"));
                     assert_eq!(
                         *calls,

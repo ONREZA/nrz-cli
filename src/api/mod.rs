@@ -44,6 +44,7 @@ mod service_config_tests;
 pub use client::ApiClient;
 pub use client::StructuredApiError;
 pub(crate) use client::classify_api_retry;
+pub(crate) use publication::AdmissionClock;
 
 pub use service_config::{
     ServiceConfigDeleteBody, ServiceConfigResponse, ServiceConfigSaveBody, ServiceConfigVariable,

@@ -490,20 +490,31 @@ async fn exhausted_handshakes_stop_at_the_fast_retry_limit_without_open() {
 
 #[tokio::test]
 async fn handshake_retry_uses_a_fresh_udp_path_with_the_admitted_identity() {
-    recover_udp_path(false, false).await;
+    recover_udp_path(false, TestRelay::Disabled).await;
 }
 
 #[tokio::test]
 async fn lost_path_after_acceptance_resumes_on_a_fresh_socket() {
-    recover_udp_path(true, false).await;
+    recover_udp_path(true, TestRelay::Disabled).await;
 }
 
 #[tokio::test]
 async fn failed_relay_still_allows_udp_mapping_recovery() {
-    recover_udp_path(false, true).await;
+    recover_udp_path(false, TestRelay::Unreachable).await;
 }
 
-async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
+#[tokio::test]
+async fn connected_relay_without_a_peer_still_allows_udp_mapping_recovery() {
+    recover_udp_path(false, TestRelay::Unpaired).await;
+}
+
+enum TestRelay {
+    Disabled,
+    Unreachable,
+    Unpaired,
+}
+
+async fn recover_udp_path(after_acceptance: bool, relay: TestRelay) {
     let receiver = receiver_builder(wire::RESUME_ALPN)
         .transport_config(
             QuicTransportConfig::builder()
@@ -514,7 +525,14 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
         .await
         .unwrap();
     let (mut provider, hash, _) = fixture().await;
-    if offer_relay {
+    let _guard;
+    if matches!(relay, TestRelay::Unpaired) {
+        // The sender can reach WSS but the receiver is direct-only.
+        let (url, ca, cfg) = relay_fixture();
+        _guard = iroh_relay::server::Server::spawn(cfg).await.unwrap();
+        provider.test_ca = Some(ca);
+        provider.relay = Some(url);
+    } else if matches!(relay, TestRelay::Unreachable) {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -552,7 +570,7 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
             proxy.send_to(&packet[..len], to).await.unwrap();
         }
     };
-    let deadline = Instant::now() + MAX_FAST_GENERATION_TIME + Duration::from_secs(5);
+    let deadline = Instant::now() + 2 * MAX_FAST_GENERATION_TIME + Duration::from_secs(5);
     let transfer = provider.publish_resume_with_reconciliation(
         target,
         "original-grant".into(),
@@ -578,7 +596,12 @@ async fn recover_udp_path(after_acceptance: bool, offer_relay: bool) {
         (result, _connection) = async { tokio::join!(transfer, serve) } => {
             assert_eq!(result.unwrap(), PublicationOutcome::Published);
             assert!(fresh_path.get(), "resume bypassed the UDP proxy");
-            assert_eq!(observation.report().unwrap()["socketRebound"], true);
+            let report = observation.report().unwrap();
+            assert_eq!(report["socketRebound"], true);
+            if matches!(relay, TestRelay::Unpaired) {
+                assert!(report["wssConnected"].as_u64().unwrap() > 0, "{report}");
+                assert_eq!(report["acceptedPath"], "direct");
+            }
         }
         () = tokio::time::sleep_until(deadline + Duration::from_secs(1)) => panic!("retry timed out"),
     }
@@ -1238,11 +1261,17 @@ async fn lost_path_during_wss_setup_keeps_the_only_route() {
     let key = provider.key.public();
     provider.relay = Some(url.clone());
     provider.test_ca = Some(ca);
+    provider.test_relay_only = true;
     let deadline = Instant::now() + Duration::from_secs(8);
     provider.bind_admitted(deadline).await.unwrap();
     // TCP accepts but the TLS server has not yet started.
     provider
-        .wait_for_retry(Instant::now() + Duration::from_millis(100), true)
+        .wait_for_retry(
+            Instant::now() + Duration::from_millis(100),
+            true,
+            provider.relay_counters(),
+            true,
+        )
         .await;
     assert_eq!(provider.relay, Some(url));
     let _guard = Server::spawn(cfg).await.unwrap();
@@ -1300,6 +1329,7 @@ async fn verified_relay_transfer(proxied: bool) {
         provider.observe_transport(Some("https://edge.example/"), "test-coordinate".into());
     provider.relay = Some(url);
     provider.test_ca = Some(ca);
+    provider.test_relay_only = true;
     let mut dst = target(&receiver, hash);
     dst.direct_addresses = vec!["127.0.0.1:1".parse().unwrap()];
     let deadline = Instant::now() + Duration::from_secs(25);
@@ -1507,7 +1537,12 @@ async fn retry_without_path_loss_keeps_the_bound_socket() {
         .await
         .unwrap();
     provider
-        .wait_for_retry(Instant::now() + Duration::from_millis(100), false)
+        .wait_for_retry(
+            Instant::now() + Duration::from_millis(100),
+            false,
+            provider.relay_counters(),
+            true,
+        )
         .await;
     let progress = OpeningProgress::new(4);
     observation.finish(&progress, &Ok(PublicationOutcome::Reconcile), false);
