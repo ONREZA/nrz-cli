@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.67.1] - 2027-01-02
+
+### 🐛 Bug Fixes
+
+- **deploy:** harden source publication ([fa0f42b](https://github.com/ONREZA/nrz-cli/commit/fa0f42bed7de1c3c0a82247cfa372197f6b1e7a8))
+
 ## [0.67.0] - 2026-12-30
 
 ### ✨ Features
